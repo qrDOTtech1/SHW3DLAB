@@ -95,6 +95,7 @@ COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Stand
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
+ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : elles s'appuient toujours sur le dossier
 
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
     "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr",
@@ -181,9 +182,22 @@ def _f(p, k, d, mini, maxi):
 
 def _b(p, k, d=0):
     v = p.get(k, d)
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return bool(d)
     if isinstance(v, str):
-        return v.strip().lower() in ("1", "true", "oui", "on")
+        s = v.strip().lower()
+        if s in ("true", "oui", "on", "yes", "vrai"):
+            return True
+        if s in ("false", "non", "off", "no", "faux"):
+            return False
+        try:
+            return float(s.replace(",", ".")) != 0
+        except ValueError:
+            raise ValueError(f"réglage « {k} » : oui / non attendu")
     return bool(v)
+
+
+LIEN_MAX = {"NTAG213": 130, "NTAG215": 490, "NTAG216": 860}   # caracteres d'URL que tient chaque puce (environ)
 
 
 def _c(p, k, d, permis):
@@ -208,14 +222,19 @@ def reglages(p: dict) -> dict:
     # --- identite
     for k, n in (("nom", 40), ("ligne2", 50), ("ligne3", 50), ("appel", 40)):
         q[k] = _t(p, k, d[k], n)
-    q["lien"] = str(p.get("lien", d["lien"]) or "").strip()[:300]
+    q["lien"] = str(p.get("lien", d["lien"]) or "").strip()      # jamais coupe : une URL tronquee est une URL fausse
+    if len(q["lien"]) > LIEN_MAX["NTAG216"]:
+        raise ValueError(f"lien trop long ({len(q['lien'])} caractères) : une pastille NTAG216 en tient environ "
+                         f"{LIEN_MAX['NTAG216']}, une NTAG215 {LIEN_MAX['NTAG215']} ; raccourcis-le (lien court)")
     pol = polices_permises()
     for k in ("police", "police2"):
         v = str(p.get(k) or d[k])
         if v not in pol:
-            from atelier.produits.porte_cles import POLICES_INFO
-            if v in POLICES_INFO:
+            from atelier.produits.porte_cles import POLICES, POLICES_INFO
+            if v in POLICES_INFO and v in POLICES:
                 raise ValueError(f"police « {POLICES_INFO[v][1]} » : sa licence interdit de vendre un texte personnalisé")
+            if v in POLICES_INFO:
+                raise ValueError(f"police « {POLICES_INFO[v][1]} » : fichier absent de ce poste")
             raise ValueError(f"police inconnue : {v}")
         q[k] = v
     q["logo"] = _c(p, "logo", d["logo"], ("aucun", "image", "shwork"))
@@ -282,17 +301,18 @@ def reglages(p: dict) -> dict:
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
     elif objet == "porte_cle":
         q["forme"] = _c(p, "forme", d["forme"], FORMES)
-        q["largeur"] = _f(p, "largeur", d["largeur"], 18.0, 120.0)
-        q["hauteur"] = _f(p, "hauteur", d["hauteur"], 18.0, 120.0)
+        fo = FORMES[q["forme"]]                         # forme choisie sans ses cotes : celles de la forme, pas du defaut
+        q["largeur"] = _f(p, "largeur", fo[1], 18.0, 120.0)
+        q["hauteur"] = _f(p, "hauteur", fo[2], 18.0, 120.0)
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 1.6, 8.0)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
-        q["anneau"] = _c(p, "anneau", d["anneau"], ("haut", "gauche", "droite", "coin"))
-        q["anneau_type"] = _c(p, "anneau_type", d["anneau_type"], ("patte", "trou"))
+        q["anneau"] = _c(p, "anneau", fo[3], ("haut", "gauche", "droite", "coin"))
+        q["anneau_type"] = _c(p, "anneau_type", fo[4], ("patte", "trou"))
         q["anneau_d"] = _f(p, "anneau_d", d["anneau_d"], 3.0, 10.0)
     elif objet == "support":
         q["style"] = _c(p, "style", d["style"], STYLES)
         q["capacite"] = _f(p, "capacite", d["capacite"], 2.0, 30.0)
-        q["angle"] = _f(p, "angle", d["angle"], 0.0, 25.0)
+        q["angle"] = _f(p, "angle", d["angle"], ANGLE_MIN, 25.0)   # en dessous, une carte seule penche au hasard
         q["tablette"] = _f(p, "tablette", d["tablette"], 20.0, 90.0)
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 2.0, 10.0)
         q["encoche"] = _b(p, "encoche", d["encoche"])
@@ -418,7 +438,7 @@ def _ligne(texte, police, h_cap):
 def _bloc_texte(q):
     """Les lignes non vides (nom, ligne 2, ligne 3), alignees, centrees sur (0, 0). -> (poly, bilan) ou (None, None)."""
     textes = [q["nom"], q["ligne2"], q["ligne3"]][:q["texte_lignes"]]
-    lignes, y, h_prec, info = [], 0.0, None, []
+    lignes, y, h_prec, info, perdues = [], 0.0, None, [], []
     for i, t in enumerate(textes):
         if not t:
             continue
@@ -427,20 +447,21 @@ def _bloc_texte(q):
         if h_prec is not None:
             y -= h + q["interligne"] * h_prec + 0.35 * h_prec          # jambages de la ligne du dessus
         u = _ligne(t, pol, round(h, 3))
-        if u.is_empty:
+        if u.is_empty:                                    # traits tous plus fins que la buse : signale, jamais muet
+            perdues.append(t)
             continue
         lignes.append((u, y))
         info.append({"texte": t, "police": pol, "capitales_mm": round(h, 2)})
         h_prec = h
     if not lignes:
-        return None, None
+        return None, None, perdues
     larg = max(u.bounds[2] - u.bounds[0] for u, _ in lignes)
     out = []
     for u, y in lignes:
         x0, _, x1, _ = u.bounds
         dx = {"gauche": -x0, "centre": (larg - (x1 - x0)) / 2 - x0, "droite": larg - x1}[q["texte_align"]]
         out.append(affinity.translate(u, dx, y))
-    return _centrer(_poly(unary_union(out))), info
+    return _centrer(_poly(unary_union(out))), info, perdues
 
 
 # ================================================================== logo, QR, icone
@@ -455,12 +476,18 @@ def _logo_image(ident, taille, seuil, inverser):
     f = _dossier_images() / f"{ident}.img"
     if not f.exists():
         raise ValueError("logo : image introuvable sur ce poste, recharge-la")
-    from atelier.noyau.image2d import image_vers_polygone
+    from atelier.noyau.image2d import image_vers_polygone, masque
+    data = f.read_bytes()
     try:
-        poly, rep = image_vers_polygone(f.read_bytes(), taille, seuil or None, True if inverser else None,
+        auto = masque(data, seuil or None, None)[2]           # inversion choisie par la detection automatique
+        poly, rep = image_vers_polygone(data, taille, seuil or None, (not auto) if inverser else auto,
                                         detail_min_mm=0.45)
     except IndexError:
         raise ValueError("logo : tous les traits sont trop fins à cette taille, agrandis le logo")
+    except ValueError:
+        raise
+    except Exception:                                         # image tronquee ou illisible (OSError, PIL, cv2...)
+        raise ValueError("logo : image illisible ou incomplète, recharge-la (PNG ou JPG)")
     return poly, rep
 
 
@@ -497,9 +524,21 @@ def _qr(texte, cote):
     M = np.array(qr.get_matrix(), dtype=bool)
     n = M.shape[0]
     mod = cote / n
-    bx = [sbox(-cote / 2 + j * mod, cote / 2 - (i + 1) * mod, -cote / 2 + (j + 1) * mod, cote / 2 - i * mod)
-          for i in range(n) for j in range(n) if M[i, j]]
-    return unary_union(bx).buffer(0.01, join_style=2).buffer(-0.01, join_style=2), mod, n
+    bx = []                                                   # une boite par SUITE de modules sombres d'une rangee
+    for i in range(n):
+        j = 0
+        while j < n:
+            if not M[i, j]:
+                j += 1
+                continue
+            k = j
+            while k < n and M[i, k]:
+                k += 1
+            bx.append(sbox(-cote / 2 + j * mod, cote / 2 - (i + 1) * mod, -cote / 2 + k * mod, cote / 2 - i * mod))
+            j = k
+    # +0,03 mm : deux modules qui ne se touchent que par un coin se recouvrent franchement (sinon pointe degeneree,
+    # et le decor couleur 2 chevaucherait le corps) ; invisible a l'impression
+    return _poly(unary_union(bx).buffer(0.03, join_style=2)), mod, n
 
 
 @lru_cache(maxsize=32)
@@ -542,36 +581,6 @@ def _icone(q):
     return g, dict(info)
 
 
-# ================================================================== motif de surface (raster qui garde les trous)
-@lru_cache(maxsize=24)
-def _motif_haut(nom, taille, rotation, x0, y0, x1, y1, fin):
-    """Zones ou le motif est HAUT (champ >= 0.5) sur le rectangle donne, trous compris (motifs.polygones_motif ne garde
-    que les contours exterieurs : un motif en reseau y devient un rectangle plein)."""
-    import cv2
-    from atelier.noyau.motifs import champ
-    res = max(0.05, taille / (60 if fin else 36))
-    nx, ny = int((x1 - x0) / res) + 2, int((y1 - y0) / res) + 2
-    X, Y = np.meshgrid(x0 + np.arange(nx) * res, y0 + np.arange(ny) * res)
-    m = ((champ(nom, X, Y, {"taille": taille, "rotation": rotation}) >= 0.5) * 255).astype(np.uint8)
-    m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
-    cs, hi = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    if hi is None:
-        return Polygon()
-    hi = hi[0]
-    pts = lambda c: (c[:, 0, :].astype(float) - 1) * res + [x0, y0]
-    polys = []
-    for i, c in enumerate(cs):
-        if hi[i][3] != -1 or len(c) < 3:
-            continue
-        trous, k = [], hi[i][2]
-        while k != -1:
-            if len(cs[k]) >= 3:
-                trous.append(pts(cs[k]))
-            k = hi[k][0]
-        polys.append(Polygon(pts(c), trous).buffer(0))
-    return _poly(unary_union(polys).simplify(res * 0.6)) if polys else Polygon()
-
-
 # ================================================================== formes de base
 def _forme_porte_cle(q, logo):
     forme, W, H = q["forme"], q["largeur"], q["hauteur"]
@@ -583,9 +592,8 @@ def _forme_porte_cle(q, logo):
         f = Point(0, 0).buffer(H / 2, 96)
     elif forme == "ovale":
         f = affinity.scale(Point(0, 0).buffer(1.0, 96), W / 2, H / 2)
-    elif forme == "hexagone":
-        R = H / math.sqrt(3)
-        f = Polygon([(R * math.cos(math.radians(a)), R * math.sin(math.radians(a))) for a in range(0, 360, 60)])
+    elif forme == "hexagone":                               # pointes a gauche et a droite, plats en haut et en bas
+        f = Polygon([(W / 2, 0), (W / 4, H / 2), (-W / 4, H / 2), (-W / 2, 0), (-W / 4, -H / 2), (W / 4, -H / 2)])
         f = f.buffer(-2.0, 16).buffer(2.0, 16)
     elif forme == "bouclier":
         t = np.linspace(0, 1, 24)[:, None]
@@ -599,7 +607,7 @@ def _forme_porte_cle(q, logo):
         f = unary_union([Point(0, -H / 2 + r).buffer(r, 96), Point(0, H / 2).buffer(0.01)]).convex_hull
         f = f.buffer(-1.6, 16).buffer(1.6, 16)
     elif forme == "etiquette":
-        c = H * 0.3
+        c = min(H * 0.3, W * 0.4)                           # jamais plus que la largeur : polygone toujours valide
         f = Polygon([(-W / 2 + c, H / 2), (W / 2, H / 2), (W / 2, -H / 2), (-W / 2 + c, -H / 2), (-W / 2, -H / 2 + c),
                      (-W / 2, H / 2 - c)]).buffer(-2.0, 16).buffer(2.0, 16)
     elif forme == "medaille":
@@ -617,7 +625,11 @@ def _forme_porte_cle(q, logo):
         if not isinstance(f, Polygon):
             f = f.convex_hull
         return Polygon(f.exterior), None                    # PAS recentre : le logo reste en (0, 0) dans sa silhouette
-    return _centrer(_poly(f)), None
+    f = _centrer(_poly(f))
+    if forme not in ("cercle", "medaille"):                 # la forme occupe exactement largeur x hauteur
+        x0, y0, x1, y1 = f.bounds
+        f = affinity.scale(f, W / (x1 - x0), H / (y1 - y0), origin=(0, 0))
+    return f, None
 
 
 def _bord_point(forme, centre, u):
@@ -633,9 +645,11 @@ def _bord_point(forme, centre, u):
 _DIRS = {"haut": (0.0, 1.0), "gauche": (-1.0, 0.0), "droite": (1.0, 0.0), "coin": (-math.sqrt(0.5), math.sqrt(0.5))}
 
 
-def _anneau(forme, q):
-    """Patte exterieure (disque raccorde par des conges) ou trou dans la forme -> (forme, trou, zone interdite, bilan)."""
-    d, mur = q["anneau_d"], 2.8
+def _anneau(forme, q, chanfrein=0.0):
+    """Patte exterieure (disque raccorde par des conges) ou trou dans la forme -> (forme, trou, zone interdite, bilan).
+    Le chanfrein de l'arete du dessus ronge le mur des DEUX cotes (bord exterieur et trou) : il est compte deux fois pour
+    garder 2,8 mm de mur jusqu'a la derniere couche."""
+    d, mur = q["anneau_d"], 2.8 + 2 * chanfrein
     R = d / 2 + mur
     u = np.array(_DIRS[q["anneau"]])
     c0 = np.array(polylabel(forme, 0.1).coords[0])
@@ -660,23 +674,34 @@ def _anneau(forme, q):
         c = b - u * hi
     trou = Point(c).buffer(d / 2, 48)
     return forme, trou, Point(c).buffer(R + 0.8, 48), {"position": q["anneau"], "type": q["anneau_type"],
-                                                         "diametre_mm": round(d, 1), "mur_mm": mur,
+                                                         "diametre_mm": round(d, 1), "mur_mm": round(mur - 2 * chanfrein, 2),
                                                          "centre": [round(float(c[0]), 2), round(float(c[1]), 2)]}
 
 
-def _plaque(contour, e, couche, bord):
-    """Plaque d'epaisseur e : 1re couche en retrait (pied d'elephant), arete du haut chanfreinee ou arrondie en gradins
-    cales sur les couches. Les trous du contour recoivent le meme traitement. -> (solide, contour du dessus plat)."""
-    parts = [_prisme(contour.buffer(-PIED, 16), 0.0, couche)]
+def _chanfrein(e, couche, bord):
+    """Hauteur (= retrait) de l'arete du dessus chanfreinee ou arrondie : un nombre entier de couches."""
     if bord == "droit":
-        parts.append(_prisme(contour, couche, e))
+        return 0.0
+    return max(1, int(round(min(0.8, (e - 2 * _premiere(couche)) * 0.45) / couche))) * couche
+
+
+def _plaque(contour, e, couche, bord):
+    """Plaque d'epaisseur e : 1re couche (celle du trancheur) en retrait contre le pied d'elephant, arete du haut
+    chanfreinee ou arrondie en gradins cales sur les couches. Les trous du contour recoivent le meme traitement.
+    -> (solide, contour du dessus plat)."""
+    h0 = _premiere(couche)
+    parts = [_prisme(contour.buffer(-PIED, 16), 0.0, h0)]
+    c = _chanfrein(e, couche, bord)
+    if not c:
+        parts.append(_prisme(contour, h0, e))
         return _union(parts), contour
-    n = max(1, int(round(min(0.8, (e - 2 * couche) * 0.45) / couche)))
-    c = n * couche
-    parts.append(_prisme(contour, couche, e - c))
+    n = int(round(c / couche))
+    parts.append(_prisme(contour, h0, e - c))
     for k in range(n):
-        t = (k + 1) / n
+        t = (k + 0.5) / n if bord == "arrondi" else (k + 1) / n      # arrondi : retrait pris au milieu de la marche
         off = c * t if bord == "chanfrein" else c * (1 - math.sqrt(max(0.0, 1 - t * t)))
+        if bord == "arrondi" and k == n - 1:
+            off = max(off, c * 0.6)
         parts.append(_prisme(contour.buffer(-off, 16), e - c + k * couche, e - c + (k + 1) * couche))
     return _union(parts), _poly(contour.buffer(-c, 16))
 
@@ -696,8 +721,13 @@ def _caler_poche(q, zone, cible, depart):
     cible, depart = np.array(cible, float), np.array(depart, float)
     if tient(cible):
         return cible, None
-    if not tient(depart):
-        raise ValueError(f"pastille {_fr(q['nfc_taille'], None)} mm trop grande pour cet objet : agrandis-le ou prends une pastille plus petite")
+    if not tient(depart):                  # centre pris (trou d'anneau...) : on repart du point le plus degage de la zone
+        z = max(_geoms(zone), key=lambda g: g.area) if not zone.is_empty else None
+        libre = np.array(polylabel(z, 0.05).coords[0]) if z is not None else depart
+        if not tient(libre):
+            raise ValueError(f"pastille {_fr(q['nfc_taille'], None)} mm trop grande pour cet objet : agrandis-le ou prends "
+                             "une pastille plus petite")
+        depart = libre
     lo, hi = 0.0, 1.0                      # fraction du chemin depart -> cible
     for _ in range(30):
         m = (lo + hi) / 2
@@ -757,11 +787,12 @@ def _hauteurs_poche(q, pl, els):
         return 0.0, g["prof_dessous"]
     autour = pl["poche"].buffer(1.0, 16)
     n = lambda v: math.ceil(v / h - 1e-6) * h
-    survol = lambda face: max([x.h for x in els if x.rendu == "grave" and x.face == face and x.poly.intersects(autour)],
-                              default=0.0)
-    d_h, d_b = survol("recto"), survol("verso")
-    couv = max(plaf, n(d_h + EP_MIN) if d_h else 0.0)             # multiple de h : e - couv reste sur la grille
-    planch = max(pmin, _haut(d_b + EP_MIN, h) if d_b else 0.0)   # point de la grille
+    survol = lambda face, haut: max([_sur_couches(x.h, h, haut) for x in els if x.rendu == "grave" and x.face == face
+                                     and x.poly.intersects(autour)], default=0.0)
+    d_h, d_b = survol("recto", True), survol("verso", False)
+    ep = n(EP_MIN)                                                 # matiere minimale en couches entieres
+    couv = max(plaf, d_h + ep if d_h else 0.0)                     # multiple de h : e - couv reste sur la grille
+    planch = max(pmin, _haut(d_b + ep, h) if d_b else 0.0)         # point de la grille
     if e - couv - prof >= planch - 1e-6:            # tout tient : pastille juste sous la gravure du dessus
         return e - couv - prof, e - couv
     if e - planch - prof >= plaf - 1e-6:            # priorite au verso, le dessus garde au moins sa couverture
@@ -801,8 +832,8 @@ def _placer(g, zone, ancre, dx, dy, pastille):
     """Pose g (centre sur (0, 0)) dans `zone` : ancre puis decalage ; recule vers le centre si ca deborde."""
     x0, y0, x1, y1 = zone.bounds
     b = g.bounds
-    if ancre == "pastille":
-        tx, ty = pastille[0] - (b[0] + b[2]) / 2, pastille[1] - (b[1] + b[3]) / 2
+    if ancre == "pastille":           # l'ORIGINE de g va sur la pastille (icone : le centre des ondes, pas la phrase)
+        tx, ty = pastille[0], pastille[1]
     else:
         v = ancre[0] if ancre[0] in "hb" else "c"
         hz = ancre[-1] if ancre[-1] in "gd" else "c"
@@ -846,13 +877,17 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     els, info = [], {}
     det = q["couleurs"] == "details"
 
-    def poser(nom, g, face, ancre, dx, dy, rendu, h, centre=None):
+    def poser(nom, g, face, ancre, dx, dy, rendu, h, centre=None, reduire=True):
         f = faces[face]
         pl = (-pastille_monde[0], pastille_monde[1]) if f.miroir else pastille_monde
         place = lambda x: _placer(x, f.zone, "pastille", 0.0, 0.0, centre) if centre is not None \
             else _placer(x, f.zone, ancre, dx, dy, pl)
         p, echelle = place(g), 1.0
         zone = _zone_preparee(f.zone, 0.3)
+        if not zone.contains(p) and not reduire:           # QR : ni reduit (modules trop fins) ni rogne (illisible)
+            rem.append(f"{_NOMS_EL[nom].capitalize()} ne tient pas à cet endroit ({face}) : déplace-le ou change sa "
+                       "taille ; il n'est pas généré.")
+            return 0.0
         if not zone.contains(p):                           # trop grand pour la zone : on reduit plutot que de rogner
             env = g.simplify(0.05)                         # dichotomie sur un contour leger, nettoyage une seule fois
             if zone.contains(place(affinity.scale(env, 0.5, 0.5, origin=(0, 0)))):
@@ -866,7 +901,7 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 rem.append(f"Taille {_DU[nom]} réduite à {round(echelle * 100)} % pour tenir sur le {face}.")
             else:
                 rem.append(f"{_NOMS_EL[nom].capitalize()} dépasse de la zone utile ({face}) : réduis ou déplace l'élément.")
-                p = _poly(p.intersection(f.plat.buffer(-0.6)))
+                p = _propre(p.intersection(f.plat.buffer(-0.6)), 0.2, 0.05)     # pas d'ilot plus fin que la buse
         if p.is_empty:
             return 1.0
         if not f.haut and rendu == "relief":
@@ -884,7 +919,10 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         else:
             poser("logo", lg, q["logo_face"], q["logo_pos"], q["logo_dx"], q["logo_dy"], q["logo_rendu"],
                   hauteur(q["logo_rendu"]))
-    tx, ti = _bloc_texte(q)
+    tx, ti, perdues = _bloc_texte(q)
+    for t in perdues:
+        rem.append(f"Ligne « {t} » effacée : ses traits sont plus fins que la buse à cette taille "
+                   "(agrandis le texte ou change de police).")
     if tx is not None:
         s = poser("texte", tx, q["texte_face"], q["texte_pos"], q["texte_dx"], q["texte_dy"], q["texte_rendu"],
                   hauteur(q["texte_rendu"]))
@@ -896,14 +934,21 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         if not q["lien"]:
             rem.append("QR code : aucun lien saisi, QR non généré.")
         else:
-            g, mod, n = _qr(q["lien"], round(q["qr_taille"], 2))
-            info["qr"] = {"module_mm": round(mod, 2), "modules": n, "cote_mm": round(q["qr_taille"], 1)}
-            if mod < 0.8:
+            cote = round(q["qr_taille"], 2)
+            g, mod, n = _qr(q["lien"], cote)
+            if mod < 0.6:                                  # modules plus fins que la buse : QR agrandi d'office
+                cote = round(math.ceil(n * 0.6 * 10) / 10, 2)
+                g, mod, n = _qr(q["lien"], cote)
+                rem.append(f"QR code agrandi à {_fr(cote, 1)} mm : des modules de moins de 0,6 mm ne s'impriment pas "
+                           "avec une buse de 0,4 (ou raccourcis le lien).")
+            elif mod < 0.8:
                 rem.append(f"QR code dense (module de {_fr(mod)} mm) : agrandis-le ou raccourcis le lien "
                            "(au moins 0,8 mm conseillé).")
             if q["couleurs"] != "details":
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
-            poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]))
+            if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]),
+                     reduire=False):
+                info["qr"] = {"module_mm": round(mod, 2), "modules": n, "cote_mm": round(cote, 1)}
     if q["icone"] != "aucune":
         g, ii = _icone(q)
         info["icone"] = ii
@@ -911,8 +956,15 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         if face_ic == "verso" and q["nfc_mode"] == "dessous" and q["icone_pos"] == "pastille":
             face_ic = "recto"
             rem.append("Icône passée au recto : au verso, le logement de la pastille est ouvert.")
-        poser("icone", g, face_ic, q["icone_pos"], q["icone_dx"], q["icone_dy"], q["icone_rendu"],
-              hauteur(q["icone_rendu"]))
+        s = poser("icone", g, face_ic, q["icone_pos"], q["icone_dx"], q["icone_dy"], q["icone_rendu"],
+                  hauteur(q["icone_rendu"]))
+        if s and s < 1.0:                                  # bilan aux tailles reellement imprimees
+            ii["taille_mm"] = round(ii["taille_mm"] * s, 1)
+            if "appel_capitales_mm" in ii:
+                ii["appel_capitales_mm"] = round(ii["appel_capitales_mm"] * s, 2)
+        if s and ii.get("appel_capitales_mm", 9) < 2.2:
+            rem.append(f"Phrase sous l'icône en lettres de {_fr(ii['appel_capitales_mm'], 1)} mm : à la limite de la "
+                       "lisibilité, raccourcis-la ou agrandis la zone.")
     # cadre (dessus seulement)
     if q["cadre"] != "aucun":
         f = faces["recto"]
@@ -941,54 +993,137 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         autres = [e.poly.buffer(1.4, 8) for e in els if e.face == q["motif_face"]]
         zm = _poly(zm.difference(unary_union(autres))) if autres else _poly(zm)
         if not zm.is_empty:
-            bx = [math.floor(v) for v in zm.bounds[:2]] + [math.ceil(v) for v in zm.bounds[2:]]
-            hautm = _motif_haut(q["motif"], round(q["motif_taille"], 2), round(q["motif_rotation"], 1), *bx,
-                                not q["apercu"])
-            g = hautm.intersection(zm) if q["motif_rendu"] == "relief" else zm.difference(hautm)
-            g = _propre(g, 0.25, 0.4)
-            if not g.is_empty:
-                els.append(Element("motif", q["motif_face"], g, q["motif_rendu"] if f.haut else "grave", False,
-                                   q["motif_profondeur"]))
+            ref = _miroir(f.zone) if f.miroir else f.zone          # grille du motif fixe : le cache tient quand on bouge
+            bx = tuple([math.floor(v) for v in ref.bounds[:2]] + [math.ceil(v) for v in ref.bounds[2:]])
+            rendu = q["motif_rendu"] if f.haut else "grave"
+            g, brut = _motif_net(q["motif"], round(q["motif_taille"], 2), round(q["motif_rotation"], 1), bx, rendu, zm)
+            if g.is_empty:
+                rem.append(f"Motif « {MOTIFS[q['motif']]} » trop fin pour une buse de 0,4 à cette taille : rien "
+                           "d'imprimable, agrandis ses cellules.")
+            else:
+                if g.area < 0.5 * brut:
+                    rem.append(f"Motif « {MOTIFS[q['motif']]} » en grande partie trop fin pour la buse "
+                               f"({round(100 * g.area / max(brut, 1e-9))} % gardé) : agrandis ses cellules.")
+                els.append(Element("motif", q["motif_face"], g, rendu, False, q["motif_profondeur"]))
                 info["motif"] = {"nom": MOTIFS[q["motif"]], "aire_mm2": round(g.area, 1)}
     return els, info
 
 
-def _appliquer(els, faces, poche, z_poche, q, rem):
-    """-> (reliefs du corps, gravures du corps, pieces couleur 2). Les gravures ne percent jamais le logement NFC."""
+@lru_cache(maxsize=12)
+def _champ_motif(nom, taille, rotation, bx, res):
+    """Motif HAUT (champ >= 0.5) sur la grille raster du rectangle bx : calcule une fois par reglage de motif."""
+    from atelier.noyau.motifs import champ
+    x0, y0, x1, y1 = bx
+    nx, ny = int((x1 - x0) / res) + 2, int((y1 - y0) / res) + 2
+    X, Y = np.meshgrid(x0 + np.arange(nx) * res, y0 + np.arange(ny) * res)
+    return champ(nom, X, Y, {"taille": taille, "rotation": rotation}) >= 0.5
+
+
+def _motif_net(nom, taille, rotation, bx, rendu, zone):
+    """Matiere du motif dans `zone` (relief : parties hautes ; grave : parties basses), NETTOYEE sur le raster (ouverture
+    puis fermeture de 0,4 mm : ce qui reste s'imprime avec une buse de 0,4) -> (polygone, aire avant nettoyage).
+    Meme resolution en apercu et a l'export : l'apercu montre ce qui sera imprime."""
+    import cv2
+    res = max(0.05, min(0.1, taille / 40))
+    haut = _champ_motif(nom, taille, rotation, bx, res)
+    x0, y0 = bx[0], bx[1]
+    ny, nx = haut.shape
+    zr = np.zeros((ny, nx), np.uint8)
+    px = lambda c: np.round((np.asarray(c)[:, :2] - [x0, y0]) / res).astype(np.int32)
+    for p in _geoms(zone):
+        cv2.fillPoly(zr, [px(p.exterior.coords)], 255)
+        for t in p.interiors:
+            cv2.fillPoly(zr, [px(t.coords)], 0)
+    m = (((haut if rendu == "relief" else ~haut) & (zr > 0)) * 255).astype(np.uint8)
+    brut = float(np.count_nonzero(m)) * res * res
+    r = max(1, int(math.ceil(0.2 / res)))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, k), cv2.MORPH_CLOSE, k) & zr
+    m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    cs, hi = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if hi is None:
+        return Polygon(), brut
+    hi = hi[0]
+    pts = lambda c: (c[:, 0, :].astype(float) - 1) * res + [x0, y0]
+    polys = []
+    for i, c in enumerate(cs):
+        if hi[i][3] != -1 or len(c) < 3:
+            continue
+        trous, j = [], hi[i][2]
+        while j != -1:
+            if len(cs[j]) >= 3:
+                trous.append(pts(cs[j]))
+            j = hi[j][0]
+        p = Polygon(pts(c), trous).buffer(0)
+        if p.area >= 0.3:
+            polys.append(p)
+    if not polys:
+        return Polygon(), brut
+    g = unary_union(polys).simplify(res * 0.6)
+    return _poly(unary_union([x for x in _geoms(g) if x.area >= 0.3])), brut      # la simplification ne cree pas de miette
+
+
+def _sur_couches(d, h, face_haut):
+    """Profondeur calee sur la grille des couches : le fond d'une gravure du dessus tombe a e - k.h (e est sur la grille),
+    celui d'une gravure du verso sur un point de la grille (0, h0, h0 + h...). Jamais moins d'une couche."""
+    if face_haut:
+        return max(h, round(d / h) * h)
+    h0 = _premiere(h)
+    return max(h0, h0 + round((d - h0) / h) * h) if d > h0 else h0
+
+
+def _appliquer(els, faces, poche, z_poche, q, rem, creux_dessous=None):
+    """-> (reliefs du corps, gravures du corps, pieces couleur 2). Profondeurs et hauteurs calees sur les couches ; il
+    reste toujours au moins EP_MIN de matiere EN COUCHES PLEINES (sous une gravure, au-dessus et sous la pastille, au-dessus
+    des creux de patins) ; les gravures ne percent jamais le logement NFC."""
     z_b, z_h = z_poche
+    h = q["couche"]
+    ep = math.ceil(EP_MIN / h - 1e-6) * h                     # matiere minimale, en couches entieres
+    bas = lambda v: math.floor(v / h + 1e-6) * h              # arrondi au multiple de couche inferieur
     autour = poche.buffer(1.0, 16)
     reliefs, graves, det = [], [], []
     vus = set()
     prof_face = {}
     for el in els:
         if el.rendu == "grave":
-            prof_face[el.face] = max(prof_face.get(el.face, 0.0), el.h)
+            prof_face[el.face] = max(prof_face.get(el.face, 0.0), _sur_couches(el.h, h, faces[el.face].haut))
     for el in els:
         f = faces[el.face]
         if el.rendu == "relief":
+            hr = max(h, round(el.h / h) * h)
             if el.couleur2:
-                det.append(_prisme(el.poly, f.z, f.z + el.h))
+                det.append(_prisme(el.poly, f.z, f.z + hr))
             else:
-                reliefs.append(_prisme(el.poly, f.z - 0.02, f.z + el.h))
+                reliefs.append(_prisme(el.poly, f.z - 0.02, f.z + hr))
             continue
-        # gravure : limitee par le logement et par la face opposee
+        # gravure : limitee par la face opposee, le logement et les creux de patins
+        d0 = _sur_couches(el.h, h, f.haut)
         oppose = prof_face.get("verso" if el.face == "recto" else "recto", 0.0) if len(faces) > 1 else 0.0
-        lim = f.e - EP_MIN - oppose
-        d = min(el.h, max(0.2, lim))
-        if d < el.h - 1e-6 and ("epais", el.face) not in vus:
+        lim = bas(f.e - ep - oppose)
+        d = min(d0, max(h, lim))
+        if d < d0 - 1e-6 and ("epais", el.face) not in vus:
             vus.add(("epais", el.face))
-            rem.append(f"Gravure {el.face} ramenée à {_fr(d)} mm pour garder {_fr(EP_MIN, None)} mm de matière.")
+            rem.append(f"Gravure {el.face} ramenée à {_fr(d)} mm pour garder {_fr(ep)} mm de matière.")
         g = el.poly
+        if creux_dessous and f.haut and g.intersects(creux_dessous[0]):     # au-dessus d'un logement de patin
+            lim_c = bas(f.e - _haut(creux_dessous[1], h) - ep)
+            if lim_c < h:
+                g = _poly(g.difference(creux_dessous[0].buffer(0.6, 16)))
+                rem.append(f"{_NOMS_EL[el.nom].capitalize()} n'est pas gravé au-dessus des patins (tablette trop fine).")
+            elif lim_c < d:
+                rem.append(f"Gravure de {_NOMS_EL[el.nom]} ramenée à {_fr(lim_c)} mm au-dessus des patins.")
+                d = lim_c
         if g.intersects(autour):            # l'element survole la pastille : UNE profondeur pour tout l'element
             if f.haut:                      # (jamais de marche visible a l'aplomb du logement)
-                lim_p, garde, mot = (f.z - z_h) - EP_MIN, f.z - z_h, "couverture"
+                lim_p, garde, mot = bas((f.z - z_h) - ep), f.z - z_h, "couverture"
             elif q["nfc_mode"] == "noyee":
-                lim_p, garde, mot = z_b - EP_MIN, z_b, "plancher"
+                lim_p, garde, mot = (_sur_couches(z_b - ep, h, False) if z_b - ep >= _premiere(h) - 1e-6 else 0.0), \
+                    z_b, "plancher"
             else:                           # logement ouvert dessous : on ne grave pas dans le trou
                 lim_p, garde, mot = d, 0.0, ""
                 g = _poly(g.difference(autour))
             if lim_p < d - 1e-6:
-                if lim_p < 0.15:
+                if lim_p < h - 1e-6:
                     rem.append(f"Pas assez de matière à l'aplomb de la pastille pour graver {_NOMS_EL[el.nom]} ({el.face}) : "
                                f"choisis le rendu En relief ou déplace l'élément.")
                     continue
@@ -998,7 +1133,7 @@ def _appliquer(els, faces, poche, z_poche, q, rem):
         if g.is_empty:
             continue
         if f.haut:
-            graves.append(_prisme(g, f.z - d, f.z + 1.0))
+            graves.append(_prisme(g, f.z - d, f.z + 5.0))     # + 5 : coupe aussi un relief de 2 mm qui la chevauche
             if el.couleur2:
                 det.append(_prisme(g, f.z - d, f.z))
         else:
@@ -1012,12 +1147,14 @@ def _appliquer(els, faces, poche, z_poche, q, rem):
 def _plan_carte(q, rem):
     fmt = FORMATS[q["format"]]
     W, H = (q["largeur"], q["hauteur"]) if q["format"] == "perso" else (fmt[1], fmt[2])
-    if (q["orientation"] == "portrait") == (W > H):
+    if q["format"] != "perso" and (q["orientation"] == "portrait") == (W > H):   # sur mesure : cotes prises telles quelles
         W, H = H, W
     contour = _rect_arrondi(W, H, q["coins"], 24)
     trous, exclu = [], []
-    if q["trou"] == "coin":
-        c = (-W / 2 + max(5.5, q["coins"] + 2.5), H / 2 - max(5.5, q["coins"] + 2.5))
+    if q["trou"] == "coin":                    # sur la diagonale du coin, a 4,8 mm de l'arrondi (quel que soit son rayon)
+        r = min(q["coins"], W / 2 - 0.01, H / 2 - 0.01)
+        dc = max(5.5, r * (1 - math.sqrt(0.5)) + 4.8)
+        c = (-W / 2 + dc, H / 2 - dc)
         trous.append(Point(c).buffer(2.4, 48))
         exclu.append(Point(c).buffer(5.2, 32))
     elif q["trou"] == "fente":
@@ -1047,9 +1184,9 @@ def _plan_porte_cle(q, rem):
         forme = _poly(unary_union([forme, _poche(q, *centre0).buffer(3.4, 16)]).buffer(2.0, 16).buffer(-2.0, 16))
         if isinstance(forme, MultiPolygon):
             forme = Polygon(forme.convex_hull.exterior)
-    forme, trou, exclu, ia = _anneau(forme, q)
-    plein = _poly(forme.difference(trou))
     e, g = _grille(q, q["epaisseur"], rem)
+    forme, trou, exclu, ia = _anneau(forme, q, _chanfrein(e, q["couche"], q["bord"]))
+    plein = _poly(forme.difference(trou))
     base, plat = _plaque(plein, e, q["couche"], q["bord"])
     # le trou d'anneau est deja hors du dessus plat : la paroi de 1.2 mm autour de la pastille le respecte aussi
     centre, msg = _caler_poche(q, plat, tuple(centre0 + [q["nfc_x"], q["nfc_y"]]), tuple(centre0))
@@ -1077,14 +1214,16 @@ def _plan_support(q, rem):
     e, g = _grille(q, q["epaisseur"], rem)
     parts = [_profil_yz(sbox(0.0, 0.0, T + 1.0, e), W)]                 # tablette (dessus a z = e)
     creux = []
+    pente = 1.0                                     # fond de fente plus haut devant : le pied des cartes glisse au dossier
     if q["style"] == "bloc":
         zf = 2.4
         ds = min(18.0, max(10.0, 0.28 * ch))
-        H = zf + ds * ca
+        H = zf + pente + ds * ca
         ys0 = T + fw
         D = ys0 + (H - zf) * ta + dy + bw
         parts.append(_profil_yz(sbox(T, 0.0, D, H), W))
-        fente = Polygon([(ys0, zf), (ys0 + dy, zf), (ys0 + dy + (H + 2 - zf) * ta, H + 2), (ys0 + (H + 2 - zf) * ta, H + 2)])
+        fente = Polygon([(ys0, zf + pente), (ys0 + dy, zf), (ys0 + dy + (H + 2 - zf) * ta, H + 2),
+                         (ys0 + (H + 2 - zf) * ta, H + 2)])
         creux.append(_profil_yz(fente, Ls))
         if q["encoche"]:
             ue = min(26.0, Ls * 0.3)
@@ -1093,13 +1232,16 @@ def _plan_support(q, rem):
             creux.append(_profil_xz(u, T - 1.0, ys0 + (H - zf) * ta + 0.4))
         cartes = {"bas": [0.0, ys0 + dy / 2, zf], "angle_deg": q["angle"]}
     else:                                                               # berceau
-        eb, hl, bt = 2.4, 7.0, 3.0
+        # levre assez haute pour qu'une carte seule ne bascule jamais en avant par-dessus (55 mm : ~10 ; 85 : ~15)
+        eb, bt = 2.4, 3.0
+        hl = float(np.clip(0.16 * ch + 1.0, 9.0, 16.0))
         zf = eb
         ys1 = T + fw + dy
         hb = min(0.55 * ch * ca, 34.0)
         D = ys1 + bt / ca + hb * ta
         parts.append(_profil_yz(sbox(T, 0.0, D, eb), W))
         parts.append(_profil_yz(sbox(T, 0.0, T + fw, zf + hl), W))
+        parts.append(_profil_yz(Polygon([(T + fw - 0.5, eb - 0.01), (T + fw - 0.5, eb + pente), (ys1, eb - 0.01)]), Ls))
         dossier = Polygon([(ys1, 0.0), (ys1 + bt / ca, 0.0), (ys1 + bt / ca + hb * ta, hb), (ys1 + hb * ta, hb)])
         parts.append(_profil_yz(dossier, W))
         for s in (-1, 1):                                               # joues : les cartes ne glissent pas de cote
@@ -1112,30 +1254,48 @@ def _plan_support(q, rem):
             creux.append(_profil_xz(u, T - 0.5, T + fw + 0.5))
         cartes = {"bas": [0.0, T + fw + dy / 2, zf], "angle_deg": q["angle"]}
         H = max(zf + hl, hb)
+    # stabilite : la pile pleine penche vers l'arriere ; son centre de gravite doit rester au-dessus de la semelle
+    y_pile = cartes["bas"][1] + math.sin(a) * ch / 2
+    if y_pile > D - 3.0:
+        talon = y_pile + 8.0
+        parts.append(_profil_yz(sbox(D - 1.0, 0.0, talon, 2.4), W))
+        rem.append(f"Talon arrière de {_fr(talon - D, 0)} mm ajouté : la pile pleine ferait basculer le support.")
+        D = talon
     contour = affinity.translate(_rect_arrondi(W, D, 6.0, 24), 0.0, D / 2)
     sol = _union(parts) ^ _prisme(contour, -1.0, 200.0)
     plat = _poly(contour.intersection(sbox(-W / 2, 0.0, W / 2, T)).buffer(-0.01))
     centre, msg = _caler_poche(q, plat, (q["nfc_x"], T / 2 + q["nfc_y"]), (0.0, T / 2))
     if msg:
         rem.append(msg.capitalize() + ".")
-    if q["patins"]:
+    patins = []
+    if q["patins"]:                         # 4 appuis aux coins ; un patin qui croiserait la pastille est DEPLACE
         garde = _poche(q, *centre).buffer(1.5, 16)
+        dedans = contour.buffer(-1.0, 16)
         for sx in (-1, 1):
-            for yy in (9.0, D - 9.0):
-                patin = Point(sx * (W / 2 - 9.0), yy).buffer(4.5, 32)
-                if q["nfc_mode"] == "dessous" and patin.intersects(garde):
-                    rem.append("Un patin croisait le logement NFC ouvert par-dessous : retiré.")
-                    continue
-                creux.append(_prisme(patin, -1.0, 1.0))
+            for avant in (True, False):
+                xs = [W / 2 - 9.0, W / 2 - 7.0, W / 2 - 5.5]
+                ys = [9.0, 7.0, 5.5, 13.0, 17.0, 21.0] if avant else [D - 9.0, D - 7.0, D - 5.5, D - 13.0, D - 17.0]
+                for x, y in sorted(((x, y) for x in xs for y in ys),
+                                   key=lambda c: abs(c[0] - xs[0]) + abs(c[1] - (9.0 if avant else D - 9.0))):
+                    disque = Point(sx * x, y).buffer(4.5, 32)
+                    if disque.within(dedans) and not disque.intersects(garde):
+                        patins.append(disque)
+                        break
+                else:
+                    rem.append("Un patin croisait le logement de la pastille et n'a pas pu être déplacé : retiré.")
+        zp = _haut(1.0, q["couche"])                               # logement de patin de ~1 mm, cale sur les couches
+        creux += [_prisme(p_, -1.0, zp) for p_ in patins]
     if creux:
         sol = sol - _union(creux)
     if q["angle"] > 0 and q["style"] == "bloc":
         rem.append(f"Fente inclinée de {_fr(q['angle'], None)}° : imprimable sans support (moins de 45°).")
-    n = int(q["capacite"] // CARTON)
+    n = int(q["capacite"] / CARTON + 1e-6)
     return {"base": sol, "contour": contour, "plat": plat, "e": e, "grille": g,
             "pastille": tuple(centre), "exclu": Polygon(), "dims": (W, D),
-            "info": {"style": STYLES[q["style"]], "cartes": {"format_mm": [round(cw, 1), round(ch, 1)], "capacite": n,
-                                                              "pile_mm": round(q["capacite"], 1), **cartes},
+            "creux_dessous": (unary_union(patins), _haut(1.0, q["couche"])) if patins else None,
+            "info": {"style": STYLES[q["style"]], "patins": len(patins),
+                     "cartes": {"format_mm": [round(cw, 1), round(ch, 1)], "capacite": n,
+                                "pile_mm": round(q["capacite"], 1), **cartes},
                      "hauteur_mm": round(H, 1)}}
 
 
@@ -1171,7 +1331,7 @@ def construire(q):
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
     z_b, z_h = _hauteurs_poche(q, pl, els)
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
-    reliefs, graves, det = _appliquer(els, faces, poche, pl["z_poche"], q, rem)
+    reliefs, graves, det = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
     vide = _prisme(poche, z_b if q["nfc_mode"] == "noyee" else -1.0, z_h)
     # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
     # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
@@ -1246,8 +1406,14 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
     if q["objet"] == "porte_cle":
         quinc.append("Anneau brisé Ø25 mm (+ chaînette si besoin)")
-    if q["objet"] == "support" and q["patins"]:
-        quinc.append("4 patins silicone adhésifs Ø8 × 2 mm")
+    if q["objet"] == "support" and pl["info"].get("patins"):
+        quinc.append(f"{pl['info']['patins']} patins silicone adhésifs Ø8 × 2 mm")
+    if len(q["lien"]) > LIEN_MAX["NTAG213"]:
+        rem.append(f"Lien de {len(q['lien'])} caractères : trop long pour une NTAG213 (~{LIEN_MAX['NTAG213']}), "
+                   "prends une NTAG215 ou NTAG216.")
+    if not noyee and q["nfc_taille"] + 2 * j > 30:
+        rem.append(f"Logement par dessous : son plafond est un pont de {_fr(q['nfc_taille'] + 2 * j, 1)} mm imprimé "
+                   "dans le vide ; active les ponts du trancheur (ou choisis la pastille noyée).")
     if q["objet"] == "carte" and q["trou"] == "fente":
         quinc.append("Clip de badge ou cordon tour de cou")
     out = {"objet": q["objet"], "nom": OBJETS[q["objet"]], "dimensions_mm": dims,
@@ -1259,6 +1425,10 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     if q["objet"] == "support":
         c = out["cartes"]
         c["bas"] = [round(c["bas"][0] + d[0], 2), round(c["bas"][1] + d[1], 2), round(c["bas"][2] + d[2], 2)]
+    if out.get("anneau"):                                 # repere final (piece recentree), comme la pastille
+        out["anneau"] = {**out["anneau"], "centre": [round(out["anneau"]["centre"][0] + d[0], 2),
+                                                     round(out["anneau"]["centre"][1] + d[1], 2)]}
+    out["remarques"] = list(dict.fromkeys(rem))
     return out
 
 
@@ -1288,7 +1458,8 @@ def _indices(q, pl, els, details):
     if q["couleurs"] == "hauteur":
         k["changement_couleur_z"] = [round(e, 2)]
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "relief", "role": "detail"}]
-        rem.append(f"Changement de filament à z = {_fr(e)} mm : tout ce qui dépasse sort en couleur 2.")
+        rem.append(f"Changement de filament à z = {_fr(e)} mm : tout ce qui dépasse sort en couleur 2"
+                   + (" (le porte-cartes au-dessus de la tablette aussi)." if q["objet"] == "support" else "."))
     elif q["couleurs"] == "details" and not details.is_empty():
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "décor", "role": "detail"}]
         rem.append("Deux corps emboîtés : l'objet et son décor en couleur 2 (AMS / CFS).")
@@ -1331,7 +1502,7 @@ def generer(p: dict) -> list:
 def infos(p: dict) -> dict:
     """Bilan : repris tel quel si l'apercu des memes reglages vient d'etre genere (pas de second calcul)."""
     q = reglages({**(p or {}), "apercu": True})
-    deja = _BILANS.get(_cle(q))
+    deja = _BILANS.get(_cle(q)) or _BILANS.get(_cle({**q, "apercu": False}))   # apercu ou export : meme bilan
     if deja is not None:
         return copy.deepcopy(deja)
     _, _, inf = construire(q)
