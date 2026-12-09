@@ -238,8 +238,10 @@ def aplatir(machine="atelier_k2se", extra=None):
     return vals
 
 
-def trancher_plat(stl, sortie, qualite="normal", matiere="PLA", temp=None, extra=None, timeout=900, pause_z=None):
-    """Comme trancher(), mais avec TOUS les reglages evalues (CuraEngine CLI ne sait pas evaluer les formules)."""
+def trancher_plat(stl, sortie, qualite="normal", matiere="PLA", temp=None, extra=None, timeout=900, pause_z=None,
+                  pause_commande="PAUSE"):
+    """Comme trancher(), mais avec TOUS les reglages evalues (CuraEngine CLI ne sait pas evaluer les formules).
+    pause_z : une hauteur (changement de filament), ou une liste de hauteurs / de pauses (atelier/impression/pauses.py)."""
     ecrire_definitions()
     q = QUALITES[qualite]["s"].copy()
     tn, tb = temp or TEMP.get(matiere, (220, 60))
@@ -280,11 +282,11 @@ def trancher_plat(stl, sortie, qualite="normal", matiere="PLA", temp=None, extra
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0 or not Path(sortie).exists() or Path(sortie).stat().st_size < 1000:
         raise RuntimeError(f"CuraEngine a echoue ({r.returncode}) : {(r.stdout + r.stderr)[-1500:]}")
-    if pause_z is not None:
-        st_p = inserer_pause(Path(sortie), float(pause_z))
+    rapport = inserer_pause(Path(sortie), pause_z, pause_commande) if pause_z not in (None, []) else []
     st = stats_gcode(Path(sortie), matiere, accel=float(vals.get("acceleration_print", 5000)))
-    if pause_z is not None:
-        st["pause"] = st_p
+    if rapport:
+        st["pause"] = {"couche": rapport[0]["couche"] - 1, "z_mm": rapport[0]["z_couche_mm"], "commande": pause_commande}
+        st["pauses"] = rapport
     st.update({"qualite": qualite, "gcode": Path(sortie).name, "hauteur_couche": vals.get("layer_height")})
     # controle de securite SYSTEMATIQUE : un G-code hors volume / sans sequence Creality est BLOQUE
     import sys as _sys
@@ -365,29 +367,12 @@ def stats_gcode(path, matiere="PLA", accel=None):
             "couches": len(z_vals)}
 
 
-def inserer_pause(gcode: Path, z_pause: float):
-    """Insere une PAUSE (changement de filament) avant la 1re couche qui depose de la matiere AU-DESSUS de
-    z_pause. Klipper (K2 SE) : macro PAUSE -> la tete se gare, on change le filament, puis REPRENDRE a l'ecran."""
-    lignes = gcode.read_text(encoding="utf8", errors="replace").splitlines()
-    import re as _re
-    idx_couches = [i for i, l in enumerate(lignes) if l.startswith(";LAYER:")]
-    z_prec = None
-    for k, i in enumerate(idx_couches):
-        fin = idx_couches[k + 1] if k + 1 < len(idx_couches) else len(lignes)
-        z = None
-        for l in lignes[i:fin]:
-            m_ = _re.match(r"G[01] .*Z([0-9.]+)", l)
-            if m_:
-                z = float(m_.group(1))
-                break
-        if z is None:
-            continue
-        ep = z - z_prec if z_prec is not None else z
-        z_prec = z
-        if z - ep / 2 > z_pause:           # le MILIEU de la couche (la ou elle est tranchee) est au-dessus
-            bloc = [f";ATELIER-3D : PAUSE changement de filament (couche {lignes[i][7:]}, Z {z:.2f} mm)",
-                    "M400", "PAUSE"]
-            lignes[i:i] = bloc
-            gcode.write_text("\n".join(lignes) + "\n", encoding="utf8")
-            return {"couche": int(lignes[i + len(bloc)][7:]), "z_mm": z, "commande": "PAUSE"}
-    raise RuntimeError(f"pause a {z_pause} mm : aucune couche au-dessus (piece trop basse ?)")
+def inserer_pause(gcode: Path, z_pause, commande="PAUSE") -> list:
+    """Insere les PAUSES avant la 1re couche dont le MILIEU depasse chaque hauteur (atelier/impression/pauses.py : la
+    hauteur d'une couche est celle de son 1er depot, jamais celle du saut de buse qui suit le changement de couche).
+    Klipper (K2 SE) : macro PAUSE -> la tete se gare, on pose la pastille ou on change le filament, puis REPRENDRE."""
+    from atelier.impression import pauses as PZ
+    try:
+        return PZ.inserer_fichier(Path(gcode), PZ.normaliser(z_pause), commande)
+    except ValueError as e:
+        raise RuntimeError(str(e))

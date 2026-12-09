@@ -35,6 +35,9 @@ class Obj(BaseModel):
     bobine: str = ""
     trou: bool = False
     quantite: int = 1
+    impression: dict | None = None          # indices du generateur (pauses programmees : pastille NFC...) : suivent la piece
+    lot: str | None = None
+    role: str | None = None
 
 
 class Ajout(BaseModel):
@@ -131,7 +134,10 @@ def monter(app, ctx):
         if not objs:
             raise ValueError(f"le projet « {p.get('nom')} » n'a pas de pièces 3D enregistrées")
         q = max(int(getattr(d, "quantite", 1) or 1), 1) if isinstance(d, Plateau) else 1
-        return [Obj(**{k: x.get(k) for k in ("fichier", "matrice", "trou", "bobine", "nom") if x.get(k) is not None}, quantite=q)
+        gen = lambda x: {"impression": (x.get("params") or {}).get("_impression"), "lot": (x.get("params") or {}).get("_lot"),
+                         "role": (x.get("params") or {}).get("_role")} if isinstance(x.get("params"), dict) else {}
+        return [Obj(**{k: x.get(k) for k in ("fichier", "matrice", "trou", "bobine", "nom") if x.get(k) is not None}, quantite=q,
+                    **gen(x))
                 for x in objs if x.get("fichier")]
 
     def stock():
@@ -201,7 +207,8 @@ def monter(app, ctx):
             couleurs = len({b.get("id") for b in bs})
             n = max(int(a.quantite), 1)
             objets = [{"fichier": o.fichier, "matrice": o.matrice, "nom": o.nom, "bobine": b.get("id", ""),
-                       "couleur": b.get("couleur"), "matiere": b.get("matiere")} for o, b in zip(objs, bs)]
+                       "couleur": b.get("couleur"), "matiere": b.get("matiere"),
+                       **{k: getattr(o, k) for k in ("impression", "lot", "role") if getattr(o, k)}} for o, b in zip(objs, bs)]
             return fp.ajouter(nom=a.nom or objs[0].nom or "pièce", objets=objets, couleurs=couleurs,
                               dims_mm=tr["dimensions_mm"], temps_s=int(est["temps_s"]) * n, quantite=n,
                               matieres=sorted({b.get("matiere", "PLA") for b in bs}), plateau=a.plateau, auteur=a.auteur)
@@ -280,7 +287,8 @@ def monter(app, ctx):
                 o = t["objet"]
                 mat = PL.matrice_placement(t["maillage"], p, o.matrice)
                 objets_places.append({"fichier": o.fichier, "matrice": mat, "nom": f"{o.nom or 'pièce'} #{int(p['id'].split(':')[1]) + 1}",
-                                      "bobine": t["bobine"].get("id", "")})
+                                      "bobine": t["bobine"].get("id", ""),
+                                      **{k: getattr(o, k) for k in ("impression", "lot", "role") if getattr(o, k)}})
                 noms[p["id"]] = objets_places[-1]["nom"]
                 couleurs[p["id"]] = t["bobine"].get("couleur") or "#4aa3ff"
                 temps.append(t["estimation"]["temps_s"])

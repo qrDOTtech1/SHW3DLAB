@@ -91,7 +91,7 @@ MOTIFS = {"alveoles": "Nid d'abeille", "hexa_bombe": "Hexagones", "gaufre": "Gri
           "bois": "Bois", "cuir": "Cuir", "bruit": "Grain"}
 CADRES = {"aucun": "Aucun", "filet": "Filet fin", "bord": "Bord relevé"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
-COUCHES = (0.12, 0.16, 0.2, 0.24, 0.28)
+COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Standard, -, Brouillon
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
@@ -708,23 +708,44 @@ def _caler_poche(q, zone, cible, depart):
     return depart + (cible - depart) * lo, "la pastille touchait le bord : rapprochée du centre"
 
 
+def _premiere(h):
+    """1re couche des trancheurs : 0,2 mm pour une couche de 0,2 ou moins (CuraEngine comme Bambu / Orca), sinon la
+    couche elle-meme (CuraEngine). La grille des couches est donc 0, h0, h0 + h, h0 + 2h..."""
+    return 0.2 if h <= 0.2 + 1e-9 else h
+
+
+def _haut(z, h):
+    """Plus petite hauteur de la grille des couches qui vaut au moins z."""
+    h0 = _premiere(h)
+    if z <= 1e-9:
+        return 0.0
+    if z <= h0 + 1e-9:
+        return h0
+    return round(h0 + math.ceil((z - h0) / h - 1e-6) * h, 4)
+
+
 def _grille(q, e, rem):
-    """Epaisseur calee sur les couches (et assez epaisse pour la pastille). -> (e, {prof, plaf, planch_min})."""
+    """Epaisseur et logement cales sur la VRAIE grille des couches du trancheur (1re couche h0 puis h) : le logement
+    imprime a exactement la profondeur prevue et la pause tombe entre deux couches.
+    -> (e, {prof, plaf, planch_min, prof_dessous})."""
     h = q["couche"]
     n = lambda v: int(math.ceil(v / h - 1e-6))
     prof = n(q["nfc_epaisseur"] + 0.05) * h
+    prof_dessous = _haut(q["nfc_epaisseur"] + 0.05, h)
     plaf = max(2, n(q["nfc_plafond"])) * h
-    e_cale = n(e) * h
+    e_cale = _haut(e, h)
     if abs(e_cale - e) > 0.011:
-        rem.append(f"Épaisseur portée à {_fr(e_cale)} mm : un nombre entier de couches de {_fr(h, None)} mm.")
+        rem.append(f"Épaisseur portée à {_fr(e_cale)} mm : calée sur les couches ({_fr(_premiere(h), None)} mm puis "
+                   f"{_fr(h, None)} mm).")
     e = e_cale
-    planch_min = max(2, n(EP_MIN)) * h if q["nfc_mode"] == "noyee" else 0.0
-    e_min = planch_min + prof + plaf
+    noyee = q["nfc_mode"] == "noyee"
+    planch_min = _haut(max(EP_MIN, 2 * h), h) if noyee else 0.0
+    e_min = (planch_min + prof if noyee else prof_dessous) + plaf
     if e < e_min - 1e-6:
         rem.append(f"Épaisseur portée à {_fr(e_min)} mm pour loger la pastille "
-                   f"({_fr(planch_min)} dessous + {_fr(prof)} de logement + {_fr(plaf)} dessus).")
-        e = e_min
-    return e, {"prof": prof, "plaf": plaf, "planch_min": planch_min}
+                   f"({_fr(planch_min)} dessous + {_fr(prof if noyee else prof_dessous)} de logement + {_fr(plaf)} dessus).")
+        e = round(e_min, 4)
+    return e, {"prof": prof, "plaf": plaf, "planch_min": planch_min, "prof_dessous": prof_dessous}
 
 
 def _hauteurs_poche(q, pl, els):
@@ -733,14 +754,14 @@ def _hauteurs_poche(q, pl, els):
     h, e, g = q["couche"], pl["e"], pl["grille"]
     prof, plaf, pmin = g["prof"], g["plaf"], g["planch_min"]
     if q["nfc_mode"] == "dessous":
-        return 0.0, prof
+        return 0.0, g["prof_dessous"]
     autour = pl["poche"].buffer(1.0, 16)
     n = lambda v: math.ceil(v / h - 1e-6) * h
     survol = lambda face: max([x.h for x in els if x.rendu == "grave" and x.face == face and x.poly.intersects(autour)],
                               default=0.0)
     d_h, d_b = survol("recto"), survol("verso")
-    couv = max(plaf, n(d_h + EP_MIN) if d_h else 0.0)
-    planch = max(pmin, n(d_b + EP_MIN) if d_b else 0.0)
+    couv = max(plaf, n(d_h + EP_MIN) if d_h else 0.0)             # multiple de h : e - couv reste sur la grille
+    planch = max(pmin, _haut(d_b + EP_MIN, h) if d_b else 0.0)   # point de la grille
     if e - couv - prof >= planch - 1e-6:            # tout tient : pastille juste sous la gravure du dessus
         return e - couv - prof, e - couv
     if e - planch - prof >= plaf - 1e-6:            # priorite au verso, le dessus garde au moins sa couverture
@@ -1195,7 +1216,8 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     cx, cy = float(pl["pastille"][0] + d[0]), float(pl["pastille"][1] + d[1])
     j = q["nfc_jeu"]
     noyee = q["nfc_mode"] == "noyee"
-    k_pause = int(round(z_h / h)) + 1
+    from atelier.impression.pauses import couche_de
+    k_pause = couche_de(z_h, _premiere(h), h)[0]
     tag = (f"Ø{_fr(q['nfc_taille'], None)}" if q["nfc_forme"] == "rond" else f"{_fr(q['nfc_taille'], None)} × {_fr(q['nfc_taille'], None)}") \
         + f" × {_fr(q['nfc_epaisseur'], None)} mm"
     nfc = {"forme": q["nfc_forme"], "taille_mm": q["nfc_taille"], "epaisseur_mm": q["nfc_epaisseur"], "mode": q["nfc_mode"],
@@ -1209,9 +1231,10 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     etapes = [f"Programme la pastille AVANT de l'imprimer : appli NFC Tools > Écrire > Ajouter un enregistrement > "
               f"URL : {lien}. Teste-la avec ton téléphone."]
     if noyee:
-        etapes += [f"Dans le trancheur, ajoute une PAUSE à z = {_fr(z_h)} mm, avant la couche n°{k_pause} "
-                   f"(couches de {_fr(h, None)} mm). Bambu / Orca : clic droit sur la couche {k_pause} > Ajouter une pause. "
-                   f"Creality Print : Pause à la couche {k_pause}. Cura : Post-traitement > Pause à la hauteur {_fr(z_h)} mm.",
+        etapes += [f"Imprime depuis 3DLAB (« Envoyer en impression » ou clic droit > Imprimer…) : la PAUSE est ajoutée "
+                   f"toute seule à z = {_fr(z_h)} mm, avant la couche n°{k_pause} (couches de {_fr(h, None)} mm). "
+                   f"Si tu tranches ailleurs : Bambu / Orca, clic droit sur la couche {k_pause} > Ajouter une pause ; "
+                   f"Cura, Post-traitement > Pause à la hauteur {_fr(z_h)} mm.",
                    f"À la pause, pose la pastille bien à plat au fond du logement (sans colle), puis reprends : "
                    f"{_fr(pl['couv'])} mm de plastique la recouvrent."]
     else:
@@ -1253,7 +1276,15 @@ def _indices(q, pl, els, details):
          "vitesse": "lente" if q["objet"] != "support" else "normale", "joint": "cache", "precision": "fonctionnelle"}
     rem = [f"À plat, face décorée vers le haut, sans support, couches de {_fr(h, None)} mm."]
     if noyee:
-        rem.append(f"PAUSE à z = {_fr(pl['z_poche'][1])} mm pour poser la pastille NFC.")
+        z_b, z_h = pl["z_poche"]
+        tag = (f"Ø{_fr(q['nfc_taille'], None)}" if q["nfc_forme"] == "rond" else
+               f"{_fr(q['nfc_taille'], None)} × {_fr(q['nfc_taille'], None)}") + f" × {_fr(q['nfc_epaisseur'], None)} mm"
+        k["pauses"] = [{"z_mm": round(z_h, 3), "type": "insertion", "objet": f"pastille NFC {tag}",
+                        "message": f"Pose la pastille NFC {tag} (programmée et testée) bien à plat au fond du "
+                                   "logement, sans colle, puis Reprendre.",
+                        "logement": {"z_bas": round(z_b, 3), "z_haut": round(z_h, 3),
+                                     "epaisseur": round(q["nfc_epaisseur"], 3)}}]
+        rem.append(f"PAUSE à z = {_fr(z_h)} mm pour poser la pastille NFC (ajoutée automatiquement au tranchage).")
     if q["couleurs"] == "hauteur":
         k["changement_couleur_z"] = [round(e, 2)]
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "relief", "role": "detail"}]

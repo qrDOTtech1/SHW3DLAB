@@ -79,13 +79,15 @@ def choisir(modele: str, det: dict | None = None) -> dict:
 def ecrire_3mf(objets: list, sortie: Path) -> Path:
     """objets : [(trimesh, numero_filament 1..4, nom)]. 3MF lisible par Bambu Studio / OrcaSlicer : un objet par piece,
     filament attribue par Metadata/model_settings.config (cle "extruder")."""
+    from xml.sax.saxutils import quoteattr
     modele, reglages = [], []
     for i, (m, fil, nom) in enumerate(objets, start=1):
         v = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in m.vertices)
         t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
-        modele.append(f'<object id="{i}" type="model" name="{nom}"><mesh><vertices>{v}</vertices>'
+        nom = quoteattr(str(nom))                         # « & », « < » ou guillemets dans un nom : XML toujours valide
+        modele.append(f'<object id="{i}" type="model" name={nom}><mesh><vertices>{v}</vertices>'
                       f'<triangles>{t}</triangles></mesh></object>')
-        reglages.append(f'<object id="{i}"><metadata key="name" value="{nom}"/>'
+        reglages.append(f'<object id="{i}"><metadata key="name" value={nom}/>'
                         f'<metadata key="extruder" value="{int(fil)}"/></object>')
     xml = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" '
            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>' + "".join(modele)
@@ -134,15 +136,24 @@ def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, doss
     return sortie
 
 
+def premiere_couche(modele: str, couche: float, det: dict | None = None) -> float:
+    """Hauteur de la 1re couche que produira le trancheur choisi (grille des couches, pour placer les pauses)."""
+    return max(couche, 0.2) if choisir(modele, det)["nom"] == "curaengine" else 0.2
+
+
 def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, temp=None, timeout: int = 900,
-             det: dict | None = None) -> dict:
-    """objets : [(trimesh, numero_filament, nom)] deja places. Rend {'fichier', 'trancheur', 'stats'}."""
+             det: dict | None = None, pauses: list | None = None) -> dict:
+    """objets : [(trimesh, numero_filament, nom)] deja places. Rend {'fichier', 'trancheur', 'stats'}.
+    pauses : pauses deja ramenees au plateau (atelier/impression/pauses.py), inserees dans le G-code final avec la
+    commande de la machine (K2 SE : PAUSE ; A1 : M400 U1) ; le fichier est relu et refuse si une pause manque."""
     import trimesh
+    from atelier.impression import imprimantes as reg, pauses as PZ
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
     t = choisir(modele, det)
     if not t["nom"]:
         raise RuntimeError(t["note"])
+    cmd = reg.MODELES.get(modele, {}).get("pause_gcode", "PAUSE")
     if t["nom"] == "curaengine":
         if len({f for _, f, _ in objets}) > 1:
             raise RuntimeError("CuraEngine (K2 SE sans changeur) : une seule matière par impression")
@@ -151,8 +162,14 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
         trimesh.util.concatenate([m for m, _, _ in objets]).export(stl)
         sortie = dossier / f"piece_{r['qualite']}.gcode"
         st = slicer.trancher_plat(stl, sortie, QUALITE_CURA[r["qualite"]], matieres[0] if matieres else "PLA", temp,
-                                  extra=R.vers_cura(r), timeout=timeout)
+                                  extra=R.vers_cura(r), timeout=timeout, pause_z=pauses or None, pause_commande=cmd)
         return {"fichier": sortie.name, "trancheur": "curaengine", "note": t["note"], "stats": st}
     entree = ecrire_3mf(objets, dossier / "pieces.3mf")
     sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
-    return {"fichier": sortie.name, "trancheur": t["nom"], "note": t["note"], "stats": {}}
+    st = {}
+    if pauses:
+        try:
+            st["pauses"] = PZ.inserer_fichier(sortie, pauses, cmd)
+        except ValueError as e:
+            raise RuntimeError(f"pause impossible à placer dans {sortie.name} : {e}")
+    return {"fichier": sortie.name, "trancheur": t["nom"], "note": t["note"], "stats": st}

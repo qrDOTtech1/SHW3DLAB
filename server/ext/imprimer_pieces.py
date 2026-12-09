@@ -34,6 +34,9 @@ class Objet(BaseModel):
     trou: bool = False
     bobine: str = ""
     nom: str = ""
+    impression: dict | None = None          # indices d'impression du generateur (params._impression), pauses comprises
+    lot: str | None = None                  # corps + decor couleur 2 d'un meme objet genere
+    role: str | None = None                 # "corps" | "details"
 
 
 class Demande(BaseModel):
@@ -105,9 +108,59 @@ def monter(app, ctx):
             if not objs:
                 raise HTTPException(409, f"le projet « {p.get('nom')} » ({p.get('type')}) n'a pas de pièces 3D "
                                          "enregistrées : ouvre-le et imprime depuis son onglet")
-            return [Objet(**{k: x.get(k) for k in ("fichier", "matrice", "trou", "bobine", "nom") if x.get(k) is not None})
+            return [Objet(**{k: x.get(k) for k in ("fichier", "matrice", "trou", "bobine", "nom") if x.get(k) is not None},
+                          **_genere(x.get("params")))
                     for x in objs if x.get("fichier")]
         return list(d.objets)
+
+    def _genere(params) -> dict:
+        p = params if isinstance(params, dict) else {}
+        return {"impression": p.get("_impression") if isinstance(p.get("_impression"), dict) else None,
+                "lot": p.get("_lot"), "role": p.get("_role")}
+
+    def pauses_de(objs, ms, z0: float):
+        """Pauses des pieces generees, ramenees au plateau (z0 = bas de l'ensemble) et regroupees par couche."""
+        from atelier.impression import pauses as PZ
+        out = []
+        for o, m in zip(objs, ms):
+            ps = PZ.de_l_objet(o.impression)
+            if not ps or (o.lot and o.role == "details"):    # le decor couleur 2 partage la pause de son corps
+                continue
+            nom = o.nom or "pièce"
+            base = float(m.bounds[0][2]) - z0
+            if base > 0.05:
+                raise ValueError(f"« {nom} » a une pause programmée mais ne repose pas sur le plateau (elle commence à "
+                                 f"z = {base:.2f} mm) : pose-la à plat avant d'imprimer")
+            out += PZ.placer(ps, nom, o.matrice, base)
+        return PZ.regrouper(out)
+
+    def indices_de(d: Demande, objs) -> dict | None:
+        """Indices des generateurs : appliques seulement si TOUTES les pieces en ont (valeurs communes)."""
+        if d.indices:
+            return d.indices
+        imps = [o.impression for o in objs if isinstance(o.impression, dict)]
+        if not imps or len(imps) < len(objs):
+            return None
+        ignore = {"pauses", "changement_couleur_z", "couleurs", "remarques"}
+        commun = {k: v for k, v in imps[0].items() if k not in ignore and all(i.get(k) == v for i in imps[1:])}
+        rem = " ".join(dict.fromkeys(str(i.get("remarques")) for i in imps if i.get("remarques")))
+        return {**commun, **({"remarques": rem} if rem else {})}
+
+    def plan_pauses(pauses, r: dict, modele_id: str | None) -> dict:
+        """Couche de chaque pause pour CETTE qualite, et refus si le logement imprime serait trop peu profond."""
+        from atelier.impression import pauses as PZ
+        h = float(r["couche_mm"])
+        h0 = T.premiere_couche(modele_id, h) if modele_id else max(h, 0.2)
+        plan, pbs = PZ.planifier(pauses, h0, h)
+        return {"pauses": [{"z_mm": p["z_mm"], "couche": p["couche"], "z_couche_mm": p["z_couche"], "type": p["type"],
+                            "objet": p["objet"], "message": p["message"], "pieces": p["pieces"]} for p in plan],
+                "problemes": pbs, "premiere_couche_mm": h0}
+
+    def proteger_logements(pauses, r: dict) -> dict:
+        """Une piece a pastille noyee : jamais de support DANS le logement (seulement ceux qui partent du plateau)."""
+        if any(p["type"] == "insertion" for p in pauses) and r.get("supports", "aucun") != "aucun":
+            return {**r, "supports_plateau": True}
+        return r
 
     def pieces(d: Demande):
         import trimesh
@@ -217,6 +270,8 @@ def monter(app, ctx):
             with ctx.cao:
                 objs, ms, tout = pieces(d)
                 traits = R.mesurer(tout)
+                pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
+            d.indices = indices_de(d, objs)
             bob, couts = stock()
             mats, cols = matieres_de(objs, bob, d.bobines)
             n_coul = len(set(cols))
@@ -226,17 +281,26 @@ def monter(app, ctx):
             mid = choisie["imprimante"]["modele"] if choisie else None
             b0 = bob.get(cols[0], {}) if cols else {}
             q, mdl = qualites(traits, d, mid, mats[0], float(b0.get("prix_kg", 20.0)), couts)
+            if pauses:                                       # couche de chaque pause et logement assez profond, par qualite
+                for k, x in q.items():
+                    x["reglages"] = proteger_logements(pauses, x["reglages"])
+                    pl = plan_pauses(pauses, x["reglages"], mid)
+                    x["pauses"], x["pause_problemes"] = pl["pauses"], pl["problemes"]
             stock_l = [{"id": b["id"], "nom": b.get("nom"), "matiere": b.get("matiere"), "couleur": b.get("couleur"),
                         "restant_g": b.get("restant_g")} for b in bob.values()]
             return {"pieces": [{"index": i, "nom": o.nom or f"pièce {i + 1}", "bobine": cols[i]} for i, o in enumerate(objs)],
                     "traits": traits, "machines": mach, "imprimante": choisie["imprimante"]["id"] if choisie else None,
-                    "qualites": q, "modele": mdl, "stock": stock_l, "couleurs": n_coul}
+                    "qualites": q, "modele": mdl, "stock": stock_l, "couleurs": n_coul,
+                    "pauses": [{"z_mm": p["z_mm"], "type": p["type"], "objet": p["objet"], "message": p["message"],
+                                "pieces": p["pieces"]} for p in pauses]}
         return appel(go)
 
     def _trancher(j, d: Demande):
         imp = reg.trouver(svc._etat(), d.imprimante)
         objs, ms, tout = pieces(d)
         traits = R.mesurer(tout)
+        pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
+        d.indices = indices_de(d, objs)
         bob, couts = stock()
         mats, cols = matieres_de(objs, bob, d.bobines)
         q, _ = qualites(traits, d, imp["modele"], mats[0], float(bob.get(cols[0], {}).get("prix_kg", 20.0)), couts)
@@ -247,6 +311,13 @@ def monter(app, ctx):
         if d.reglages:                                       # surcharges de l'utilisateur, toujours bornees
             r.update({k: v for k, v in d.reglages.items() if k in R.BORNES or k in ("lissage", "premiere_couche_lente")})
             r = R.borner(r)
+        if pauses:
+            r = proteger_logements(pauses, r)
+            pl = plan_pauses(pauses, r, imp["modele"])
+            if pl["problemes"]:
+                raise ValueError(f"{choix['nom']} : " + " ; ".join(pl["problemes"]))
+            for p in pl["pauses"]:
+                j["log"].append(f"Pause avant la couche {p['couche']} (z {p['z_mm']:.2f} mm) : {p['message']}")
         # placement : l'ensemble pose a Z = 0, centre sur le plateau de la machine
         vol = reg.MODELES[imp["modele"]]["volume_mm"]
         lo, hi = tout.bounds
@@ -261,10 +332,16 @@ def monter(app, ctx):
         dossier = ctx.JOBS_DIR / j["id"]
         b0 = bob.get(cols[0], {})
         res = T.trancher(imp["modele"], r, places, dossier, [bob.get(c, {}).get("matiere", "PLA") for c in filaments],
-                         tuple(b0.get("temp", ())) or None)
+                         tuple(b0.get("temp", ())) or None, pauses=pauses or None)
         st = res.get("stats") or {}
+        if pauses:                                           # relu dans le fichier : les pauses sont la ou on les attend
+            prevues = sorted({p["couche"] for p in pl["pauses"]})
+            posees = sorted({p["couche"] for p in st.get("pauses") or []})
+            if prevues != posees:
+                raise RuntimeError(f"pauses attendues avant les couches {prevues}, trouvées avant {posees} dans le "
+                                   "fichier tranché : fichier refusé (grille des couches inattendue)")
         meta = {"matiere": mats[0], "couleur": b0.get("couleur"), "bobine": cols[0], "qualite": d.qualite,
-                "reglages": r, "trancheur": res["trancheur"]}
+                "reglages": r, "trancheur": res["trancheur"], "pauses": st.get("pauses") or []}
         (dossier / (res["fichier"] + ".meta.json")).write_text(json.dumps(meta), encoding="utf8")
         with verrou:
             attente[(j["id"], res["fichier"])] = {"modele": imp["modele"], "qualite": d.qualite, "reglages": r,

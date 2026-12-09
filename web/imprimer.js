@@ -55,11 +55,14 @@ function carteMachine(x, choisie) {
     ${x.avertissements.map(r => `<div class="imp-av">⚠ ${esc(r)}</div>`).join('')}</label>`;
 }
 
+const fr = v => String(v).replace('.', ',');
 function carteQualite(k, q) {
-  const e = q.estimation, r = q.reglages;
+  const e = q.estimation, r = q.reglages, pb = q.pause_problemes || [];
   return `<div class="imp2-q ${k === F.qualite ? 'on' : ''}" data-q="${k}">
     <h3>${esc(q.nom)} <span class="mute">${r.couche_mm} mm</span></h3>
     <div class="imp2-chiffres"><span>⏱ ${duree(e.temps_s)}</span><span>${e.grammes} g</span><span>${e.cout_eur.toFixed(2)} €</span></div>
+    ${pb.map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
+    ${!pb.length && q.pauses?.length ? `<div class="imp-av">⏸ ${q.pauses.map(p => `pause avant la couche ${p.couche}`).join(', ')}</div>` : ''}
     <ul>${q.points_forts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
     <p class="mute">${esc(q.limites)}</p>
     <details><summary>Réglages (${q.source === 'modele' ? 'modèle appris' : 'règles'})</summary>
@@ -84,9 +87,13 @@ function rendreAnalyse(z) {
     <h3>Couleurs (stock disponible)</h3>
     <div class="imp2-coul">${a.pieces.map(p => `<label>${esc(p.nom)} <select data-p="${p.index}">${stock.map(b => `<option value="${esc(b.id)}" ${b.id === (F.bobines[p.index] || p.bobine) ? 'selected' : ''} ${b.restant_g != null && b.restant_g < g / a.pieces.length ? 'disabled' : ''}>${esc(b.nom)} · ${esc(b.matiere)} · ${b.restant_g ?? '?'} g</option>`).join('')}</select>
       <i class="imp-pt" style="background:${esc((stock.find(b => b.id === (F.bobines[p.index] || p.bobine)) || {}).couleur || '#888')}"></i></label>`).join('')}</div>
+    ${a.pauses?.length ? `<h3>Pauses programmées (ajoutées toutes seules au fichier)</h3>
+      <div class="imp2-pauses">${a.pauses.map(p => `<div class="imp-av">⏸ z = ${fr(p.z_mm.toFixed(2))} mm${(a.qualites[F.qualite]?.pauses || []).find(x => Math.abs(x.z_mm - p.z_mm) < 1e-3) ? `, avant la couche ${(a.qualites[F.qualite].pauses.find(x => Math.abs(x.z_mm - p.z_mm) < 1e-3)).couche}` : ''}
+        : ${esc(p.message)} <span class="mute">(${esc(p.pieces.join(', '))})</span></div>`).join('')}
+        <div class="mute">À la pause, l'imprimante s'arrête : pose l'objet, puis « Reprendre » sur son écran. Prépare-le avant de lancer.</div></div>` : ''}
     <h3>Qualité</h3>
     <div class="imp2-qs">${Object.entries(a.qualites).map(([k, q]) => carteQualite(k, q)).join('')}</div>
-    <div class="imp2-pied"><span class="mute" id="imp2-msg"></span><button class="primary" id="imp2-tr" ${F.imprimante && compat.length ? '' : 'disabled'}>Trancher en ${esc(a.qualites[F.qualite]?.nom || '')}</button></div>
+    <div class="imp2-pied"><span class="mute" id="imp2-msg"></span><button class="primary" id="imp2-tr" ${F.imprimante && compat.length && !(a.qualites[F.qualite]?.pause_problemes || []).length ? '' : 'disabled'}>Trancher en ${esc(a.qualites[F.qualite]?.nom || '')}</button></div>
     <div id="imp2-suite"></div>`;
   z.querySelectorAll('[name=imp2-m]').forEach(i => i.onchange = () => { F.imprimante = i.value; analyser(z); });
   z.querySelectorAll('.imp2-q').forEach(c => c.onclick = e => { if (e.target.closest('summary')) return; F.qualite = c.dataset.q; rendreAnalyse(z); });
@@ -125,6 +132,7 @@ async function trancher(z) {
     msg.textContent = '';
     suite.innerHTML = `<div class="imp-recap ok"><h3>Tranché (${esc(r.trancheur)})</h3>
       <p>${esc(r.fichier)}${r.stats?.temps_s ? ' · ⏱ ' + duree(r.stats.temps_s) : ''}${r.stats?.filament_g ? ' · ' + r.stats.filament_g + ' g' : ''}</p>
+      ${(r.stats?.pauses || []).map(p => `<div class="imp-av">⏸ Pause insérée avant la couche ${p.couche} (z ${fr(p.z_couche_mm.toFixed(2))} mm, commande ${esc(p.commande)}) : ${esc(p.message)}</div>`).join('')}
       ${r.note ? `<p class="mute">${esc(r.note)}</p>` : ''}<div id="imp2-prep"></div></div>`;
     await preparer(suite.querySelector('#imp2-prep'), r.imprimante, r.job, r.fichier);
   } catch (e) { msg.textContent = ''; suite.innerHTML = `<div class="imp-recap ko">${esc(e.message)}</div>`; }

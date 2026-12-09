@@ -465,12 +465,15 @@ const labT = t => (ELEMENTS[S.gen?.produit] || []).find(e => e[0] === t)?.[1] ||
 function dlPlateaux(g) {
   return '<div class="dl">' + g.plateaux.map(p => `<a href="/fichier/${g.job}/${p.fichier}" download>Plateau ${p.id} - ${bobine(p.bobine)?.nom || p.bobine} (STL)</a>`).join('') + '</div>';
 }
+const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function renderPlateauxImp() {
   if (!S.gen) return;
   $('#plateaux-imp').innerHTML = S.gen.plateaux.map(p => {
     const k = p.id, t = S.tranches[k], b = bobine(p.bobine);
     const lab = `<i class="pastille" style="background:${b?.couleur || '#888'}"></i>Plateau ${k} : ${p.types.map(labT).join(' + ')}`;
     return `<div class="plateau"><div class="row-head"><b>${lab}</b><span class="badge">${p.nb} éléments &middot; ${b ? b.nom : p.bobine}</span>${p.tient ? '' : '<span class="badge bad">deborde</span>'}</div>
+      ${(p.pauses || []).map(x => `<p class="badge warn">⏸ Pause programmée à z = ${String(x.z_mm).replace('.', ',')} mm : ${escP(x.message)} (${escP((x.pieces || []).join(', '))})</p>`).join('')}
+      ${t && (t.pauses || []).length ? `<p class="mute">${t.pauses.map(x => `Pause insérée avant la couche ${x.couche} (z ${String(x.z_couche_mm).replace('.', ',')} mm)`).join(' · ')}</p>` : ''}
       ${t ? `<div class="stats"><div class="stat"><span>Temps</span><b>${fmtT(t.temps_s)}</b></div><div class="stat"><span>Filament</span><b>${t.filament_g} g</b></div>
         <div class="stat"><span>Cout</span><b>${eur(t.cout.total)}</b></div><div class="stat"><span>Qualite</span><b>${t.qualite}</b></div></div>
         ${t.stock_suffisant ? '' : '<p class="badge bad">Stock insuffisant sur cette bobine</p>'}

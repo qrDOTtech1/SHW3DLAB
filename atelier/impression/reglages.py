@@ -265,6 +265,7 @@ def vers_cura(r: dict) -> dict:
            "speed_wall_x": round(v), "speed_infill": round(v * 1.2), "speed_topbottom": round(v * 0.8),
            "speed_layer_0": 20 if r["premiere_couche_lente"] else 45,
            "support_enable": r["supports"] != "aucun", "support_structure": "tree" if r["supports"] == "arbre" else "normal",
+           "support_type": "buildplate" if r.get("supports_plateau") else "everywhere",   # jamais dans un logement noye
            "adhesion_type": "brim" if r["bordure_mm"] > 0 else "skirt", "brim_width": r["bordure_mm"] or 0,
            "ironing_enabled": bool(r["lissage"]),
            "z_seam_type": {"aligne": "back", "cache": "sharpest_corner", "aleatoire": "random"}[r["joint"]]}
@@ -282,6 +283,7 @@ def vers_orca(r: dict) -> dict:
             "initial_layer_speed": "20" if r["premiere_couche_lente"] else "50",
             "enable_support": "1" if r["supports"] != "aucun" else "0",
             "support_type": "tree(auto)" if r["supports"] == "arbre" else "normal(auto)",
+            "support_on_build_plate_only": "1" if r.get("supports_plateau") else "0",
             "brim_type": "outer_only" if r["bordure_mm"] > 0 else "no_brim", "brim_width": str(r["bordure_mm"]),
             "ironing_type": "top" if r["lissage"] else "no ironing",
             "seam_position": {"aligne": "aligned", "cache": "back", "aleatoire": "random"}[r["joint"]]}

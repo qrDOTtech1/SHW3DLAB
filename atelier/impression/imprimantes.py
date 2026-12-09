@@ -59,6 +59,7 @@ MODELES = {
                                                              "des utilisateurs"}},
         "fichier": {"extensions": [".gcode.3mf", ".3mf"], "format": "gcode_3mf"},
         "trancheur": "bambu_studio",
+        "pause_gcode": "M400 U1",                      # pause de Bambu Studio (machine_pause_gcode du profil officiel A1)
         "ports": {"mqtt": 8883, "ftps": 990, "camera": 6000},
         "champs_requis": ["adresse", "numero_serie", "code_acces"],
         "limites": {"buse_max_c": 300, "plateau_max_c": 100},

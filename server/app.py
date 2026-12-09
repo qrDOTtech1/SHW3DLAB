@@ -177,14 +177,16 @@ ELEMENTS = {"porte_cle": [("base", "Base"), ("prenom", "Prenom")],
             "porte_serviette": [("plaque", "Plaque"), ("crochets", "Crochets"), ("prenom", "Prenom")]}
 
 
-def _el(out, els, i, typ, mesh, pause_z=None, pause_couleur=None):
-    """Enregistre un element A IMPRIMER (orientation d'impression, pose a z=0)."""
+def _el(out, els, i, typ, mesh, pause_z=None, pause_couleur=None, pauses=None):
+    """Enregistre un element A IMPRIMER (orientation d'impression, pose a z=0). pauses : pauses programmees de la piece
+    (pastille NFC...), repere de la piece posee a z = 0 (atelier/impression/pauses.py)."""
     m = mesh.copy()
     m.apply_translation(-m.bounds[0])
     f = f"el_{i:02d}_{typ}_{len(els)}.stl"
     m.export(out / f)
     els.append({"piece": i, "type": typ, "fichier": f, "ext": [round(float(v), 2) for v in m.extents],
-                "pause_z": pause_z, **({"pause_couleur": pause_couleur} if pause_couleur else {})})
+                "pause_z": pause_z, **({"pause_couleur": pause_couleur} if pause_couleur else {}),
+                **({"pauses": pauses} if pauses else {})})
 
 
 def _couleurs_defaut(produit, couleurs=None):
@@ -204,6 +206,7 @@ def _emballer(out, couleurs):
     petites pieces dans les creux et les trous des grandes) ; plusieurs plateaux seulement si necessaire."""
     import trimesh
     from atelier.noyau.emballage import ranger, appliquer
+    from atelier.impression import pauses as _PZ
     els = json.loads((out / "elements.json").read_text(encoding="utf8"))
     for f in out.glob("plateau_*.stl"):
         f.unlink()
@@ -228,7 +231,8 @@ def _emballer(out, couleurs):
                           "tient": emp[0] <= W + 0.5 and emp[1] <= W + 0.5,
                           "pause": {"z": pz, "bobine": couleurs.get(next((lot[i].get("pause_couleur") for i in idx
                                                                           if lot[i].get("pause_couleur")), "jeton_motif"), bob)}
-                          if pz else None})
+                          if pz else None,
+                          "pauses": _PZ.regrouper([p for i in idx for p in lot[i].get("pauses") or []])})
     (out / "couleurs.json").write_text(json.dumps(couleurs), encoding="utf8")
     (out / "plateaux.json").write_text(json.dumps(plats), encoding="utf8")
     return plats
@@ -598,14 +602,25 @@ def _trancher(j, t: Tranche):
     stl = JOBS_DIR / t.job / f"plateau_{t.plateau}.stl"
     out = JOBS_DIR / t.job / f"{t.plateau}_{t.qualite}.gcode"
     j["log"].append(f"CuraEngine : {t.plateau}, qualite {t.qualite}, {b['nom']} ({b['matiere']})")
-    pz = None
+    from atelier.impression import pauses as PZ
+    from atelier.noyau.slicer import QUALITES as QUALITES_CURA
+    pz, ps = None, []
     fp = JOBS_DIR / t.job / "plateaux.json"
     if fp.exists():
         pl = next((x for x in json.loads(fp.read_text(encoding="utf8")) if x["id"] == t.plateau), None)
         if pl and pl.get("pause"):
             pz = pl["pause"]["z"]
             j["log"].append(f"Pause changement de filament a {pz} mm")
-    st = trancher(stl, out, t.qualite, b["matiere"], tuple(b.get("temp", (220, 60))), pause_z=pz)
+        ps = (pl or {}).get("pauses") or []
+    if ps:                           # pastilles noyees : le logement imprime doit etre plus profond que la pastille
+        s = QUALITES_CURA[t.qualite]["s"]
+        plan, pbs = PZ.planifier(ps, float(s["layer_height_0"]), float(s["layer_height"]))
+        if pbs:
+            raise ValueError(" ; ".join(pbs))
+        for p in plan:
+            j["log"].append(f"Pause avant la couche {p['couche']} (z {p['z_mm']:.2f} mm) : {p['message']}")
+    st = trancher(stl, out, t.qualite, b["matiere"], tuple(b.get("temp", (220, 60))),
+                  pause_z=(PZ.normaliser(pz) + ps) or None)
     out.with_name(out.name + ".meta.json").write_text(json.dumps({"matiere": b["matiere"], "couleur": b.get("couleur"),
                                                                   "bobine": b["id"], "qualite": t.qualite}), encoding="utf8")
     st["cout"] = cout_impression(st, b, d["couts"])
@@ -839,6 +854,9 @@ class C3dObj(BaseModel):
     trou: bool = False
     bobine: str = ""
     nom: str = ""
+    impression: dict | None = None      # indices d'impression du generateur (pauses programmees comprises)
+    lot: str | None = None
+    role: str | None = None
 
 
 class C3dForme(BaseModel):
@@ -1090,11 +1108,13 @@ def c3d_exporter(o: C3dOutil):
 def _c3d_imprimer(j, o: C3dOutil):
     out = JOBS_DIR / j["id"]
     out.mkdir(parents=True, exist_ok=True)
+    from atelier.impression import pauses as PZ
     els, couleurs, pieces = [], {}, []
     for k, x in enumerate([x for x in o.objets if not x.trou]):
         m = _c3d_charger(x.fichier, x.matrice)
         t = f"objet{k}"
-        _el(out, els, k, t, m)
+        ps = [] if (x.lot and x.role == "details") else PZ.de_l_objet(x.impression)   # le decor suit son corps
+        _el(out, els, k, t, m, pauses=PZ.placer(ps, x.nom or t, x.matrice, 0.0))      # _el pose la piece a z = 0
         couleurs[t] = x.bobine
         pieces.append({"nom": x.nom or t, "controles": {"ok": True}})
         j["progres"] = 0.8 * (k + 1) / len(o.objets)

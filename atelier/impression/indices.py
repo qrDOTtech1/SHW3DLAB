@@ -26,6 +26,9 @@ VOCABULAIRE = {
     "joint": "'cache' | 'aligne' | 'aleatoire' : position de la couture",
     "couleurs": "liste [{'element': nom, 'role': 'corps' | 'detail' | 'texte'}] pour le multicolore (AMS / changement manuel)",
     "changement_couleur_z": "liste de hauteurs (mm) ou changer de filament quand l'objet est d'une seule piece",
+    "pauses": "liste de pauses pour POSER un objet pendant l'impression (pastille NFC, aimant, ecrou), repere de la piece "
+              "posee a plat : [{'z_mm', 'type': 'insertion', 'objet', 'message', 'logement': {'z_bas', 'z_haut', "
+              "'epaisseur'}}] ; inserees automatiquement au tranchage (atelier/impression/pauses.py)",
     "precision": "'fonctionnelle' : jeux et emboitements a respecter (compensation dimensionnelle), sinon 'visuelle'",
     "remarques": "phrase courte affichee a l'utilisateur",
 }

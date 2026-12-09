@@ -52,6 +52,12 @@ def type_fichier(nom: str) -> str | None:
 
 
 # ------------------------------------------------------------------ Creality : G-code Klipper
+def _consignes_pause(texte: str) -> list:
+    """Consignes ecrites par atelier/impression/pauses.py juste avant chaque pause (« Pause avant la couche 7 : ... »)."""
+    return list(dict.fromkeys(m.lstrip(";").replace("ATELIER-3D PAUSE ", "Pause ", 1)
+                              for m in re.findall(r"^;ATELIER-3D PAUSE avant[^\n]*", texte, flags=re.M)))
+
+
 def controler_gcode_k2(chemin: Path, modele: dict) -> dict:
     if str(RACINE) not in sys.path:
         sys.path.insert(0, str(RACINE))
@@ -68,8 +74,9 @@ def controler_gcode_k2(chemin: Path, modele: dict) -> dict:
     texte = Path(chemin).read_text(encoding="utf8", errors="ignore")
     pauses = len(re.findall(r"^PAUSE\b", texte, flags=re.M))
     if pauses:
-        avertissements.append(f"{pauses} pause(s) prévue(s) : changement de filament à la main, puis « Reprendre » "
-                              "sur l'écran de l'imprimante")
+        avertissements.append(f"{pauses} pause(s) prévue(s) : à chaque arrêt, fais ce qui est indiqué (poser la pastille, "
+                              "changer de filament...), puis « Reprendre » sur l'écran de l'imprimante")
+        avertissements += _consignes_pause(texte)
     if re.search(r"^M600\b", texte, flags=re.M):
         problemes.append("M600 dans le fichier : la K2 SE attend la macro PAUSE (M600 non confirmé sur ce modèle)")
     return {"problemes": problemes, "avertissements": avertissements,
@@ -165,7 +172,8 @@ def _parcourir_gcode_bambu(flux, volume, course, limites) -> dict:
     absolu, e_relatif, e_dernier = True, True, 0.0
     zone = "debut"
     marque_debut = marque_fin = False
-    couches = changements = segments = 0
+    couches = changements = segments = pauses = 0
+    consignes = []
     ext_min = {k: 1e9 for k in pos}
     ext_max = {k: -1e9 for k in pos}
     tout_min = {"X": 1e9, "Y": 1e9}
@@ -190,6 +198,8 @@ def _parcourir_gcode_bambu(flux, volume, course, limites) -> dict:
                     premiere_couche_ligne = i
                     if not marque_debut:
                         zone = "corps"                         # repli : pas de marqueur, le corps debute a la 1re couche
+            elif s.startswith(";ATELIER-3D PAUSE avant"):
+                consignes.append(s.lstrip(";").replace("ATELIER-3D PAUSE ", "Pause ", 1))
             elif s.startswith("; printer_model =") and modele_gcode is None:
                 modele_gcode = s.split("=", 1)[1].strip()
             continue
@@ -224,6 +234,8 @@ def _parcourir_gcode_bambu(flux, volume, course, limites) -> dict:
                     lits.append(_nombre(t[1:]))
         elif op == "M620" and zone == "corps" and len(mots) > 1 and re.fullmatch(r"S\d+A", mots[1].upper()):
             changements += 1
+        elif op == "M400" and zone == "corps" and any(t.upper() == "U1" for t in mots[1:]):
+            pauses += 1                                       # pause Bambu (poser une pastille, changer de filament)
         elif op in ("G0", "G1", "G2", "G3"):
             e = None
             bouge = False
@@ -274,6 +286,7 @@ def _parcourir_gcode_bambu(flux, volume, course, limites) -> dict:
         problemes.append(f"température de plateau {max(lits):.0f} °C au-dessus de la limite ({limites['plateau_max_c']} °C)")
     return {"problemes": problemes, "modele_gcode": modele_gcode, "couches": couches, "segments_extrudes": segments,
             "changements_filament": changements, "marqueurs": {"debut": marque_debut, "fin": marque_fin},
+            "pauses": pauses, "consignes_pause": consignes,
             "zone_extrudee_mm": {k: [round(ext_min[k], 1), round(ext_max[k], 1)] for k in pos} if segments else None,
             "temp_buse": sorted(set(buses)), "temp_lit": sorted(set(lits))}
 
@@ -331,13 +344,17 @@ def controler_3mf_bambu(chemin: Path, mid: str, modele: dict, plateau: int = 1) 
             projet[i]["id_filament"] = f["id_filament"]
     if utilises and max(utilises) >= len(projet):
         problemes.append("le plateau utilise un filament qui n'existe pas dans le projet (fichier incohérent)")
+    if g["pauses"]:
+        avertissements.append(f"{g['pauses']} pause(s) prévue(s) : à chaque arrêt, fais ce qui est indiqué (poser la "
+                              "pastille, changer de filament...), puis reprends depuis l'écran de l'imprimante")
+        avertissements += list(dict.fromkeys(g["consignes_pause"]))
     if not g["marqueurs"]["debut"] and not g["problemes"]:
         avertissements.append("marqueur de fin du G-code de démarrage absent : corps délimité par la première couche")
     resume = {"plateau": plateau, "plateaux": [p["index"] for p in info["plateaux"]],
               "modele_imprimante": info["modele_imprimante"] or g["modele_gcode"], "modele_id": info["modele_id"],
               "buse_mm": info["buse_mm"], "plateau_type": info["plateau_type"], "temps_s": pl["temps_s"],
               "poids_g": pl["poids_g"], "filaments_projet": projet, "filaments_utilises": utilises,
-              "couches": g["couches"], "changements_filament": g["changements_filament"],
+              "couches": g["couches"], "changements_filament": g["changements_filament"], "pauses": g["pauses"],
               "zone_extrudee_mm": g["zone_extrudee_mm"], "temp_buse": g["temp_buse"], "temp_lit": g["temp_lit"],
               "controle": "atelier/impression/controle.py (format documenté, jamais confronté à un fichier Bambu réel)"}
     return {"problemes": problemes, "avertissements": avertissements, "resume": resume}
