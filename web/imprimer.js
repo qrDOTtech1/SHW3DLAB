@@ -211,5 +211,7 @@ document.addEventListener('contextmenu', e => {
   const c = e.target.closest('.pj-carte');
   if (!c) return;
   const nom = c.querySelector('.pj-corps b')?.firstChild?.textContent || 'projet';
-  menuContextuel(e, [{ libelle: 'Imprimer…', action: () => imprimerPieces({ projet: c.dataset.id }, `Imprimer « ${nom} »`) }]);
+  menuContextuel(e, [{ libelle: 'Imprimer…', action: () => imprimerPieces({ projet: c.dataset.id }, `Imprimer « ${nom} »`) },
+    { libelle: 'Plateau automatique…', action: () => window.__FILE?.plateau({ projet: c.dataset.id }, nom) },
+    { libelle: 'Mettre en file partagée…', action: () => window.__FILE?.mettreEnFile({ projet: c.dataset.id }, nom) }]);
 });
