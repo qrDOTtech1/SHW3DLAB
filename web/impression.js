@@ -27,7 +27,7 @@ function rendre() {
   racine.innerHTML = `
   <div class="imp-grille">
     <div class="panel"><h2>Mes imprimantes</h2><div id="imp-liste"></div>
-      <details class="imp-ajout"><summary>+ Ajouter une imprimante</summary><div id="imp-form"></div></details></div>
+      <details class="imp-ajout" open><summary class="primary">+ Ajouter une imprimante (K2 SE, Bambu A1 + AMS lite…)</summary><div id="imp-form"></div></details></div>
     <div class="panel"><h2>Imprimer un fichier prêt</h2>
       <p class="mute">Fichiers déjà tranchés (onglet Imprimer). Le lancement demande toujours une confirmation.</p>
       <div id="imp-fichiers"></div><div id="imp-recap"></div></div>

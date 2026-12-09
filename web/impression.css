@@ -67,3 +67,7 @@
 .pp-suivis { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .pp-sv { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 6px; }
 .pp-sv img, .pp-sv-vide { width: 80px; height: 60px; object-fit: cover; border-radius: 4px; background: #111; display: grid; place-items: center; flex: none; }
+/* ajout d'imprimante bien visible (Hugo ne le trouvait pas) */
+.imp-ajout > summary { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  background: var(--accent, #ff8a3d); color: #111; font-weight: 600; list-style: none; }
+.imp-ajout > summary::-webkit-details-marker { display: none; }
