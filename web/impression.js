@@ -30,9 +30,10 @@ function rendre() {
     <div class="panel"><h2>Imprimer un fichier prêt</h2>
       <p class="mute">Fichiers déjà tranchés (onglet Imprimer). Le lancement demande toujours une confirmation.</p>
       <div id="imp-fichiers"></div><div id="imp-recap"></div></div>
-    <div class="panel imp-large"><h2>Journal des envois</h2><div id="imp-journal" class="mute">…</div></div>
+    <div class="panel imp-large"><h2>Journal des envois <button id="imp-retours" style="float:right">Retours d'impression</button></h2><div id="imp-journal" class="mute">…</div></div>
   </div>`;
   formulaire(); liste(); fichiers(); journal();
+  $('#imp-retours').onclick = () => window.__IMPRIMER?.retours();
 }
 
 function formulaire(imp) {
@@ -166,6 +167,12 @@ function fichiers() {
     $('#imp-projet').onchange = e => { G.projet = e.target.value; galerie(); };
     $('#imp-fimp').onchange = e => { G.imp = e.target.value; galerie(); };
     $('#imp-prep').onclick = () => preparer();
+    $('#imp-gal').oncontextmenu = e => {                 // clic droit : "Imprimer..." la ou les cartes choisies
+      const c = e.target.closest('.imp-fc'); if (!c || !window.__IMPRIMER) return;
+      if (!G.sel.includes(c.dataset.k)) { G.sel = [c.dataset.k]; galerie(); }
+      const fs = G.sel.map(k => S.fichiers.find(f => cle(f) === k)).filter(Boolean).map(f => ({ job: f.job, fichier: f.fichier }));
+      window.__IMPRIMER.menuContextuel(e, [{ libelle: fs.length > 1 ? `Imprimer ces ${fs.length} fichiers…` : 'Imprimer…', action: () => window.__IMPRIMER.imprimerFichiers(fs) }]);
+    };
     $('#imp-gal').onclick = e => {
       const c = e.target.closest('.imp-fc'); if (!c) return;
       const k = c.dataset.k;

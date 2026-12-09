@@ -31,3 +31,17 @@ reproduit la vraie réponse de l'A1, committer avec un message clair (il s'affic
 ## Règles (de Steven)
 Rien ne part vers une imprimante sans clic + confirmation. Pas d'interrogation d'une imprimante dont la connexion est coupée.
 Le code d'accès ne sort jamais en clair (ni API, ni journal, ni git).
+
+## Clic droit « Imprimer… » + réglages auto (chantier du 09/12)
+
+- Sur le poste de Steven, ni Bambu Studio ni OrcaSlicer ne sont installés (volontairement) : l'A1 n'y est donc **jamais
+  tranchée** (CuraEngine ne sait pas produire de `.gcode.3mf`). La fenêtre l'affiche comme « non compatible » avec la raison.
+- Sur ton poste, `atelier/impression/trancheurs.py` détecte `Bambu Studio\bambu-studio.exe` (ou OrcaSlicer) dans Program
+  Files, ou le chemin de la variable `SHW_BAMBU_STUDIO`. Il appelle :
+  `bambu-studio.exe --slice 0 --load-settings "machine.json;process.json" --load-filaments "f1.json;f2.json" --outputdir <job> --export-3mf piece.gcode.3mf pieces.3mf`
+  avec les profils officiels aplatis (téléchargés à la demande depuis GitHub, licence AGPL, jamais commités) + nos réglages.
+  **Jamais essayé sur une vraie installation** : si la commande échoue, l'erreur du CLI s'affiche dans la fenêtre ; envoie-la.
+- Multicolore AMS : chaque pièce = un objet du 3MF, filament attribué par `Metadata/model_settings.config` (clé `extruder`),
+  dans l'ordre des couleurs choisies dans le stock. Vérifier sur ton A1 que les emplacements correspondent avant de lancer.
+- Après chaque impression, onglet Impression → « Retours d'impression » : réussie / ratée + raison / note. Les retours vont
+  dans `data/bases/reglages_impression/<poste>.json` (synchro). Le modèle appris s'active à 25 impressions notées par machine.

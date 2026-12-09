@@ -69,6 +69,7 @@ class Service:
         self._envois: dict = {}
         self._en_cours: dict = {}                   # id d'imprimante -> id d'envoi en cours
         self._liaison: dict = {}                    # id -> derniere erreur de liaison journalisee (pas de doublon)
+        self.apres_lancement: list = []            # f(imprimante, job, fichier, reponse) : collecte des reglages
 
     # ------------------------------------------------------------ etat local
     def _etat(self) -> dict:
@@ -556,6 +557,11 @@ class Service:
             self.journal.ecrire("lancement", imp, fichier=v["fichier"], job=v.get("job"), nom_sur_imprimante=t["nom"],
                                 sha256=v["sha256"][:12], options=v["options"], accepte=r.get("accepte"),
                                 demarre=r.get("demarre"), commande=r.get("commande"))
+            for f in list(self.apres_lancement):         # jamais bloquant : la collecte ne gene pas l'envoi
+                try:
+                    f(imp, v.get("job"), v["fichier"], r)
+                except Exception:
+                    pass
             self._finir(eid, iid, resultat={"televersement": t, "lancement": r})
         except (ErreurPilote, reseau.ReseauInterdit) as e:
             self.journal.ecrire("lancement_echec", imp, fichier=v["fichier"], etape=env["etape"], message=str(e))

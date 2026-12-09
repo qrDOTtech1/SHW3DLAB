@@ -194,6 +194,20 @@ ren.domElement.addEventListener('pointerup', e => {
   else if (!e.shiftKey) selectionner([]);
 });
 
+// clic droit dans la scene : "Imprimer..." la piece visee (ajoutee a la selection) ou la selection
+ren.domElement.addEventListener('contextmenu', e => {
+  if (!window.__IMPRIMER) return;
+  const r = ren.domElement.getBoundingClientRect();
+  souris.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(souris, cam);
+  const h = ray.intersectObjects(C.objets.map(o => o.mesh), false)[0];
+  if (h && !C.sel.includes(h.object.userData.o)) selectionner([h.object.userData.o]);
+  const sol = C.sel.filter(o => !o.trou);
+  if (!sol.length) return;
+  window.__IMPRIMER.menuContextuel(e, [{ libelle: sol.length > 1 ? `Imprimer ces ${sol.length} pièces…` : 'Imprimer cette pièce…',
+    action: () => window.__IMPRIMER.imprimerPieces({ objets: sol.map(pourServeur) }, sol.length > 1 ? `Imprimer ${sol.length} pièces` : `Imprimer « ${sol[0].nom || sol[0].type} »`) }]);
+});
+
 // ------------------------------------------------------------------ regle (mesure)
 const reglerMat = new THREE.LineBasicMaterial({ color: 0xff7a2f, depthTest: false });
 let regle = null;
