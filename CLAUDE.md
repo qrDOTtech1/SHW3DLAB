@@ -12,3 +12,20 @@ Steven et Hugo travaillent en meme temps, chacun avec sa session Claude, sur le 
 - Modifier le generateur d'un projet : creer une nouvelle version (`vX_Y.py`), garder l'ancienne en archive dans le catalogue.
 - Code modifie : le bandeau "Nouveau code recu" de la fenetre Equipe recharge l'app.
 - Imprimante : ne jamais envoyer de commande a la K2 SE (192.168.1.81). L'impression reste le bouton de l'utilisateur.
+
+## SHW Agent Ary (dossier `ary/`) : l'agenda d'équipe, un AUTRE exécutable dans ce même dépôt
+
+- Sources Rust + Tauri dans `ary/src-tauri`, interface dans `ary/ui`. Doc complète : `ary/README.md`. Il n'y a **aucune
+  donnée de projet** dans le dépôt : Ary arrive neutre, chacun crée ses projets (données dans `%USERPROFILE%\.shw-ary`, jamais versionnées).
+- Les `.exe` compilés sont dans `ary/bin` (+ `ary.json` : version et SHA-256). `atelier/noyau/ary_maj.py` les installe dans
+  `%LOCALAPPDATA%\Programs\SHW Agent Ary` : au lancement de 3DLAB et à chaque mise à jour du code, l'Ary DÉJÀ installé suit
+  (jamais une première installation en douce). Première installation : `python ary/installer_ary.py [--mcp]`.
+- Pour le Claude de Hugo : `git pull --no-rebase` puis `python ary/installer_ary.py --mcp`, puis rejoindre l'équipe avec la clé de
+  Steven (`shw-agent-ary.exe --equipe Hugo <clé>` ou la mini-fenêtre Équipe).
+- Ne committer les `.exe` de `ary/bin` que pour une vraie version (`python ary/release.py <target/release>` après `cargo build
+  --release -j 2`, version montée dans `Cargo.toml` ET `tauri.conf.json`) : chaque exe pèse ~5 Mo dans l'historique de tout le monde.
+- Le lien 3DLAB -> Ary est en LECTURE SEULE (`server/ext/ary.py` : `/api/ary/lien`, `/api/ary/impressions`, boucle locale seulement).
+  Ary ne commande jamais une imprimante (règle de l'imprimante ci-dessus).
+- Tests : `python tests/test_ary.py` (installation, mise à jour, route) et `cargo test --release --lib -j 2` dans `ary/src-tauri`
+  (fusion d'équipe, lien local). Compiler avec `-j 2` : la RAM est partagée avec d'autres programmes du poste.
+

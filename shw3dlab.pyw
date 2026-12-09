@@ -77,6 +77,17 @@ def appliquer_maj(e: dict, fenetre=None) -> bool:
     return True
 
 
+def maj_ary():
+    """SHW Agent Ary voyage avec SHW 3DLAB (autre executable, meme depot) : s'il est deja installe, il se met a jour
+    ici. Jamais bloquant : un souci cote Ary ne doit pas empecher 3DLAB de demarrer."""
+    try:
+        sys.path.insert(0, str(ICI))
+        from atelier.noyau import ary_maj
+        return ary_maj.mettre_a_jour_si_installe(lambda m: None)
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------------------ serveur
 _proc: subprocess.Popen | None = None
 
@@ -189,6 +200,22 @@ def icone():
         icon.notify(("Projets a jour" + (f" : {e['recus']} recu(s), {e['envoyes']} envoye(s)" if e["recus"] or e["envoyes"] else ""))
                     if e["ok"] else e["message"], "SHW 3DLAB")
 
+    def ary_menu(icon, item):
+        """Ouvre SHW Agent Ary ; la premiere fois (ou apres une mise a jour du depot), l'installe d'abord."""
+        try:
+            sys.path.insert(0, str(ICI))
+            from atelier.noyau import ary_maj
+            r = ary_maj.installer(lambda m: None)
+            if not r["ok"]:
+                icon.notify(r["message"], "SHW 3DLAB")
+                return
+            exe = ary_maj.dest() / "shw-agent-ary.exe"
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), creationflags=NOWIN | 0x00000008)
+            if r["mis_a_jour"]:
+                icon.notify(r["message"], "SHW 3DLAB")
+        except Exception as ex:
+            icon.notify(f"SHW Agent Ary : {ex}", "SHW 3DLAB")
+
     def quitter(icon, item):
         arreter_serveur()
         icon.stop()
@@ -197,6 +224,7 @@ def icone():
         pystray.MenuItem("Ouvrir le dashboard", ouvrir, default=True),
         pystray.MenuItem("Verifier les mises a jour", verifier),
         pystray.MenuItem("Synchroniser les projets", synchro_menu),
+        pystray.MenuItem("Ouvrir SHW Agent Ary (agenda d'équipe)", ary_menu),
         pystray.MenuItem(lambda _: f"Version {version()}", None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Arreter SHW 3DLAB", quitter),
@@ -337,6 +365,7 @@ def main():
     e = etat_maj()
     if e.get("retard") and not e.get("local"):
         splash_maj(e)
+    threading.Thread(target=maj_ary, daemon=True).start()          # Ary, s'il est installe, suit la version du depot
 
     def travail(etape):
         # 15 s de spectacle : les VRAIES etapes (le serveur demarre pendant ce temps) entrecoupees de points de

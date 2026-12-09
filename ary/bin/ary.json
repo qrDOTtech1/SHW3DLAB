@@ -1,0 +1,14 @@
+{
+ "version": "2.0.0",
+ "compile_le": "2026-12-09 15:33",
+ "fichiers": {
+  "shw-agent-ary.exe": {
+   "sha256": "9b538d92575398cfac2fb645a70d4048e53070fe642b77857c28f08ee71df57b",
+   "taille": 11594752
+  },
+  "ary-mcp.exe": {
+   "sha256": "db1d978ceb4c3d241f56ced4f6faca892ed1195203e0fea3994a33d9375d0be5",
+   "taille": 926720
+  }
+ }
+}

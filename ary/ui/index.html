@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SHW Agent Ary</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="titlebar" data-tauri-drag-region>
+    <img src="assets/logo-small.svg" class="tb-logo" alt="" data-tauri-drag-region />
+    <span class="tb-title" data-tauri-drag-region>SHW Agent Ary</span>
+    <span class="tb-status" id="tb-status" data-tauri-drag-region></span>
+    <div class="tb-controls">
+      <button id="tb-min" class="tb-btn" title="Réduire" aria-label="Réduire">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1" /></svg>
+      </button>
+      <button id="tb-max" class="tb-btn" title="Agrandir" aria-label="Agrandir">
+        <svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1" /></svg>
+      </button>
+      <button id="tb-close" class="tb-btn close" title="Fermer" aria-label="Fermer">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="side">
+      <div class="brand">
+        <img src="assets/logo.svg" alt="SHW Ary" class="brand-logo" />
+        <div>
+          <div class="brand-main">SHW</div>
+          <div class="brand-sub">Agent Ary</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-btn active" data-view="today"><span class="dot"></span>Aujourd'hui</button>
+        <button class="nav-btn" data-view="week"><span class="dot"></span>Semaine</button>
+        <button class="nav-btn" data-view="projects"><span class="dot"></span>Projets</button>
+      </nav>
+      <div class="side-card" id="side-focus"></div>
+      <div class="side-foot">
+        <button id="btn-new-task" class="btn accent-line">+ Nouvelle tâche</button>
+        <button id="btn-generate" class="btn primary">Générer la journée</button>
+        <button id="btn-multi" class="btn">Planifier plusieurs jours</button>
+        <button id="btn-settings" class="btn">Réglages</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="view-title">Aujourd'hui</h1>
+          <div id="view-sub" class="sub"></div>
+        </div>
+        <div class="topbar-right">
+          <select id="flt" class="flt hidden" title="Quelles tâches afficher"><option value="mine">Mes tâches</option><option value="all">Toute l'équipe</option></select>
+          <div id="pill-earned" class="pill" title="Somme des montants que tu as saisis comme encaissés dans le journal"></div>
+          <button id="btn-new-project" class="btn primary hidden">+ Projet / idée</button>
+          <button id="btn-week-fill" class="btn ghost hidden">Remplir les jours vides</button>
+          <button id="btn-week-replan" class="btn ghost hidden">Replanifier la semaine</button>
+          <button id="btn-export" class="btn ghost">Exporter le rapport</button>
+          <button id="btn-prev" class="btn ghost square" title="Précédent">&#8249;</button>
+          <button id="btn-today" class="btn ghost">Aujourd'hui</button>
+          <button id="btn-next" class="btn ghost square" title="Suivant">&#8250;</button>
+        </div>
+      </header>
+
+      <div id="update-bar" class="update-bar hidden">
+        <span id="update-text"></span>
+        <button id="update-restart" class="btn primary">Relancer Ary</button>
+      </div>
+
+      <div id="error-box" class="error-box hidden">
+        <pre id="error-text"></pre>
+        <button id="error-close" class="btn ghost">Fermer</button>
+      </div>
+
+      <section id="view-today" class="view active">
+        <div class="day-summary">
+          <div class="day-summary-text">
+            <div><span class="label">Ary</span><span id="summary"></span></div>
+            <div id="plan-meta" class="meta"></div>
+          </div>
+          <div class="kpis">
+            <div class="kpi"><div class="kpi-val" id="kpi-done">0/0</div><div class="kpi-lbl">blocs faits</div></div>
+            <div class="kpi"><div class="kpi-val" id="kpi-tasks">0/0</div><div class="kpi-lbl">tâches</div></div>
+            <div class="kpi"><div class="kpi-val" id="kpi-time">0 h 00</div><div class="kpi-lbl">planifié</div></div>
+            <div class="kpi"><div class="kpi-val green" id="kpi-earned">0</div><div class="kpi-lbl">encaissé</div></div>
+            <div class="kpi hidden" id="kpi-target-box"><div class="kpi-val" id="kpi-target">0</div><div class="kpi-lbl">objectif</div></div>
+          </div>
+        </div>
+        <div id="overdue" class="section hidden"></div>
+        <div id="blocks" class="blocks"></div>
+        <div id="untimed" class="section hidden"></div>
+        <div id="empty-today" class="empty hidden">
+          <div class="big" id="empty-title">Rien de planifié pour ce jour</div>
+          <p id="empty-text">Clique sur <strong>Générer la journée</strong> pour qu'Ary construise les blocs, ou ajoute ta propre tâche.</p>
+        </div>
+      </section>
+
+      <section id="view-week" class="view">
+        <div id="week" class="week"></div>
+        <p class="week-hint">Clic sur une case vide : nouvelle tâche à cette heure. Clic sur une tâche : la modifier. Clic sur un jour ou un bloc : ouvrir la journée.</p>
+      </section>
+
+      <section id="view-projects" class="view">
+        <div id="projects" class="projects"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal-task" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="tk-heading">Nouvelle tâche</h2>
+      <div class="form">
+        <label>Titre <input id="tk-title" type="text" maxlength="200" placeholder="Ce qu'il y a à faire" /></label>
+        <div class="row">
+          <label>Jour <input id="tk-date" type="date" /></label>
+          <label>Heure (vide = sans heure) <input id="tk-time" type="time" /></label>
+          <label>Durée (min) <input id="tk-duration" type="number" min="5" max="720" step="5" /></label>
+        </div>
+        <div class="row">
+          <label>Projet <select id="tk-project"></select></label>
+          <label id="tk-assignee-row">Pour <input id="tk-assignee" type="text" maxlength="60" list="tk-names" placeholder="vide = pour tout le monde" /></label>
+        </div>
+        <datalist id="tk-names"></datalist>
+        <label>Note <textarea id="tk-note" rows="3"></textarea></label>
+        <div class="print-box">
+          <div class="row">
+            <label>Impression 3D : la machine tourne seule pendant (min)
+              <input id="tk-machine" type="number" min="0" max="10080" step="5" placeholder="0 = pas d'impression" />
+            </label>
+            <button id="tk-pick3d" class="btn" type="button">Choisir dans SHW 3DLAB</button>
+          </div>
+          <div id="tk-3d-chip" class="chip-3d hidden"></div>
+          <label class="check"><input id="tk-retrait" type="checkbox" /> Ajouter « Retirer la pièce » à la fin de l'impression</label>
+          <div class="hint">La durée ci-dessus est ton temps (lancer l'impression). Le temps de machine n'occupe personne : Ary le voit et prévoit le retrait de la pièce.</div>
+        </div>
+      </div>
+      <div class="actions">
+        <span id="tk-error" class="form-error"></span>
+        <button id="tk-delete" class="btn danger hidden">Supprimer</button>
+        <button id="tk-cancel" class="btn ghost">Annuler</button>
+        <button id="tk-save" class="btn primary">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-multi" class="modal hidden">
+    <div class="modal-card">
+      <h2>Planifier plusieurs jours</h2>
+      <div class="form">
+        <div class="row">
+          <label>À partir du <input id="mu-date" type="date" /></label>
+          <label>Nombre de jours
+            <select id="mu-days"><option>2</option><option>3</option><option>5</option><option selected>7</option><option>10</option><option>14</option></select>
+          </label>
+        </div>
+        <label class="check"><input type="radio" name="mu-mode" value="empty" checked /> Remplir seulement les jours qui n'ont pas encore de plan</label>
+        <label class="check"><input type="radio" name="mu-mode" value="all" /> Replanifier tous ces jours (les blocs faits sont gardés, les autres remplacés)</label>
+        <div class="hint">Ary planifie un jour après l'autre en tenant compte de tes tâches. Compter environ une demi-minute par jour.</div>
+      </div>
+      <div class="actions">
+        <button id="mu-cancel" class="btn ghost">Annuler</button>
+        <button id="mu-go" class="btn primary">Planifier</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-card wide">
+      <h2>Réglages</h2>
+      <div class="form">
+        <div class="form-cols">
+          <div class="form-col">
+            <label><span>IA utilisées, dans l'ordre (une par ligne, <code>fournisseur:modèle</code>)</span>
+              <textarea id="st-chain" rows="5" spellcheck="false"></textarea>
+            </label>
+            <div class="hint">Ary essaie la première ; si elle échoue, il passe à la suivante. Fournisseurs : ollama-cloud, google, openrouter, anthropic.</div>
+            <div class="row">
+              <button id="st-test" class="btn">Tester la chaîne</button>
+              <span id="st-test-state" class="hint"></span>
+            </div>
+            <ul id="st-test-results" class="test-results"></ul>
+          </div>
+          <div class="form-col">
+            <div class="keys-title">Clés</div>
+            <div id="st-keys" class="keys"></div>
+            <div class="hint">Les clés déjà présentes sur ce PC (fichier opencode ou variables d'environnement) sont utilisées sans rien saisir. Une clé saisie ici reste dans ton dossier de données.</div>
+          </div>
+        </div>
+        <div class="row">
+          <label>Début <input id="st-start" type="time" /></label>
+          <label>Fin <input id="st-end" type="time" /></label>
+          <label>Minutes de travail par jour <input id="st-work" type="number" min="60" max="900" step="15" /></label>
+          <label>Blocs max <input id="st-blocks" type="number" min="3" max="16" /></label>
+          <label>Objectif du jour (0 = aucun) <input id="st-target" type="number" min="0" step="5" /></label>
+          <label>Monnaie <input id="st-currency" type="text" maxlength="6" placeholder="€" /></label>
+        </div>
+        <div class="row">
+          <label>Adresse de SHW 3DLAB sur ce PC <input id="st-3d-url" type="text" placeholder="http://127.0.0.1:8890" spellcheck="false" /></label>
+          <button id="st-3d-test" class="btn" type="button">Tester la connexion</button>
+          <span id="st-3d-state" class="hint"></span>
+        </div>
+        <label>Note pour Ary (énergie, contraintes, priorité du jour)
+          <textarea id="st-note" rows="2" placeholder="Ex. : rendez-vous à 15 h"></textarea>
+        </label>
+        <label class="check"><input id="st-auto" type="checkbox" /> Générer la journée tout seul à l'ouverture quand elle est vide</label>
+        <div class="paths">
+          <div id="st-paths"></div>
+          <div class="row">
+            <button id="st-open-sources" class="btn ghost">Ouvrir sources.json</button>
+            <button id="st-open-journal" class="btn ghost">Ouvrir le journal</button>
+            <button id="st-open-prompt" class="btn ghost">Voir la dernière consigne envoyée</button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <span id="st-error" class="form-error"></span>
+        <button id="st-cancel" class="btn ghost">Annuler</button>
+        <button id="st-save" class="btn primary">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-project" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="pj-heading">Nouveau projet ou idée</h2>
+      <div class="form">
+        <label>Nom <input id="pj-name" type="text" maxlength="80" /></label>
+        <div class="row">
+          <label>Type (mot libre) <input id="pj-kind" type="text" maxlength="40" placeholder="boutique, impression 3D, outil…" /></label>
+          <label>État
+            <select id="pj-stage"><option value="idee">Idée (gardée, pas planifiée)</option><option value="actif">Actif (Ary planifie dessus)</option><option value="pause">En pause</option></select>
+          </label>
+        </div>
+        <label>Où ça en est <textarea id="pj-status" rows="3" maxlength="600" placeholder="Quelques phrases : l'objectif, l'état, ce qui bloque"></textarea></label>
+        <label><span>Liens (un par ligne : <code>nom | https://…</code>)</span> <textarea id="pj-links" rows="2" spellcheck="false"></textarea></label>
+        <details class="more">
+          <summary>Résultat mesuré (facultatif, saisi à la main)</summary>
+          <div class="row">
+            <label>Valeur <input id="pj-mvalue" type="number" step="any" /></label>
+            <label>Unité <input id="pj-munit" type="text" maxlength="12" placeholder="€" /></label>
+            <label>Au <input id="pj-mdate" type="date" /></label>
+          </div>
+          <label>D'où vient ce chiffre <input id="pj-msource" type="text" maxlength="160" placeholder="relevé, facture, boutique…" /></label>
+        </details>
+        <details class="more">
+          <summary>Sur ce PC seulement (jamais partagé avec l'équipe)</summary>
+          <label>Dossier du projet <input id="pj-location" type="text" maxlength="260" /></label>
+          <label>Commande de lancement <input id="pj-launch" type="text" maxlength="400" /></label>
+        </details>
+      </div>
+      <div class="actions">
+        <span id="pj-error" class="form-error"></span>
+        <button id="pj-delete" class="btn danger hidden">Supprimer</button>
+        <button id="pj-cancel" class="btn ghost">Annuler</button>
+        <button id="pj-save" class="btn primary">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-3d" class="modal top hidden">
+    <div class="modal-card">
+      <h2>Impressions de SHW 3DLAB</h2>
+      <div id="m3-state" class="hint"></div>
+      <div id="m3-list" class="m3-list"></div>
+      <div class="actions">
+        <button id="m3-open" class="btn hidden">Lancer SHW 3DLAB</button>
+        <button id="m3-retry" class="btn ghost">Actualiser</button>
+        <button id="m3-close" class="btn primary">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-confirm" class="modal top hidden">
+    <div class="modal-card">
+      <h2 id="cf-title"></h2>
+      <p id="cf-text"></p>
+      <div class="actions">
+        <button id="cf-no" class="btn ghost">Annuler</button>
+        <button id="cf-yes" class="btn primary">Continuer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/mqtt.min.js"></script>
+  <script src="app.js"></script>
+  <script src="equipe.js"></script>
+</body>
+</html>

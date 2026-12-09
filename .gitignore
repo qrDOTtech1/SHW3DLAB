@@ -25,3 +25,6 @@ polices/_tmp/
 polices/PricedownBl.otf
 polices/Typodermic*
 serveur.log
+# --- SHW Agent Ary (ary/) : les sources sont versionnees, pas la compilation ; ary/bin/*.exe = les versions publiees
+ary/src-tauri/target/
+ary/src-tauri/gen/

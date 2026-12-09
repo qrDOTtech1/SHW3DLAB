@@ -130,6 +130,12 @@ def installer(log, fin):
         if not list(Path(r"C:\Program Files").glob("UltiMaker Cura*")):
             log("Info : UltiMaker Cura n'est pas installe (necessaire pour trancher). Installation...")
             winget("Ultimaker.Cura", log)
+        # 7. SHW Agent Ary (agenda d'equipe, autre executable livre par ce depot) : un echec ici ne bloque pas 3DLAB
+        try:
+            log("Installation de SHW Agent Ary (agenda d'equipe)...")
+            lancer([str(venv_py), str(APP / "ary" / "installer_ary.py")], log, cwd=APP)
+        except Exception as e:
+            log(f"SHW Agent Ary : non installe ({e})")
         fin(True, "SHW 3DLAB est installe.")
     except Exception as e:
         fin(False, f"Erreur : {e}")

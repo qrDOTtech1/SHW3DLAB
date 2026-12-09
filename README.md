@@ -30,6 +30,13 @@ Chaque `git push` sur `main` = mise à jour pour tout le monde au prochain lance
 
 Version affichée : `v1.<nombre de commits>`.
 
+## SHW Agent Ary (agenda d'équipe)
+
+Un autre programme, dans le même dépôt (dossier `ary/`) : agenda, projets et idées de l'équipe, présence et souris en direct
+comme dans l'onglet Équipe de 3DLAB, tâches et projets partagés entre Steven et Hugo, temps d'impression repris de 3DLAB.
+Il se met à jour avec 3DLAB. Première installation : icône SHW de la zone de notification → *Ouvrir SHW Agent Ary*, ou
+`python ary/installer_ary.py`. Détails : [`ary/README.md`](ary/README.md).
+
 ## Sécurité imprimante
 
 Aucune commande n'est envoyée à l'imprimante sans un clic explicite + confirmation dans l'interface.

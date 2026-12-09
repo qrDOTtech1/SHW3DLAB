@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a1d22"/>
+      <stop offset="1" stop-color="#0d0f12"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8a2a"/>
+      <stop offset="1" stop-color="#ff4d2a"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="42" fill="url(#bg)" stroke="url(#accent)" stroke-width="3"/>
+  <g font-family="'Segoe UI Variable Display','Segoe UI',Arial,sans-serif" font-weight="800" text-anchor="middle">
+    <text x="128" y="128" font-size="86" fill="#f4f5f7" letter-spacing="2">SHW</text>
+    <text x="128" y="186" font-size="38" fill="url(#accent)" letter-spacing="8">ARY</text>
+  </g>
+  <rect x="58" y="202" width="140" height="4" rx="2" fill="url(#accent)" opacity="0.8"/>
+</svg>

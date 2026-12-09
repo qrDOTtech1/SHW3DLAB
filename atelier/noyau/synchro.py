@@ -92,6 +92,15 @@ def _resoudre_conflits():
         gd("add", "-f", f)
 
 
+def _maj_ary():
+    """SHW Agent Ary est dans ce depot : une fois le code a jour, l'Ary deja installe suit (jamais bloquant)."""
+    try:
+        from atelier.noyau import ary_maj
+        ary_maj.mettre_a_jour_si_installe(lambda m: None)
+    except Exception:
+        pass
+
+
 def majour_code():
     """Code : avance tout seul si rien n'est en cours sur ce poste (toi, Hugo, une session Claude)."""
     if git("fetch", "-q", "origin", "main")[0]:
@@ -103,6 +112,8 @@ def majour_code():
         etat["code"] = "nouveau code disponible, modifications locales en cours"
     else:
         etat["code"] = "mis a jour" if git("merge", "-q", "--ff-only", "origin/main")[0] == 0 else "mise a jour impossible"
+        if etat["code"] == "mis a jour":
+            _maj_ary()
 
 
 def synchroniser(pousser=True) -> dict:
