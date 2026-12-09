@@ -89,6 +89,19 @@
         <label>Quantité (si aucun prénom) <input type="number" id="qte-jeton" value="4" min="1" max="12"></label></div>
         <p class="mute" id="opt-pcj" hidden>Le prénom forme le porte-clé, le jeton est loge dans le médaillon au bout :
           on pousse le bouton, il sort d'environ 6 mm. Un porte-clé par prénom, chacun dans sa police.</p>
+        <div id="opt-pcj-design" hidden>
+          <h2>Design du porte-clé</h2>
+          <label>Forme globale <select id="pcj-forme"></select></label>
+          <div class="grid2">
+            <label>Bordure <select id="pcj-bordure"></select></label>
+            <label>Motif <select id="pcj-motif"></select></label>
+            <label>Décor <select id="pcj-decor"></select></label>
+            <label>Prénom <select id="pcj-prenom"></select></label>
+          </div>
+          <div class="pcj-apercu"><img id="pcj-apercu" alt="aperçu du design"><p class="mute" id="pcj-info"></p></div>
+          <label class="chk"><input type="checkbox" id="pcj-ams"> Imprimante avec AMS (A1 + AMS lite) : un plateau multicolore 3MF</label>
+          <p class="mute" id="pcj-ams-info">Sans AMS (K2 SE) : le relief sort en 2e couleur par une pause de changement de filament, les pièces incrustées s'impriment à part.</p>
+        </div>
       </div>
       <div id="opt-ps" hidden>
         <p class="mute">Plaque au prénom + crochets imprimés à plat (solides). Fixation INVISIBLE : 2 trous de serrure
@@ -170,6 +183,7 @@ Noah</textarea></label>
         <button data-gen="bouton" title="Bouton de couture 2 ou 4 trous">&#9673; Bouton</button>
         <button data-gen="support_tel" title="Support de téléphone / tablette">&#128241; Support tel.</button>
         <button data-gen="marque_page" title="Marque-page : une lame fine entre les pages et un monstre du loch, une lampe, un chat... qui dépasse du livre">&#128278; Marque-page</button>
+        <button data-gen="carte_nfc" title="Cartes de visite NFC : carte, porte-clé ou support de cartes, avec une pastille NFC noyée, logo, nom, QR et motifs">&#128179; Carte NFC</button>
         <button data-gen="shadowbox" title="Tableau en couches à partir d'une image">&#9638; Shadowbox</button>
       </div>
       <h2>Texte 3D</h2>

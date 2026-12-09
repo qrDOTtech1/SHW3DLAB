@@ -5,6 +5,7 @@ ne l'a pas activee lui-meme dans l'onglet Imprimante (desactivee par defaut, auc
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import json
@@ -158,6 +159,12 @@ class Commande(BaseModel):
     jeton_inverser: bool | None = None
     clip_papier: bool = False        # porte-jetons : clip a papier sur le flanc (liste de courses)
     clip_liasse: float = 0.9         # clip : epaisseur de liasse visee en mm (0.9 = 8 epaisseurs de papier)
+    forme: str = "medaillon"         # porte-cle a jeton : forme globale (atelier/produits/pcj_design.py)
+    bordure: str = "aucune"
+    motif: str = "aucun"
+    decor: str = "grave"             # grave | relief (2e couleur)
+    prenom_style: str = "incruste"   # incruste | relief | grave
+    ams: bool = False                # en plus : plateau multicolore 3MF pour l'A1 + AMS lite (plateau_ams.3mf)
 
 
 # ------------------------------------------------------------------ elements -> couleurs -> plateaux
@@ -165,18 +172,19 @@ ELEMENTS = {"porte_cle": [("base", "Base"), ("prenom", "Prenom")],
             "porte_jeton": [("corps", "Corps"), ("coulisseau", "Coulisseau"), ("bouton", "Bouton poussoir"),
                             ("prenom", "Prenom"), ("jeton", "Jeton"), ("jeton_motif", "Motif du jeton")],
             "porte_cle_jeton": [("corps", "Corps"), ("coulisseau", "Coulisseau"), ("bouton", "Bouton poussoir"),
-                                ("prenom", "Prenom"), ("jeton", "Jeton"), ("jeton_motif", "Motif du jeton")],
+                                ("prenom", "Prenom"), ("decor", "Decor (bordure / motif)"), ("jeton", "Jeton"),
+                                ("jeton_motif", "Motif du jeton")],
             "porte_serviette": [("plaque", "Plaque"), ("crochets", "Crochets"), ("prenom", "Prenom")]}
 
 
-def _el(out, els, i, typ, mesh, pause_z=None):
+def _el(out, els, i, typ, mesh, pause_z=None, pause_couleur=None):
     """Enregistre un element A IMPRIMER (orientation d'impression, pose a z=0)."""
     m = mesh.copy()
     m.apply_translation(-m.bounds[0])
     f = f"el_{i:02d}_{typ}_{len(els)}.stl"
     m.export(out / f)
     els.append({"piece": i, "type": typ, "fichier": f, "ext": [round(float(v), 2) for v in m.extents],
-                "pause_z": pause_z})
+                "pause_z": pause_z, **({"pause_couleur": pause_couleur} if pause_couleur else {})})
 
 
 def _couleurs_defaut(produit, couleurs=None):
@@ -187,7 +195,7 @@ def _couleurs_defaut(produit, couleurs=None):
     res = {}
     for k, (t, _) in enumerate(ELEMENTS.get(produit, [])):
         c = (couleurs or {}).get(t)
-        res[t] = c if c in bob else (noir if t in ("prenom", "jeton_motif") else blanc)
+        res[t] = c if c in bob else (noir if t in ("prenom", "jeton_motif", "decor") else blanc)
     return res
 
 
@@ -218,7 +226,9 @@ def _emballer(out, couleurs):
             plats.append({"id": pid, "bobine": bob, "fichier": f"plateau_{pid}.stl", "nb": len(idx),
                           "types": sorted({lot[i]["type"] for i in idx}), "emprise": emp,
                           "tient": emp[0] <= W + 0.5 and emp[1] <= W + 0.5,
-                          "pause": {"z": pz, "bobine": couleurs.get("jeton_motif", bob)} if pz else None})
+                          "pause": {"z": pz, "bobine": couleurs.get(next((lot[i].get("pause_couleur") for i in idx
+                                                                          if lot[i].get("pause_couleur")), "jeton_motif"), bob)}
+                          if pz else None})
     (out / "couleurs.json").write_text(json.dumps(couleurs), encoding="utf8")
     (out / "plateaux.json").write_text(json.dumps(plats), encoding="utf8")
     return plats
@@ -307,13 +317,16 @@ def _generer_jeton(j, cmd: Commande):
         lignes = [("", cmd.police)] * max(1, int(cmd.quantite))
     jeton = Jeton(d=float(cmd.jeton_d))
     pieces, plat_c, plat_a, els = [], [], [], []
+    ams_lots = []
     sim = None
     x, y, row_h, xa, ya, rowa, W, ec = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 195.0, 4.0
     for i, (nom, pol) in enumerate(lignes):
         j["log"].append(f"Porte-jeton {i + 1} : {nom or '(sans prenom)'} - jeton d{jeton.d}")
         if cmd.produit == "porte_cle_jeton":
             from atelier.produits.porte_cle_jeton import porte_cle_jeton
-            pcs, g, rep = porte_cle_jeton(nom, pol, jeton, Params(clip=cmd.clip_papier, clip_liasse=cmd.clip_liasse))
+            from atelier.produits.pcj_design import Design
+            pcs, g, rep = porte_cle_jeton(nom, pol, jeton, Params(clip=cmd.clip_papier, clip_liasse=cmd.clip_liasse),
+                                          design=Design(cmd.forme, cmd.bordure, cmd.motif, cmd.decor, cmd.prenom_style))
         else:
             pcs, g, rep = porte_jeton(jeton, Params(texte=nom, police=pol, clip=cmd.clip_papier, clip_liasse=cmd.clip_liasse))
         if sim is None:
@@ -329,7 +342,7 @@ def _generer_jeton(j, cmd: Commande):
             rep["clip"]["ok"] = all(rep["clip"]["controles"].values())
             rep["ok"] = rep["ok"] and rep["clip"]["ok"]
         ms = {k: _mesh(v) for k, v in pcs.items()}
-        jrep = None
+        jrep, jgr = None, []
         if cmd.jeton_motif != "aucun":
             from atelier.produits.jeton_perso import jeton_perso, E_JETON, EMPREINTE
             img = None
@@ -344,24 +357,31 @@ def _generer_jeton(j, cmd: Commande):
             j["log"].append(f"  jeton imprime : {cmd.jeton_motif} ({jrep['mode']})" + (f" - {jrep['mode_force']}" if jrep.get("mode_force") else ""))
             mj = _mesh(jp["jeton"])
             _el(out, els, i, "jeton", mj, jrep["pause_z"])
+            jgr = [("jeton", mj)]
             pv = mj.copy(); pv.apply_translation([0, 0, g["z0"] + 0.16]); pv.export(out / f"{i:02d}_jeton.stl")
             if "jeton_motif" in jp:
                 mm = _mesh(jp["jeton_motif"])
                 _el(out, els, i, "jeton_motif", mm)
+                mm2 = mm.copy(); mm2.apply_translation([0, 0, E_JETON - EMPREINTE]); jgr.append(("jeton_motif", mm2))
                 pv = mm.copy(); pv.apply_translation([0, 0, g["z0"] + 0.16 + E_JETON - EMPREINTE]); pv.export(out / f"{i:02d}_jeton_motif.stl")
+        pose = g.get("prenom_pose", "incruste")
+        ams_pc = [(k, m.copy()) for k, m in ms.items()]               # repere du produit, pour le plateau AMS
         for k, m in ms.items():
             m_ = m.copy()
-            if k == "prenom":
+            if k == "prenom" and pose == "incruste":
                 m_.apply_translation([0, 0, g["E"] - g["empreinte"]])     # apercu : prenom dans son empreinte
             m_.export(out / f"{i:02d}_{k}.stl")
         mb = ms["corps"]
+        hauts = [k for k in ("prenom", "decor") if k in ms and (k == "decor" or pose == "relief")]
+        if hauts:          # relief pose sur le dessus : meme impression que le corps, pause a z = E (mono-buse)
+            mb = trimesh.util.concatenate([mb] + [ms[k] for k in hauts])
         w, h = mb.extents[0], mb.extents[1]
         if x + w > W:
             x, y, row_h = 0.0, y + row_h + ec, 0.0
         m_ = mb.copy(); m_.apply_translation([x - m_.bounds[0][0], y - m_.bounds[0][1], 0]); plat_c.append(m_)
-        _el(out, els, i, "corps", mb)
+        _el(out, els, i, "corps", mb, round(g["E"], 2) if hauts else None, hauts[0] if hauts else None)
         x += w + ec; row_h = max(row_h, h)
-        acc = [ms["coulisseau"], ms["bouton"]] + ([ms["prenom"]] if "prenom" in ms else [])
+        acc = [ms["coulisseau"], ms["bouton"]] + ([ms["prenom"]] if "prenom" in ms and pose == "incruste" else [])
         for k_, m0 in zip(("coulisseau", "bouton", "prenom"), acc):
             m2 = m0.copy()
             if k_ == "bouton":                     # imprime TETE EN BAS : pas de porte-a-faux
@@ -377,15 +397,68 @@ def _generer_jeton(j, cmd: Commande):
                        "bouton": f"{i:02d}_bouton.stl", "prenom": f"{i:02d}_prenom.stl" if "prenom" in ms else None,
                        "jeton": f"{i:02d}_jeton.stl" if jrep else None,
                        "jeton_motif": f"{i:02d}_jeton_motif.stl" if jrep and jrep["mode"] == "incruste" else None,
-                       "jeton_rep": jrep,
+                       "jeton_rep": jrep, "decor": f"{i:02d}_decor.stl" if "decor" in ms else None,
+                       "prenom_pose": pose if "prenom" in ms else None,
                        "controles": {**rep, "prenom_monobloc": True, "pieces_prenom": 1, "details_a_placer": 0,
                                      "mur_anneau_mm": 4.0}})
+        if cmd.ams:
+            ams_lots.append({"pieces": ams_pc, "E": g["E"], "empreinte": g["empreinte"], "pose": pose,
+                             "jeton": jgr, "z0": g["z0"]})
         j["progres"] = 0.9 * (i + 1) / len(lignes)
     occ = max(y + row_h, ya + rowa)
     rep0 = pieces[0]["controles"]
+    if cmd.ams:
+        j["log"].append("Plateau multicolore AMS (A1 + AMS lite) : plateau_ams.3mf")
+        ams_res = _plateau_ams(out, ams_lots, _couleurs_defaut(cmd.produit, cmd.couleurs))
     return _finir(out, j, cmd.produit, els, cmd, {"job": j["id"], "produit": cmd.produit, "rapport": rep0,
             "simulation": sim, "impression": rep0.get("impression"), "pieces": pieces, "occupation_mm": [W, round(occ, 1)],
-            "tous_ok": all(p["controles"]["ok"] for p in pieces)})
+            "tous_ok": all(p["controles"]["ok"] for p in pieces), **({"ams": ams_res} if cmd.ams else {})})
+
+
+def _plateau_ams(out, lots, couleurs):
+    """Toutes les pieces sur UN plateau de l'A1 (256 x 256), une couleur par objet : corps + prenom (dans son empreinte
+    ou en relief) + decor en place, poussoir, bouton (tete en bas) et jeton imprime a cote. 3MF + purges estimees."""
+    import trimesh
+    from atelier.impression import multicolore as mc
+    from atelier.noyau.emballage import ranger, appliquer
+    d = lire()
+    bobs = {b["id"]: b for b in d["bobines"]}
+    groupes = []                                       # [(liste [(type, mesh)] solidaires)]
+    for L in lots:
+        assemble = []
+        for k, m in L["pieces"]:
+            if k in ("corps", "decor") or (k == "prenom" and L["pose"] == "relief"):
+                assemble.append((k, m))
+            elif k == "prenom":
+                m2 = m.copy(); m2.apply_translation([0, 0, L["E"] - L["empreinte"]]); assemble.append((k, m2))
+            else:
+                m2 = m.copy()
+                if k == "bouton":
+                    m2.apply_transform(trimesh.transformations.rotation_matrix(math.pi, [1, 0, 0]))
+                m2.apply_translation([0, 0, -m2.bounds[0][2]])
+                groupes.append([(k, m2)])
+        groupes.insert(0, assemble)
+        if L["jeton"]:
+            groupes.append([(k, m.copy()) for k, m in L["jeton"]])
+    enveloppes = [trimesh.util.concatenate([m for _, m in gr]) for gr in groupes]
+    poses, n = ranger(enveloppes, 240.0, 240.0, 3.0)
+    objets = []
+    for gr, env, ps in zip(groupes, enveloppes, poses):
+        place = appliquer(env, *ps[1:])                   # rotation Z autour de l'origine, translation, pose a z = 0
+        Rz = trimesh.transformations.rotation_matrix(math.radians(ps[1]), [0, 0, 1])
+        dx = 8.0 + ps[0] * 250.0                         # plateaux supplementaires : decales (signales)
+        for k, m in gr:
+            m2 = m.copy(); m2.apply_transform(Rz)
+            m2.apply_translation([ps[2] + dx, ps[3] + 8.0, place.bounds[0][2] - env.bounds[0][2]])
+            objets.append({"mesh": m2, "nom": k, "bobine": couleurs.get(k), "faces": None})
+    pal = mc.palette(d)
+    objs, fil, coul = mc.scene_multicolore(objets, pal, bobs)
+    info = mc.exporter_3mf(out / "plateau_ams.3mf", objs, fil, "Porte-cles a jeton - AMS")
+    b0 = bobs.get(objets[0]["bobine"], {}) if objets else {}
+    pu = mc.purges(objs, coul, 0.2, b0.get("matiere", "PLA"), float(b0.get("prix_kg", 20.0) or 20.0))
+    return {**info, "url": f"/fichier/{out.name}/plateau_ams.3mf", "plateaux": n, "palette": pal["source"],
+            "filaments": fil, "purges": pu, "emplacements_requis": len(fil),
+            "tient_ams": len(fil) <= mc.EMPLACEMENTS_AMS}
 
 
 def _generer_ps(j, cmd: Commande):

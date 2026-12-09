@@ -18,7 +18,7 @@ $$('[data-prod]').forEach(b => b.onclick = () => {
   S.produit = b.dataset.prod; $$('[data-prod]').forEach(x => x.classList.toggle('on', x === b));
   renderCouleurs();
   const jet = S.produit === 'porte_jeton' || S.produit === 'porte_cle_jeton';
-  $('#opt-jeton').hidden = !jet; $('#opt-jeton-pro').hidden = S.produit !== 'porte_jeton'; $('#opt-pcj').hidden = S.produit !== 'porte_cle_jeton'; $('#opt-ps').hidden = S.produit !== 'porte_serviette';
+  $('#opt-jeton').hidden = !jet; $('#opt-jeton-pro').hidden = S.produit !== 'porte_jeton'; $('#opt-pcj').hidden = S.produit !== 'porte_cle_jeton'; $('#opt-pcj-design').hidden = S.produit !== 'porte_cle_jeton'; if (S.produit === 'porte_cle_jeton') pcjMaj(); $('#opt-ps').hidden = S.produit !== 'porte_serviette';
   $('#opt-cle').hidden = false;
   for (const id of ['hauteur', 'contour']) $('#' + id).closest('label').hidden = S.produit !== 'porte_cle';
   $('#btn-generer').textContent = { porte_jeton: 'Générer les porte-jetons', porte_cle_jeton: 'Générer les porte-clés à jeton', porte_serviette: 'Générer les porte-serviettes' }[S.produit] || 'Générer les porte-clés';
@@ -100,6 +100,7 @@ async function afficher() {
         const bo = new THREE.Mesh(await loadSTL(base + pc.bouton), mat(colT('bouton')));
         const parts = [mb, co, bo];
         if (pc.prenom) { mp.geometry = await loadSTL(base + pc.prenom); parts.push(mp); }
+        if (pc.decor) { const de = new THREE.Mesh(await loadSTL(base + pc.decor), mat(colT('decor'))); if (S.vue === 'eclate') de.position.z += 18; parts.push(de); }
         const dy = -g.pieces.indexOf(pc) * 40;
         for (const m of parts) m.position.y += dy;
         if (S.vue === 'eclate') { co.position.z += 12; bo.position.z += 24; mp.position.z += 12; }
@@ -190,6 +191,38 @@ $('#jm-fichier').onchange = async e => {
 
 // ------------------------------------------------------------------ clip a papier (porte-jetons)
 const clipParams = () => ({ clip_papier: $('#clip-papier').checked, clip_liasse: +$('#clip-liasse').value });
+
+// ------------------------------------------------------------------ design du porte-cle a jeton (forme, bordure, motif)
+const pcjParams = () => S.produit !== 'porte_cle_jeton' ? {} : { forme: $('#pcj-forme').value || 'medaillon', bordure: $('#pcj-bordure').value || 'aucune',
+  motif: $('#pcj-motif').value || 'aucun', decor: $('#pcj-decor').value || 'grave', prenom_style: $('#pcj-prenom').value || 'incruste', ams: $('#pcj-ams').checked };
+(async () => {
+  try {
+    const c = await api('/api/pcj/catalogue');
+    for (const [id, k] of [['forme', 'formes'], ['bordure', 'bordures'], ['motif', 'motifs'], ['decor', 'decors'], ['prenom', 'prenom']])
+      $('#pcj-' + id).innerHTML = Object.entries(c[k]).map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  } catch (e) { /* serveur sans l'extension : options d'origine */ }
+})();
+let _tPcj = null;
+async function pcjApercu() {
+  const p = pcjParams(); if (!p.forme) return;
+  const nom = nomsSaisis()[0] || 'Steven';
+  const q = new URLSearchParams({ texte: nom, police: S.polNom?.[nom] || S.police, jeton_d: $('#jeton-d').value, clip: $('#clip-papier').checked,
+    forme: p.forme, bordure: p.bordure, motif: p.motif, decor: p.decor, prenom: p.prenom_style,
+    c_corps: colT('corps'), c_prenom: colT('prenom'), c_decor: colT('decor') });
+  const r = await fetch('/api/pcj/apercu?' + q);
+  if (!r.ok) { $('#pcj-info').textContent = (await r.json()).detail; return; }
+  $('#pcj-apercu').src = URL.createObjectURL(await r.blob());
+  const info = JSON.parse(r.headers.get('X-Rapport') || '{}');
+  const relief = p.decor === 'relief' && (p.bordure !== 'aucune' || p.motif !== 'aucun') || p.prenom_style === 'relief';
+  $('#pcj-info').textContent = `${nom} : ${String(info.dimensions_mm?.[0]).replace('.', ',')} x ${String(info.dimensions_mm?.[1]).replace('.', ',')} mm`
+    + (info.decor_mm2 ? ` - décor ${Math.round(info.decor_mm2)} mm²` : (p.bordure !== 'aucune' || p.motif !== 'aucun' ? ' - pas de place libre pour ce décor sur cette forme' : ''))
+    + (relief ? (p.ams ? ' - relief en couleur 2 (AMS)' : ' - relief en couleur 2 : pause de changement de filament') : '');
+}
+function pcjMaj() { clearTimeout(_tPcj); _tPcj = setTimeout(pcjApercu, 250); }
+for (const id of ['#pcj-forme', '#pcj-bordure', '#pcj-motif', '#pcj-decor', '#pcj-prenom', '#jeton-d', '#clip-papier', '#noms']) $(id).addEventListener('input', pcjMaj);
+$('#pcj-ams').addEventListener('change', () => { $('#pcj-ams-info').textContent = $('#pcj-ams').checked
+  ? 'A1 + AMS lite : toutes les pièces sur un plateau, une couleur par objet (prénom et décor imprimés en place). Purges estimées après génération.'
+  : 'Sans AMS (K2 SE) : le relief sort en 2e couleur par une pause de changement de filament, les pièces incrustées s\'impriment à part.'; renderCouleurs(); pcjMaj(); });
 $('#clip-papier').addEventListener('change', e => { $('#opt-clip').hidden = !e.target.checked; });
 function clipHtml(c) {
   if (!c) return '';
@@ -210,7 +243,7 @@ function clipHtml(c) {
 
 // ------------------------------------------------------------------ couleur par element
 const ELEMENTS = { porte_cle: [['base', 'Base'], ['prenom', 'Prénom']],
-  porte_cle_jeton: [['corps', 'Corps'], ['coulisseau', 'Coulisseau'], ['bouton', 'Bouton poussoir'], ['prenom', 'Prénom'], ['jeton', 'Jeton'], ['jeton_motif', 'Motif du jeton']],
+  porte_cle_jeton: [['corps', 'Corps'], ['coulisseau', 'Coulisseau'], ['bouton', 'Bouton poussoir'], ['prenom', 'Prénom'], ['decor', 'Décor (bordure / motif)'], ['jeton', 'Jeton'], ['jeton_motif', 'Motif du jeton']],
   porte_jeton: [['corps', 'Corps'], ['coulisseau', 'Coulisseau'], ['bouton', 'Bouton poussoir'], ['prenom', 'Prénom'], ['jeton', 'Jeton'], ['jeton_motif', 'Motif du jeton']],
   porte_serviette: [['plaque', 'Plaque'], ['crochets', 'Crochets'], ['prenom', 'Prénom']] };
 S.couleurs = {}; S.coulProd = {};
@@ -219,19 +252,25 @@ function defautCouleurs() {
   const bs = S.etat?.bobines || []; if (!bs.length) return;
   const blanc = (bs.find(b => /blanc|white/i.test(b.nom)) || bs[0]).id, noir = (bs.find(b => /noir|black/i.test(b.nom)) || bs[bs.length - 1]).id;
   for (const [p, els] of Object.entries(ELEMENTS)) els.forEach(([t], k) => {
-    const key = p + ':' + t; if (!bobine(S.coulProd?.[key])) (S.coulProd ||= {})[key] = t === 'prenom' ? noir : blanc; });
+    const key = p + ':' + t; if (!bobine(S.coulProd?.[key])) (S.coulProd ||= {})[key] = t === 'prenom' || t === 'decor' ? noir : blanc; });
 }
 function syncCouleurs() {   // couleurs du produit courant -> S.couleurs (type -> bobine)
   S.couleurs = {}; for (const [t] of ELEMENTS[S.produit] || []) S.couleurs[t] = S.coulProd?.[S.produit + ':' + t];
 }
 function renderCouleurs() {
   if (!S.etat) return; defautCouleurs(); syncCouleurs();
-  const bs = S.etat.bobines;
+  // stock reel : bobines chargees dans un AMS d'abord, puis le reste ; les bobines vides (< 15 g) ne sont plus proposees
+  const imps = S.etat.imprimantes || [], ams = b => imps.find(i => i.id === b.imprimante && i.ams) && b.emplacement != null && b.emplacement !== 'externe';
+  const dispo = S.etat.bobines.filter(b => b.restant_g >= 15 || Object.values(S.couleurs).includes(b.id));
+  const bs = [...dispo.filter(ams).sort((a, b) => +a.emplacement - +b.emplacement), ...dispo.filter(b => !ams(b))];
+  const lib = b => `${b.nom} (${Math.round(b.restant_g)} g)${ams(b) ? ' - AMS ' + (+b.emplacement + 1) : ''}`;
+  const nAms = new Set(Object.values(S.couleurs)).size;
   $('#couleurs').innerHTML = (ELEMENTS[S.produit] || []).map(([t, lab]) => `<div class="ligne coul">
     <span><i class="pastille" style="background:${colT(t)}"></i>${lab}</span>
-    <select data-coul="${t}">${bs.map(b => `<option value="${b.id}" ${b.id === S.couleurs[t] ? 'selected' : ''}>${b.nom} (${Math.round(b.restant_g)} g)</option>`).join('')}</select></div>`).join('');
+    <select data-coul="${t}">${bs.map(b => `<option value="${b.id}" ${b.id === S.couleurs[t] ? 'selected' : ''}>${lib(b)}</option>`).join('')}</select></div>`).join('')
+    + (S.produit === 'porte_cle_jeton' && $('#pcj-ams')?.checked ? `<p class="mute">${nAms} couleur(s) choisie(s) ${nAms > 4 ? '<span class="badge bad">l\'AMS lite n\'a que 4 emplacements</span>' : '- tient dans l\'AMS lite (4 emplacements)'}</p>` : '');
   $$('[data-coul]').forEach(sel => sel.onchange = async () => {
-    S.coulProd[S.produit + ':' + sel.dataset.coul] = sel.value; renderCouleurs();
+    S.coulProd[S.produit + ':' + sel.dataset.coul] = sel.value; renderCouleurs(); if (S.produit === 'porte_cle_jeton') pcjMaj();
     if (S.gen && S.gen.produit === S.produit) {
       const r = await api('/api/plateaux', { job: S.gen.job, couleurs: S.couleurs });
       S.gen.plateaux = r.plateaux; S.gen.couleurs = { ...S.couleurs }; S.tranches = {};
@@ -352,7 +391,7 @@ $('#btn-generer').onclick = async () => {
   if (S.produit === 'porte_serviette' && !noms.length) return toast('Ajouté au moins un prénom');
   $('#btn-generer').disabled = true;
   try {
-    const { job } = await api('/api/generer', { produit: S.produit, quantite: +$('#qte-jeton').value, noms: noms.length ? noms : ['x'], polices: noms.map(n => S.polNom[n] || S.police), crochets: +$('#crochets').value, couleurs: S.couleurs, ...jmParams(), ...clipParams(), jeton_d: +$('#jeton-d').value, police: S.police, hauteur: +$('#hauteur').value, contour: +$('#contour').value, jeu: +$('#jeu').value, mode: $('#mode').value });
+    const { job } = await api('/api/generer', { produit: S.produit, quantite: +$('#qte-jeton').value, noms: noms.length ? noms : ['x'], polices: noms.map(n => S.polNom[n] || S.police), crochets: +$('#crochets').value, couleurs: S.couleurs, ...jmParams(), ...clipParams(), ...pcjParams(), jeton_d: +$('#jeton-d').value, police: S.police, hauteur: +$('#hauteur').value, contour: +$('#contour').value, jeu: +$('#jeu').value, mode: $('#mode').value });
     await suivre(job, '#gen-prog', async res => { S.gen = res; S.tranches = {}; for (const [t, b] of Object.entries(res.couleurs || {})) S.coulProd[res.produit + ':' + t] = b; renderCouleurs(); renderResultats(); await afficher(); renderPlateauxImp(); toast(`${res.pieces.length} porte-clés générés`); });
   } catch (e) { toast(e.message); }
   $('#btn-generer').disabled = false;
@@ -387,7 +426,7 @@ function renderJeton(g) {
     + ' &middot; cavité ' + r.cavite_h_mm + ' mm<br>Cran de repos 0.3 mm + bosses 0.6 mm &middot; doigts flexibles '
     + r.doigts_flexibles_mm + ' mm<br>Course du poussoir ' + r.course_ejecteur_mm + ' mm &rarr; <b>jeton sorti de '
     + r.sortie_jeton_mm + ' mm</b></div></div>'
-    + clipHtml(r.clip)
+    + clipHtml(r.clip) + designHtml(r.design) + amsHtml(g.ams)
     + '<h2>Simulation de la course</h2><p class="mute">Résistance au déplacement du jeton (0 = libre). Creux = positions stables.</p>'
     + '<svg viewBox="0 0 260 90" style="width:100%;background:var(--bg2);border-radius:8px">'
     + '<polyline fill="none" stroke="#ff7a2f" stroke-width="2" points="' + pts + '"/>'
@@ -395,6 +434,24 @@ function renderJeton(g) {
     + '<text x="12" y="88" fill="#8a93a3" font-size="8">repos</text>'
     + '<text x="' + (xf + 4) + '" y="12" fill="#3ddc97" font-size="8">fin de course</text></svg>'
     + dlPlateaux(g);
+}
+
+function designHtml(d) {
+  if (!d || (d.forme === 'medaillon' && d.bordure === 'aucune' && d.motif === 'aucun' && d.prenom === 'incruste')) return '';
+  const lb = (id, v) => $(`#pcj-${id} option[value="${v}"]`)?.textContent || v;
+  return `<h2>Design</h2><div class="piece"><div class="d">${lb('forme', d.forme)} &middot; ${d.contour_mm.join(' x ')} mm<br>Bordure : ${lb('bordure', d.bordure)} &middot; motif : ${lb('motif', d.motif)}`
+    + (d.decor_mm2 ? ` (${lb('decor', d.decor).toLowerCase()}, ${Math.round(d.decor_mm2)} mm²)` : '') + `<br>Prénom : ${lb('prenom', d.prenom).toLowerCase()}</div></div>`;
+}
+function amsHtml(a) {
+  if (!a) return '';
+  const p = a.purges || {}, v = x => String(x).replace('.', ',');
+  return `<h2>Plateau multicolore (AMS)</h2><div class="piece"><div class="d">`
+    + `${a.objets} objets, ${a.filaments.length} couleur(s) : ` + a.filaments.map(f => `<i class="pastille" style="background:${f.couleur}"></i>${f.slot}. ${f.nom || ''}`).join(' ')
+    + (a.tient_ams ? '' : ' <span class="badge bad">plus de 4 couleurs : trop pour l\'AMS lite</span>')
+    + (a.plateaux > 1 ? ` <span class="badge warn">${a.plateaux} plateaux : le 3MF les place côte à côte</span>` : '')
+    + `<br>${p.changements} changement(s) de filament, purge ≈ <b>${v(p.purge_g)} g</b> (${v(p.cout_eur)} EUR), ≈ ${Math.round(p.temps_s / 60)} min`
+    + `<br><span class="mute">${p.note || ''} Palette : ${a.palette === 'ams' ? 'bobines chargées dans l\'AMS' : a.palette === 'stock' ? 'stock (aucune bobine déclarée dans l\'AMS)' : 'couleurs par défaut'}.</span>`
+    + `<br><a class="btn" href="${a.url}" download>Télécharger plateau_ams.3mf (à ouvrir dans Bambu Studio)</a></div></div>`;
 }
 
 // ------------------------------------------------------------------ imprimer

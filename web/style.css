@@ -318,3 +318,6 @@ nav#tabs button { white-space: nowrap; }
 #tab-pj .pj-tete { flex-wrap: nowrap; }
 #tab-pj .pj-tete select, #tab-pj .pj-tete label.chk { width: auto; flex: 0 0 auto; margin: 0; }
 #tab-pj .pj-tete label.chk { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pcj-apercu { margin: 8px 0; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.pcj-apercu img { width: 100%; max-height: 150px; object-fit: contain; display: block; }
+.coul .stock-ams { font-size: 11px; opacity: .75; margin-left: 4px; }

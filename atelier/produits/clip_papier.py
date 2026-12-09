@@ -60,6 +60,8 @@ POIDS_A5_N = 0.0245         # poids d'une feuille A5 de 80 g/m2 (2.5 g) : refere
 # marches de la languette en Z
 PIED_ELEPHANT = (0.30, 0.20)                     # (hauteur, retrait) : 1re couche en retrait, la fente ne se soude pas
 MARCHES_HAUT = ((0.50, 0.10), (0.25, 0.30))      # (distance au sommet, retrait) : bord superieur adouci
+APPUI_RECALAGE = 0.02                             # bords de tranches plus proches que ca : recales l'un sur l'autre
+APPUI_RETRAIT = 0.05                              # marge sur le bord du corps quand il sert d'appui a une tranche du clip
 
 
 @dataclass
@@ -368,15 +370,21 @@ class Clip:
         """[(z0, z1, profil 2D)] du clip tel qu'il est extrude. Au-dessus de la marche de 1re couche, une tranche n'est
         jamais plus large que son appui (tranche du dessous + corps) : les arrondis numeriques des conges, de l'ordre
         du micron, ne creent aucun surplomb."""
-        out, appui = [], None
+        out, appui, prec = [], None, None
         local = None if self.contour is None else self.contour.intersection(self.plein.buffer(3.0).envelope)
         for z0, z1, rc, rb in self.couches():
             prof = self.profil_couche(rc, rb)
             if appui is not None and z0 > self.pc.pied_elephant[0] + 1e-9:
                 prof = prof.intersection(appui)
+                # un bord a moins de 0.02 mm de celui de la tranche du dessous est recale dessus : deux bords
+                # quasi confondus laisseraient une marche de quelques microns (faces degenerees, mal orientees)
+                prof = unary_union([prof, prec.intersection(prof.buffer(APPUI_RECALAGE, join_style=1))])
                 prof = unary_union(_polygones(prof, 1e-6))
             out.append((z0, z1, prof))
-            appui = prof if local is None else unary_union([prof, local.buffer(-rb, join_style=1) if rb else local])
+            prec = prof
+            # le corps ne sert d'appui qu'a 0.05 mm en retrait de son bord : le contour 2D (polygone) et le bord reel
+            # du solide (arcs exacts) different de quelques microns, assez pour laisser une face vers le bas
+            appui = prof if local is None else unary_union([prof, local.buffer(-rb - APPUI_RETRAIT, join_style=1)])
         return out
 
     def solide(self):
