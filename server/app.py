@@ -226,6 +226,7 @@ def _emballer(out, couleurs):
 
 def _finir(out, j, produit, els, cmd, res):
     (out / "elements.json").write_text(json.dumps(els), encoding="utf8")
+    (out / "meta.json").write_text(json.dumps({"produit": produit}), encoding="utf8")   # galerie Impression : projet
     c = _couleurs_defaut(produit, cmd.couleurs)
     res["couleurs"] = c
     res["elements"] = [{"type": t, "label": l} for t, l in ELEMENTS[produit]
@@ -532,6 +533,8 @@ def _trancher(j, t: Tranche):
             pz = pl["pause"]["z"]
             j["log"].append(f"Pause changement de filament a {pz} mm")
     st = trancher(stl, out, t.qualite, b["matiere"], tuple(b.get("temp", (220, 60))), pause_z=pz)
+    out.with_name(out.name + ".meta.json").write_text(json.dumps({"matiere": b["matiere"], "couleur": b.get("couleur"),
+                                                                  "bobine": b["id"], "qualite": t.qualite}), encoding="utf8")
     st["cout"] = cout_impression(st, b, d["couts"])
     st["bobine"] = b["id"]
     st["stock_suffisant"] = b["restant_g"] >= st["filament_g"]

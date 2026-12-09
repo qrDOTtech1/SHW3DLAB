@@ -15,3 +15,16 @@
 #impression .imp-pb{color:#ff7a70;margin:3px 0}#impression .imp-av{color:#f5c542;margin:3px 0}
 #impression .imp-tab{width:100%;border-collapse:collapse;font-size:12.5px}#impression .imp-tab td{padding:3px 6px;border-bottom:1px solid #24272e}
 #impression .row{display:flex;gap:6px;flex-wrap:wrap}
+/* galerie des fichiers prets */
+#impression .imp-outils{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}#impression .imp-outils input{flex:1 1 160px}
+#impression .imp-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:560px;overflow:auto;padding:2px}
+#impression .imp-fc{position:relative;border:1px solid #2a2e37;border-radius:10px;padding:8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;background:#181b21;user-select:none}
+#impression .imp-fc:hover{border-color:#4a5060}#impression .imp-fc.sel{border-color:#ff7a1a;box-shadow:0 0 0 2px #ff7a1a55}
+#impression .imp-fc.vedette{grid-column:span 2;grid-row:span 2;background:#1d2128}
+#impression .imp-ved{font-size:11px;font-weight:700;color:#ff9a4a;text-transform:uppercase;letter-spacing:.04em}
+#impression .imp-rang{position:absolute;top:6px;right:6px;background:#ff7a1a;color:#000;font-weight:700;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;font-size:12px}
+#impression .imp-mini{aspect-ratio:1;display:grid;place-items:center;background:#111317;border-radius:8px;overflow:hidden}
+#impression .imp-mini img{width:100%;height:100%;object-fit:contain}
+#impression .imp-fn{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#impression .imp-fi{font-size:11.5px}#impression .imp-pt{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #555;margin-left:3px;vertical-align:middle}
+#impression .imp-selbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}#impression .imp-selbar label{display:flex;gap:4px;align-items:center;font-size:13px}

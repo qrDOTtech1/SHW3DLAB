@@ -553,7 +553,7 @@ class Service:
                                    "NON lancée")
             env["etape"] = "lancement"
             r = pilote.lancer(t["nom"], v["options"])
-            self.journal.ecrire("lancement", imp, fichier=v["fichier"], nom_sur_imprimante=t["nom"],
+            self.journal.ecrire("lancement", imp, fichier=v["fichier"], job=v.get("job"), nom_sur_imprimante=t["nom"],
                                 sha256=v["sha256"][:12], options=v["options"], accepte=r.get("accepte"),
                                 demarre=r.get("demarre"), commande=r.get("commande"))
             self._finir(eid, iid, resultat={"televersement": t, "lancement": r})

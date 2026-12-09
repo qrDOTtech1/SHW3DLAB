@@ -12,6 +12,8 @@
     POST   /api/impression/lancer                           {jeton, plateau_vide: true} -> {envoi}
     GET    /api/impression/envois/{id}                      suivi du televersement et du lancement
     POST   /api/impression/imprimantes/{id}/annuler | pause | reprendre     {confirme: true}
+    GET    /api/impression/fichiers?n=200                  galerie des fichiers tranches (atelier/impression/galerie.py)
+    GET    /api/impression/vignette/{job}/{fichier}         miniature PNG
     GET    /api/impression/journal?n=100&imprimante=id      journal (ni code ni jeton)
 
 Securite (regles de l'atelier, prouvees par tests/test_impression.py) : aucune route ne parle a une imprimante dont la
@@ -145,16 +147,47 @@ def monter(app, ctx):
         return appel(svc.commande, iid, "reprendre", c.confirme)
 
     @app.get("/api/impression/fichiers", dependencies=garde)
-    def imp_fichiers(n: int = 40):
-        """Fichiers deja tranches (G-code K2 SE, .gcode.3mf Bambu) dans sortie/jobs, du plus recent au plus ancien."""
-        out = []
-        for f in ctx.JOBS_DIR.glob("*/*"):
-            if f.is_file() and (f.name.endswith(".gcode") or f.name.endswith(".gcode.3mf")):
-                st = f.stat()
-                out.append({"job": f.parent.name, "fichier": f.name, "taille": st.st_size, "date": st.st_mtime,
-                            "type": "gcode_3mf" if f.name.endswith(".3mf") else "gcode"})
-        out.sort(key=lambda x: -x["date"])
-        return out[:max(1, min(n, 200))]
+    def imp_fichiers(n: int = 200):
+        """Galerie : fichiers deja tranches (G-code K2 SE, .gcode.3mf Bambu) dans sortie/jobs, du plus recent au plus
+        ancien, avec matiere, temps, grammes, projet, imprimantes compatibles et « deja imprime » (journal). Les grammes
+        d'un G-code Cura sont calcules en arriere-plan (cache partage avec Ary) et arrivent au rechargement suivant."""
+        from atelier.impression import galerie
+        try:
+            bobines = (ctx.lire() or {}).get("bobines") or []
+        except Exception:
+            bobines = []
+        cartes = galerie.lister(ctx.JOBS_DIR, svc.journal.lire(2000), bobines, n)
+        manquants = galerie.grammes_a_calculer(ctx.JOBS_DIR, cartes)
+        if manquants:
+            try:
+                from server.ext import ary as _ary          # meme cache <fichier>.ary.json, meme fil d'arriere-plan
+                with _ary._chauffe:
+                    neufs = [f for f in manquants if str(f) not in _ary._en_attente]
+                    _ary._en_attente.update(str(f) for f in neufs)
+                if neufs:
+                    import threading
+                    threading.Thread(target=_ary._calculer, args=(neufs,), daemon=True, name="galerie-grammes").start()
+            except Exception:
+                pass
+        return ctx.pur(cartes)
+
+    @app.get("/api/impression/vignette/{job}/{fichier}", dependencies=garde)
+    def imp_vignette(job: str, fichier: str, couleur: str | None = None):
+        """Miniature PNG d'un fichier tranche (vignette embarquee, rendu du STL du plateau ou trace du G-code)."""
+        from fastapi.responses import Response
+        from atelier.impression import galerie
+        try:
+            f = svc.chemin_fichier(job, fichier)
+        except Refuse as e:
+            raise HTTPException(e.statut, e.message)
+        if not galerie.est_tranche(f.name):
+            raise HTTPException(400, "pas un fichier tranché")
+        if couleur and not __import__("re").fullmatch(r"#?[0-9a-fA-F]{6}", couleur):
+            couleur = None
+        data, source = galerie.vignette(f, couleur)
+        if not data:
+            raise HTTPException(404, "aucune miniature")
+        return Response(data, media_type="image/png", headers={"X-Source-Vignette": source, "Cache-Control": "max-age=60"})
 
     @app.get("/api/impression/journal", dependencies=garde)
     def imp_journal(n: int = 100, imprimante: str | None = None):
