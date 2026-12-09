@@ -1,0 +1,26 @@
+{
+"machines": [
+{
+"id": "k2se",
+"nom": "Creality K2 SE",
+"modele": "creality_k2se",
+"ams": false,
+"emplacements": 0,
+"volume_mm": [
+220,
+215,
+245
+],
+"vitesse": 1.0,
+"disponibilite": "connexion coupée",
+"phrase": "connexion coupée sur son poste",
+"maj": 1796837111.9665353
+}
+],
+"pieces": [],
+"prises": [],
+"machines_maj": 1796837111.9665353,
+"date": 1796837111.9665353,
+"poste": "MSI",
+"version": 1
+}
