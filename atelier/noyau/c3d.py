@@ -1047,6 +1047,7 @@ GENERATEURS = {"vase": "Vase", "pot": "Pot + soucoupe", "keycap": "Touche de cla
 
 
 GENERATEURS["marque_page"] = "Marque-page"          # atelier/noyau/marque_pages.py (8 modeles)
+GENERATEURS["carte_nfc"] = "Carte NFC"              # atelier/produits/cartes_nfc.py (carte, porte-cle, support)
 
 
 def generer(nom: str, p: dict):
@@ -1054,6 +1055,9 @@ def generer(nom: str, p: dict):
     if nom == "marque_page":
         from atelier.noyau.marque_pages import marque_page
         return marque_page(p)
+    if nom == "carte_nfc":
+        from atelier.produits.cartes_nfc import generer as carte_nfc
+        return carte_nfc(p)
     if nom == "vase":
         out = [vase(p)]
         if p.get("perso_support") == "plaque" and p.get("perso", "aucun") not in (None, "", "aucun"):

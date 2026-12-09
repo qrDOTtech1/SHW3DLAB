@@ -677,6 +677,7 @@ const GEN = {
     { k: 'epaisseur', label: 'Épaisseur du support', type: 'range', min: 3, max: 8, step: 0.5, val: 4, unite: ' mm' },
   ] },
   marque_page: { titre: 'Marque-page', ouvrir: cible => ouvrirMarquePage(cible), champs: [] },   // fenêtre dédiée (aperçu en direct) : ouvrirMarquePage
+  carte_nfc: { titre: 'Cartes de visite NFC', ouvrir: cible => ouvrirCartesNfc(cible), champs: [] },   // fenêtre dédiée : ouvrirCartesNfc
 };
 function xLibre(larg) {        // place un nouvel objet à droite de ce qui existe deja (sans chevauchement)
   const autres = C.objets.filter(o => !o.trou); if (!autres.length) return 0;
@@ -841,6 +842,270 @@ async function ouvrirMarquePage(cible = null) {
   _pan.d.querySelector('.corps').style.maxHeight = '66vh';
   pret = true;
   _pan.cb.changer(Object.fromEntries([..._pan.d.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : (i.type === 'range' || i.type === 'number') ? +i.value : i.value])), _pan.d);
+}
+
+// ------------------------------------------------------------------ CARTES DE VISITE NFC : carte, porte-clé, support de cartes en carton
+// géométrie : atelier/produits/cartes_nfc.py - catalogue et bilan (pause, étapes, remarques) : server/ext/cartes_nfc.py
+// décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
+let _nfcCat = null;
+const _esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+async function ouvrirCartesNfc(cible = null) {
+  if (!_nfcCat) { try { _nfcCat = await api('/api/cartes_nfc/catalogue'); } catch (e) { return toast('Cartes NFC indisponibles : ' + _mpErr(e)); } }
+  const cat = _nfcCat, fr = v => String(v).replace('.', ',');
+  const lot = _mpLot(cible), ancien = lot.find(o => o.params?._role !== 'details') || lot[0] || null;
+  const P = { ...cat.defauts[ancien?.params?.objet || 'carte'], nfc_modele: 'rond25', ...(ancien?.params || {}) };
+  for (const k of Object.keys(P)) if (k[0] === '_' || k === 'apercu') delete P[k];
+  const bobs = A().S.etat?.bobines || [];
+  let fant = null, nGen = 0, _t = null, place = null, pret = false;
+  if (lot.length) { const b = boite(lot), c = b.getCenter(new THREE.Vector3()); place = { x: c.x, y: c.y, z: b.min.z }; lot.forEach(o => o.mesh.visible = false); tc.detach(); }
+  const jeter = g => { if (!g) return; scene.remove(g); g.traverse(c => { c.geometry?.dispose?.(); c.material?.dispose?.(); }); };
+  const ent = o => Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v : v.nom]);
+  const anc = ent(cat.ancres), faces = ent(cat.faces), rendus = ent(cat.rendus), pos = { min: -40, max: 40, step: 0.5, unite: ' mm' };
+  const G = (g, titre) => ({ k: 'g_' + g, type: 'info', val: titre });
+  const R = (k, label, min, max, step, unite = ' mm') => ({ k, label, type: 'range', min, max, step, val: P[k], unite });
+  const S = (k, label, options) => ({ k, label, type: 'select', val: P[k], options });
+  const X = (k, label) => ({ k, label, type: 'check', val: !!P[k] });
+  const T = (k, label) => ({ k, label, type: 'texte', val: P[k] ?? '' });
+  const champs = [
+    S('objet', 'Objet', ent(cat.objets)),
+    { k: 'i_resume', type: 'info', val: 'Calcul...' },
+    G('forme', 'Forme et format'),
+    S('format', 'Format', ent(cat.formats)), S('orientation', 'Orientation', [['paysage', 'Paysage'], ['portrait', 'Portrait']]),
+    S('forme', 'Forme', ent(cat.formes)), S('style', 'Style', ent(cat.styles)),
+    R('largeur', 'Largeur', 18, 160, 0.5), R('hauteur', 'Hauteur', 18, 160, 0.5),
+    R('epaisseur', 'Épaisseur', 0.8, 10, 0.1), R('coins', 'Rayon des coins', 0, 15, 0.5), S('bord', 'Arête du dessus', ent(cat.bords)),
+    S('trou', 'Trou', [['aucun', 'Aucun'], ['coin', 'Trou de porte-clé dans le coin'], ['fente', 'Fente de badge (cordon, clip)']]),
+    S('anneau', 'Anneau', [['gauche', 'À gauche'], ['haut', 'En haut'], ['droite', 'À droite'], ['coin', 'Dans le coin']]),
+    S('anneau_type', 'Type d\'anneau', [['patte', 'Patte extérieure'], ['trou', 'Trou dans la forme']]), R('anneau_d', 'Diamètre du trou d\'anneau', 3, 10, 0.5),
+    R('capacite', 'Épaisseur de la pile de cartes', 2, 30, 0.5), R('angle', 'Inclinaison des cartes', 0, 25, 1, ' deg'),
+    R('tablette', 'Profondeur de la tablette avant', 20, 90, 1), X('encoche', 'Encoche pour attraper la carte'), X('patins', 'Logements de patins antidérapants'),
+    G('nfc', 'Pastille NFC'),
+    S('nfc_modele', 'Modèle du commerce', [['', '(réglage manuel)'], ...ent(cat.pastilles)]),
+    S('nfc_forme', 'Forme de la pastille', [['rond', 'Ronde'], ['carre', 'Carrée']]),
+    R('nfc_taille', 'Diamètre ou côté', 8, 45, 0.5), R('nfc_epaisseur', 'Épaisseur de la pastille', 0.08, 2, 0.01), R('nfc_jeu', 'Jeu autour', 0.1, 1, 0.05),
+    S('nfc_mode', 'Intégration', [['noyee', 'Noyée (pause pendant l\'impression)'], ['dessous', 'Par dessous (autocollante, sans pause)']]),
+    R('nfc_plafond', 'Plastique au-dessus (lecture)', 0.4, 3, 0.1), R('nfc_x', 'Position X de la pastille', -60, 60, 0.5), R('nfc_y', 'Position Y de la pastille', -60, 60, 0.5),
+    S('couche', 'Hauteur de couche (cale la pause)', cat.couches.map(c => [String(c), fr(c) + ' mm'])),
+    T('lien', 'Lien à écrire dans la pastille (et le QR)'),
+    G('texte', 'Nom et texte'),
+    R('texte_lignes', 'Nombre de lignes', 0, 3, 1, ''), T('nom', 'Nom'), T('ligne2', 'Ligne 2 (fonction, société)'), T('ligne3', 'Ligne 3 (téléphone, site)'),
+    S('police', 'Police du nom', ent(cat.polices)), S('police2', 'Police des autres lignes', ent(cat.polices)),
+    R('texte_taille', 'Hauteur des capitales du nom', 1.5, 25, 0.1), R('texte_ratio', 'Taille des autres lignes (x nom)', 0.3, 1, 0.05, ''),
+    R('interligne', 'Interligne', 0.2, 2, 0.05, ''), S('texte_align', 'Alignement', [['gauche', 'Gauche'], ['centre', 'Centré'], ['droite', 'Droite']]),
+    S('texte_face', 'Face', faces), S('texte_pos', 'Position', anc), R('texte_dx', 'Décalage X', pos.min, pos.max, pos.step), R('texte_dy', 'Décalage Y', pos.min, pos.max, pos.step),
+    S('texte_rendu', 'Rendu', rendus),
+    G('logo', 'Logo de l\'entreprise'),
+    S('logo', 'Logo', [['aucun', 'Aucun'], ['image', 'Mon image'], ['shwork', 'SHWork (exemple)']]),
+    R('logo_seuil', 'Seuil noir / blanc (0 = auto)', 0, 255, 1, ''), X('logo_inverser', 'Inverser le noir et le blanc'),
+    R('logo_taille', 'Taille (plus grand côté)', 6, 120, 0.5), S('logo_face', 'Face', faces), S('logo_pos', 'Position', anc),
+    R('logo_dx', 'Décalage X', pos.min, pos.max, pos.step), R('logo_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('logo_rendu', 'Rendu', rendus),
+    G('qr', 'QR code de secours'),
+    X('qr', 'QR code (même lien, pour les téléphones sans NFC)'), R('qr_taille', 'Côté du QR', 8, 80, 0.5), S('qr_face', 'Face', faces), S('qr_pos', 'Position', anc),
+    R('qr_dx', 'Décalage X', pos.min, pos.max, pos.step), R('qr_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('qr_rendu', 'Rendu', rendus),
+    G('icone', 'Icône « sans contact »'),
+    S('icone', 'Icône', [['aucune', 'Aucune'], ['recto', 'Au recto'], ['verso', 'Au verso']]), T('appel', 'Phrase sous l\'icône'),
+    R('icone_taille', 'Taille', 5, 40, 0.5), S('icone_pos', 'Position', anc), R('icone_dx', 'Décalage X', pos.min, pos.max, pos.step),
+    R('icone_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('icone_rendu', 'Rendu', rendus),
+    G('motif', 'Motif de surface et cadre'),
+    S('motif', 'Motif', [['aucun', 'Aucun'], ...ent(cat.motifs)]), S('motif_face', 'Face', faces), S('motif_zone', 'Zone', ent(cat.zones_motif)),
+    S('motif_rendu', 'Rendu', rendus), R('motif_taille', 'Taille des cellules', 2.5, 30, 0.5), R('motif_rotation', 'Rotation', -90, 90, 1, ' deg'),
+    R('motif_profondeur', 'Profondeur / hauteur', 0.1, 1.2, 0.05), S('cadre', 'Cadre', ent(cat.cadres)), R('cadre_largeur', 'Largeur du cadre', 0.6, 4, 0.1),
+    G('rendu', 'Rendu et couleurs'),
+    S('couleurs', 'Couleurs', ent(cat.couleurs)), R('relief', 'Hauteur des reliefs', 0.2, 2, 0.05), R('gravure', 'Profondeur des gravures', 0.2, 1.5, 0.05),
+    R('marge', 'Marge au bord', 1, 12, 0.5),
+    G('bilan', 'Bilan, pause et étapes'),
+    { k: 'i_bilan', type: 'info', val: 'Calcul du bilan...' },
+  ];
+  const lab = (d, k, t) => { const i = d.querySelector(`[data-k="${k}"]`); const n = i?.closest('label')?.firstChild; if (n && n.nodeType === 3) n.textContent = t + ' '; };
+  const voir = (d, k, ok) => { const i = d.querySelector(`[data-k="${k}"]`); if (i) i.closest('label').style.display = ok ? '' : 'none'; };
+  const majVisibles = d => {
+    const o = P.objet, sup = o === 'support', pc = o === 'porte_cle', ca = o === 'carte', rond = pc && ['cercle', 'medaille'].includes(P.forme);
+    const perso = !pc && P.format === 'perso', nl = +P.texte_lignes;
+    voir(d, 'format', !pc); voir(d, 'orientation', !pc); voir(d, 'coins', ca); voir(d, 'trou', ca); voir(d, 'bord', !sup);
+    for (const k of ['forme', 'anneau', 'anneau_type', 'anneau_d']) voir(d, k, pc);
+    for (const k of ['style', 'capacite', 'angle', 'tablette', 'encoche', 'patins']) voir(d, k, sup);
+    voir(d, 'largeur', pc ? !rond : perso); voir(d, 'hauteur', pc || perso);
+    lab(d, 'largeur', sup ? 'Largeur de la carte en carton' : 'Largeur'); lab(d, 'hauteur', rond ? 'Diamètre' : sup ? 'Hauteur de la carte en carton' : 'Hauteur');
+    lab(d, 'epaisseur', sup ? 'Épaisseur de la tablette' : pc ? 'Épaisseur du porte-clé' : 'Épaisseur de la carte');
+    lab(d, 'capacite', `Épaisseur de la pile (≈ ${Math.floor(P.capacite / 0.4)} cartes de 350 g)`);
+    lab(d, 'nfc_taille', P.nfc_forme === 'rond' ? 'Diamètre de la pastille' : 'Côté de la pastille');
+    voir(d, 'nfc_plafond', P.nfc_mode === 'noyee');
+    const lg = P.logo !== 'aucun';
+    for (const k of ['logo_taille', 'logo_face', 'logo_pos', 'logo_dx', 'logo_dy', 'logo_rendu']) voir(d, k, lg);
+    for (const k of ['logo_seuil', 'logo_inverser']) voir(d, k, P.logo === 'image');
+    d.querySelector('.nfc-logo').style.display = P.logo === 'image' ? '' : 'none';
+    for (const k of ['nom', 'police', 'texte_taille', 'texte_align', 'texte_face', 'texte_pos', 'texte_dx', 'texte_dy', 'texte_rendu']) voir(d, k, nl >= 1);
+    for (const k of ['ligne2', 'police2', 'texte_ratio', 'interligne']) voir(d, k, nl >= 2);
+    voir(d, 'ligne3', nl >= 3);
+    for (const k of ['qr_taille', 'qr_face', 'qr_pos', 'qr_dx', 'qr_dy', 'qr_rendu']) voir(d, k, !!P.qr);
+    for (const k of ['appel', 'icone_taille', 'icone_pos', 'icone_dx', 'icone_dy', 'icone_rendu']) voir(d, k, P.icone !== 'aucune');
+    for (const k of ['motif_face', 'motif_zone', 'motif_rendu', 'motif_taille', 'motif_rotation', 'motif_profondeur']) voir(d, k, P.motif !== 'aucun');
+    voir(d, 'cadre_largeur', P.cadre !== 'aucun');
+    if (sup) for (const k of ['logo_face', 'texte_face', 'qr_face', 'motif_face']) voir(d, k, false);   // support : tout va sur la tablette
+    const ic = d.querySelector('[data-k="icone"] option[value="verso"]'); if (ic) ic.hidden = sup;
+  };
+  const bilan = (inf, ana) => {
+    const z = _pan?.d.querySelector('[data-info="i_bilan"]'), zr = _pan?.d.querySelector('[data-info="i_resume"]'); if (!z) return;
+    const n = inf.nfc, dm = inf.dimensions_mm;
+    zr.innerHTML = `<b>${fr(dm[0])} × ${fr(dm[1])} × ${fr(dm[2])} mm</b>${ana ? ` - ${fr(ana.poids_g)} g` : ''} - ${inf.pieces} pièce${inf.pieces > 1 ? 's' : ''}<br>`
+      + (n.mode === 'noyee' ? `<span class="badge warn">PAUSE à z = ${fr(n.pause_z)} mm, avant la couche ${n.couche_pause}</span>`
+        : '<span class="badge ok">Sans pause : logement ouvert dessous</span>')
+      + (inf.remarques.length ? `<br><span style="color:var(--warn)">${inf.remarques.length} remarque(s) : voir Bilan</span>` : '');
+    const L = [`<b>Pastille</b> ${_esc(n.pastille)} - logement ${fr(n.logement_mm[0])} × ${fr(n.logement_mm[1])} mm, `
+      + (n.mode === 'noyee' ? `noyée de z ${fr(n.z_bas)} à ${fr(n.z_haut)} mm sous ${fr(n.couverture_mm)} mm de plastique` : `ouverte dessous, ${fr(n.couverture_mm)} mm au-dessus`)];
+    if (inf.cartes) L.push(`<b>Cartes</b> ${fr(inf.cartes.format_mm[0])} × ${fr(inf.cartes.format_mm[1])} mm, environ ${inf.cartes.capacite} cartes de 350 g`);
+    if (inf.texte) L.push('<b>Texte</b> ' + inf.texte.map(t => `${_esc(t.texte)} (${fr(t.capitales_mm)} mm)`).join(' / '));
+    if (inf.qr) L.push(`<b>QR</b> ${inf.qr.modules} × ${inf.qr.modules} modules de ${fr(inf.qr.module_mm)} mm`);
+    for (const r of inf.remarques) L.push(`<span style="color:var(--warn)">${_esc(r)}</span>`);
+    L.push('<b>Étapes</b><ol style="margin:4px 0 0 18px;padding:0">' + inf.etapes.map(e => `<li>${_esc(e)}</li>`).join('') + '</ol>');
+    L.push('<b>À acheter</b> ' + inf.quincaillerie.map(_esc).join(' ; '));
+    L.push(`<b>Impression</b> ${_esc(inf.impression.remarques)}`);
+    z.innerHTML = L.join('<br>'); z.style.lineHeight = '1.5';
+  };
+  const fantome = async (r, inf) => {
+    const grp = new THREE.Group();
+    const g0 = (await geometrie(r.objets[0].fichier)).clone();
+    const mc = new THREE.Mesh(g0, new THREE.MeshStandardMaterial({ color: couleurBob(ancien?.bobine || $('#c3-bob-defaut')?.value), roughness: 0.5, transparent: true, opacity: 0.8 }));
+    mc.castShadow = true; grp.add(mc);
+    for (const x of r.objets.slice(1)) grp.add(new THREE.Mesh((await geometrie(x.fichier)).clone(), new THREE.MeshStandardMaterial({ color: 0xff6410, roughness: 0.45 })));
+    const n = inf.nfc, [cx, cy, cz] = n.centre, ep = Math.max(0.25, n.epaisseur_mm);   // la pastille, visible a travers le plastique
+    const gp = n.forme === 'rond' ? new THREE.CylinderGeometry(n.taille_mm / 2, n.taille_mm / 2, ep, 48).rotateX(Math.PI / 2) : new THREE.BoxGeometry(n.taille_mm, n.taille_mm, ep);
+    const pa = new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ color: 0x3fa7ff, transparent: true, opacity: 0.6, depthTest: false }));
+    pa.position.set(cx, cy, cz); pa.renderOrder = 3; grp.add(pa);
+    if (inf.cartes) {                                    // support : une carte en carton dans la fente, à son inclinaison
+      const [w, h] = inf.cartes.format_mm, [bx, by, bz] = inf.cartes.bas, a = inf.cartes.angle_deg * Math.PI / 180;
+      const ca = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, h), new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.9, transparent: true, opacity: 0.85 }));
+      ca.position.set(bx, by + Math.sin(a) * h / 2, bz + Math.cos(a) * h / 2); ca.rotation.x = -a; grp.add(ca);
+    }
+    g0.computeBoundingBox();
+    return { grp, bb: g0.boundingBox };
+  };
+  const apercu = () => {
+    clearTimeout(_t);
+    _t = setTimeout(async () => {
+      const n = ++nGen, p = { ...P };
+      $('#c3-info').textContent = `Aperçu : ${cat.objets[p.objet]}...`;
+      try {
+        const r = await api('/api/c3d/generer', { nom: 'carte_nfc', params: { ...p, apercu: true } });
+        if (n !== nGen || !_pan) return;
+        const inf = await api('/api/cartes_nfc/infos', { params: p });
+        if (n !== nGen || !_pan) return;
+        const { grp, bb } = await fantome(r, inf);
+        if (n !== nGen || !_pan) return jeter(grp);
+        jeter(fant); fant = grp;
+        place = place || { x: xLibre(bb.max.x - bb.min.x), y: 0, z: 0 };
+        fant.position.set(place.x - (bb.min.x + bb.max.x) / 2, place.y - (bb.min.y + bb.max.y) / 2, place.z - bb.min.z);
+        scene.add(fant); C.reveil?.();
+        const a = r.objets[0].analyse;
+        $('#c3-info').textContent = `${cat.objets[p.objet]} ${a.dimensions_mm.map(v => r2(v)).join(' x ')} mm - ${a.poids_g} g`;
+        bilan(inf, a);
+      } catch (e) {
+        if (n !== nGen || !_pan) return;
+        $('#c3-info').textContent = _mpErr(e);
+        for (const k of ['i_resume', 'i_bilan']) { const z = _pan.d.querySelector(`[data-info="${k}"]`); if (z) z.innerHTML = `<span style="color:var(--bad)">${_esc(_mpErr(e))}</span>`; }
+      }
+    }, 280);
+  };
+  const creer = async liste => {                         // un objet (ou le kit) : corps + décor couleur 2, liés par _lot
+    const nouv = [];
+    try {
+      for (const p of liste) {
+        $('#c3-info').textContent = `Génération : ${cat.objets[p.objet]}...`;
+        const r = await api('/api/c3d/generer', { nom: 'carte_nfc', params: p });
+        let inf = null; try { inf = await api('/api/cartes_nfc/infos', { params: p }); } catch { }
+        const imp = inf?.impression || null, x = r.objets[0], idLot = 'nfc' + Math.random().toString(36).slice(2, 8);
+        const bobCorps = ancien?.bobine || $('#c3-bob-defaut')?.value || bobs[0]?.id;
+        const bobDeco = lot.find(o => o.params?._role === 'details')?.bobine || bobs.find(b => b.id !== bobCorps)?.id || bobCorps;
+        const nom = `${cat.objets[p.objet]} NFC${p.nom ? ' - ' + p.nom : ''}`;
+        const pl = liste.length === 1 && place ? place : null;
+        const c = await ajouterObjet({ type: 'gen_carte_nfc', params: { ...p, _lot: idLot, _role: 'corps', _impression: imp }, fichier: x.fichier, nom, bobine: bobCorps },
+          { placer: { x: pl?.x ?? xLibre(x.analyse.dimensions_mm[0]), y: pl?.y ?? 0 } });
+        if (pl?.z) { c.mesh.position.z += pl.z; c.mesh.updateMatrixWorld(); }
+        nouv.push(c);
+        for (const y of r.objets.slice(1)) {             // le décor garde sa place dans le corps (déjà emboîté)
+          const dt = await ajouterObjet({ type: 'gen_carte_nfc', params: { ...p, _lot: idLot, _role: 'details', _impression: imp }, fichier: y.fichier, nom: nom + ' : décor (couleur 2)', bobine: bobDeco });
+          dt.mesh.position.copy(c.mesh.position); dt.mesh.quaternion.copy(c.mesh.quaternion); dt.mesh.updateMatrixWorld(); nouv.push(dt);
+        }
+        if (inf) toast(`${cat.objets[p.objet]} prêt${inf.nfc.mode === 'noyee' ? ` - PAUSE à z = ${fr(inf.nfc.pause_z)} mm (avant la couche ${inf.nfc.couche_pause}) pour poser la pastille` : ' - pastille autocollante par dessous, sans pause'}`
+          + (r.objets.length > 1 ? ' - 2 pièces : garde-les ensemble' : ''));
+      }
+      lot.forEach(retirer);
+      selectionner(nouv); memo(); if (!cible) vue('iso');
+    } catch (e) { toast(_mpErr(e)); lot.forEach(o => { if (C.objets.includes(o)) o.mesh.visible = true; }); }
+  };
+  panneau(cible ? 'Modifier : cartes NFC' : 'Cartes de visite NFC', champs, {
+    libelle: cible ? 'Appliquer' : 'Créer',
+    changer: (v, d) => {
+      if (!pret) return;
+      const regler = (k, x) => { v[k] = x; const i = d.querySelector(`[data-k="${k}"]`); if (!i) return; if (i.type === 'checkbox') i.checked = !!x; else i.value = x; const b = d.querySelector(`[data-v="${k}"]`); if (b) b.textContent = x; };
+      if (v.objet !== P.objet) {                           // autre objet : sa mise en page par défaut, l'identité est gardée
+        for (const [k, x] of Object.entries(cat.defauts[v.objet])) if (k !== 'objet' && !cat.communs.includes(k)) regler(k, x);
+      } else if (v.objet === 'porte_cle' && v.forme !== P.forme) {     // autre forme : ses cotes et son anneau conseillés
+        const f = cat.formes[v.forme], df = cat.defauts.porte_cle, cl = v.forme === 'contour_logo';
+        regler('largeur', f.largeur); regler('hauteur', f.hauteur); regler('anneau', f.anneau); regler('anneau_type', f.anneau_type);
+        // contour du logo : le logo EST la forme (recto) ; le nom passe au verso
+        regler('logo_face', cl ? 'recto' : df.logo_face); regler('logo_rendu', cl ? 'relief' : df.logo_rendu);
+        regler('texte_face', cl ? 'verso' : df.texte_face); regler('texte_rendu', cl ? 'grave' : df.texte_rendu);
+        regler('icone', cl ? 'aucune' : df.icone);
+        if (cl && v.logo === 'aucun') regler('logo', 'shwork');
+      } else if (v.objet === 'carte' && v.orientation !== P.orientation) {   // portrait : logo en haut, texte centré en bas
+        const po = v.orientation === 'portrait', df = cat.defauts.carte;
+        regler('logo_pos', po ? 'h' : df.logo_pos); regler('texte_pos', po ? 'b' : df.texte_pos); regler('texte_align', po ? 'centre' : df.texte_align);
+      }
+      if (v.nfc_modele && v.nfc_modele !== P.nfc_modele) {
+        const m = cat.pastilles[v.nfc_modele]; regler('nfc_forme', m.forme); regler('nfc_taille', m.taille); regler('nfc_epaisseur', m.epaisseur);
+      } else if (v.nfc_modele && (v.nfc_forme !== P.nfc_forme || +v.nfc_taille !== +P.nfc_taille || +v.nfc_epaisseur !== +P.nfc_epaisseur)) regler('nfc_modele', '');
+      Object.assign(P, v);
+      majVisibles(d); apercu();
+    },
+    fermer: applique => {
+      clearTimeout(_t); nGen++; jeter(fant); fant = null;
+      if (!applique && lot.length) { lot.forEach(o => o.mesh.visible = true); selectionner(lot); }
+    },
+    appliquer: () => creer([{ ...P }]),
+  });
+  // ---- groupes repliables (comme le configurateur), fenêtre plus large, bouton logo, bouton kit
+  const d = _pan.d, corps = d.querySelector('.corps');
+  d.style.width = '350px'; corps.style.maxHeight = '70vh';
+  const ouverts = new Set(['forme', 'texte', 'bilan']);
+  let grp = null;
+  for (const el of [...corps.children]) {
+    const h = el.matches('[data-info^="g_"]') ? el : null;
+    if (h) {
+      grp = document.createElement('details'); grp.className = 'cfg-groupe'; grp.open = ouverts.has(h.dataset.info.slice(2));
+      grp.innerHTML = `<summary>${h.innerHTML}</summary>`; h.replaceWith(grp); continue;
+    }
+    if (grp) grp.appendChild(el);
+  }
+  const bl = document.createElement('div'); bl.className = 'nfc-logo';
+  bl.innerHTML = `<button class="ghost" style="width:100%">Choisir le logo (image)...</button><p class="mute" data-logo>${P.logo_image ? 'Image chargée' : 'Aucune image : PNG ou JPG, noir sur fond clair de préférence'}</p>`;
+  d.querySelector('[data-k="logo"]').closest('label').after(bl);
+  bl.querySelector('button').onclick = () => {
+    const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+    f.onchange = async () => {
+      const fi = f.files[0]; if (!fi) return;
+      const data = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(fi); });
+      try {
+        P.logo_image = (await api('/api/image', { data })).id; P.logo = 'image';
+        d.querySelector('[data-k="logo"]').value = 'image'; bl.querySelector('[data-logo]').textContent = fi.name;
+        majVisibles(d); apercu();
+      } catch (e) { toast(_mpErr(e)); }
+    };
+    f.click();
+  };
+  if (!cible) {
+    const kit = document.createElement('button'); kit.className = 'ghost'; kit.textContent = 'Créer le kit (3 objets)';
+    kit.title = 'La carte, le porte-clé et le support, avec le même nom, le même logo et la même pastille';
+    d.querySelector('.pied').prepend(kit);
+    kit.onclick = async () => {
+      const id = Object.fromEntries(cat.communs.map(k => [k, P[k]]));
+      const liste = Object.keys(cat.objets).map(o => ({ ...cat.defauts[o], ...id, logo_image: P.logo_image || '', objet: o }));
+      kit.disabled = true; fermerPanneau(true); await creer(liste);
+    };
+  }
+  pret = true;
+  majVisibles(d);
+  _pan.cb.changer(Object.fromEntries([...d.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : (i.type === 'range' || i.type === 'number') ? +i.value : i.value])), d);
 }
 
 // ------------------------------------------------------------------ LOGO SHWork : objet en relief, a poser sur une surface (Integrer)
