@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHW 3DLAB — Simulateur de turbine</title>
+<style>
+:root{--bg:#0d0f13;--pan:#16181d;--pan2:#1d2027;--tx:#e9ebef;--mut:#8b919c;--or:#ff6410;--vert:#3ddc97;--jaune:#f5c542;--rouge:#ff5a4f;--bleu:#5aa9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{padding:18px 22px;border-bottom:1px solid #262a33;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+header b{font:italic 800 22px "Segoe UI";color:var(--or)} header span{color:var(--mut)}
+main{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:18px;padding:18px 22px;max-width:1400px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.carte{background:var(--pan);border:1px solid #262a33;border-radius:12px;padding:14px 16px;margin-bottom:14px}
+h3{margin:0 0 8px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--or)}
+.champ{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:9px 0}
+.champ label{color:#cfd3db;font-size:13px}.champ output{font-variant-numeric:tabular-nums;color:#fff;font-weight:600}
+.champ input[type=range]{grid-column:1/3;width:100%;accent-color:var(--or)}
+.champ small{grid-column:1/3;color:var(--mut);font-size:11.5px}
+.presets{display:flex;gap:8px;flex-wrap:wrap}
+button{background:var(--pan2);color:var(--tx);border:1px solid #333845;border-radius:8px;padding:8px 12px;cursor:pointer;font:600 13px inherit}
+button:hover{border-color:var(--or)} button.p{background:var(--or);border-color:var(--or);color:#fff}
+.gros{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--pan2);border-radius:10px;padding:12px}.kpi div{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
+.kpi b{display:block;font-size:26px;font-variant-numeric:tabular-nums;margin-top:2px}.kpi i{font-style:normal;color:var(--mut);font-size:12px}
+.barre{height:14px;border-radius:7px;background:#262a33;overflow:hidden;position:relative;margin:8px 0 2px}
+.barre div{height:100%;background:var(--vert);transition:width .15s}
+.etat{margin-top:6px;font-size:13px}.ok{color:var(--vert)}.att{color:var(--jaune)}.ko{color:var(--rouge)}
+canvas{width:100%;height:240px;background:var(--pan2);border-radius:10px;display:block}
+.deux{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.deux{grid-template-columns:1fr}}
+.note{color:var(--mut);font-size:12.5px}
+#reco{white-space:pre-wrap;font-size:13px;color:#d8dbe2}
+</style>
+</head>
+<body>
+<header><b>SHWork 3DLAB</b><span>Simulateur de turbine — calcul pale par pale avec les polaires NeuralFoil du profil réel (±15 %, à recaler par un essai)</span></header>
+<main>
+<section>
+  <div class="carte"><h3>Préréglages</h3>
+    <div class="presets">
+      <button class="p" data-pre="actuel">Projet actuel</button>
+      <button data-pre="folie">Mode FOLIE (poussée max)</button>
+      <button data-pre="trois">3 NEMA, puissance ×3</button>
+    </div>
+    <p class="note">Les préréglages se règlent sur tes chiffres : NEMA 17 mesuré à 0,10 N·m à 1010 tr/min.</p>
+  </div>
+  <div class="carte"><h3>Moteur et transmission</h3>
+    <div class="champ"><label>Couple moteur</label><output id="o_couple"></output><input id="couple" type="range" min="0.03" max="0.6" step="0.005"><small>0,10 N·m à 1010 tr/min mesuré</small></div>
+    <div class="champ"><label>Vitesse moteur</label><output id="o_rpm_m"></output><input id="rpm_m" type="range" min="300" max="2000" step="10"></div>
+    <div class="champ"><label>Rapport du multiplicateur</label><output id="o_ratio"></output><input id="ratio" type="range" min="1" max="20" step="0.05"><small>×11,2 aujourd'hui (3 étages 17/38)</small></div>
+    <div class="champ"><label>Rendement par étage</label><output id="o_eta"></output><input id="eta" type="range" min="0.80" max="0.99" step="0.01"></div>
+    <div class="champ"><label>Nombre d'étages</label><output id="o_etages"></output><input id="etages" type="range" min="1" max="4" step="1"></div>
+    <div class="champ"><label>Frottement des 2 paliers (µ)</label><output id="o_mu"></output><input id="mu" type="range" min="0.02" max="0.4" step="0.01"><small>roulements imprimés graissés : ~0,15 · vrais roulements : ~0,01</small></div>
+  </div>
+  <div class="carte"><h3>Hélice</h3>
+    <div class="champ"><label>Nombre de pales</label><output id="o_N"></output><input id="N" type="range" min="2" max="8" step="1"></div>
+    <div class="champ"><label>Diamètre</label><output id="o_D"></output><input id="D" type="range" min="60" max="260" step="1"></div>
+    <div class="champ"><label>Diamètre du moyeu</label><output id="o_Dh"></output><input id="Dh" type="range" min="20" max="90" step="1"></div>
+    <div class="champ"><label>Corde à la racine</label><output id="o_cr"></output><input id="cr" type="range" min="6" max="45" step="0.5"></div>
+    <div class="champ"><label>Corde en bout</label><output id="o_ct"></output><input id="ct" type="range" min="5" max="35" step="0.5"></div>
+    <div class="champ"><label>Angle d'attaque visé</label><output id="o_al"></output><input id="al" type="range" min="-2" max="14" step="0.1"><small>vrillage calculé pour que chaque section travaille à cet angle</small></div>
+    <button id="opt" class="p" style="width:100%;margin-top:6px">Optimiser la poussée (D, pales, cordes, angle)</button>
+    <div id="reco" class="note" style="margin-top:8px"></div>
+  </div>
+</section>
+<section>
+  <div class="carte"><h3>Résultat</h3>
+    <div class="gros">
+      <div class="kpi"><div>Poussée</div><b id="k_T">–</b><i id="k_Tn"></i></div>
+      <div class="kpi"><div>Débit d'air</div><b id="k_Q">–</b><i id="k_Qc"></i></div>
+      <div class="kpi"><div>Vitesse du jet</div><b id="k_J">–</b><i>m/s au disque ×2 en aval</i></div>
+      <div class="kpi"><div>Hélice</div><b id="k_n">–</b><i id="k_tip"></i></div>
+      <div class="kpi"><div>Rendement (FOM)</div><b id="k_fom">–</b><i>0,6–0,75 = très bon</i></div>
+      <div class="kpi"><div>Contrainte pale</div><b id="k_sig">–</b><i>PLA : limite ≈ 40 MPa</i></div>
+    </div>
+    <div style="margin-top:12px"><span class="note">Puissance absorbée par l'hélice / puissance disponible au bout du multiplicateur</span>
+      <div class="barre"><div id="bar"></div></div><div id="k_P" class="etat"></div></div>
+  </div>
+  <div class="deux">
+    <div class="carte"><h3>Poussée et puissance selon l'angle d'attaque</h3><canvas id="c1" width="640" height="300"></canvas></div>
+    <div class="carte"><h3>Calage de la pale le long du rayon</h3><canvas id="c2" width="640" height="300"></canvas></div>
+  </div>
+  <div class="deux">
+    <div class="carte"><h3>Poussée selon le diamètre (même puissance)</h3><canvas id="c3" width="640" height="300"></canvas></div>
+    <div class="carte"><h3>Poussée selon la vitesse de l'hélice (même puissance)</h3><canvas id="c4" width="640" height="300"></canvas></div>
+  </div>
+  <p class="note">Modèle : pale-élément + quantité de mouvement (perte de Prandtl en bout), polaires CL/CD du profil NACA 5 % de cambrure calculées par NeuralFoil pour l'épaisseur et le Reynolds locaux. Ignore le swirl, le conduit, les aubes de stator et le moyeu : le carénage réel gagne quelques pour cent de poussée. Seule une mesure sur banc d'essai donne la vérité.</p>
+</section>
+</main>
+<script>
+const POL = __POLAIRES__;
+const RHO = 1.2, MU = 1.8e-5;
+POL.lre = POL.reynolds.map(Math.log);
+const epRel = c => Math.max(0.09, 1.6 / c);
+function interp(ys, a){ const xs = POL.alphas, n = xs.length; if (a <= xs[0]) return ys[0]; if (a >= xs[n-1]) return ys[n-1];
+  const f = (a - xs[0]) / (xs[1] - xs[0]), i = Math.floor(f), u = f - i; return ys[i] * (1 - u) + ys[i+1] * u; }
+function clcd(alpha, re, t){
+  const a = alpha * 180 / Math.PI;
+  if (a < POL.alphas[0] || a > POL.alphas[POL.alphas.length-1]) return [Math.sin(2*alpha), 0.02 + 1.2*Math.sin(alpha)**2];
+  const lre = Math.log(Math.min(Math.max(re, 2e4), 2e5)), tt = Math.min(Math.max(t, POL.epaisseurs[0]), POL.epaisseurs[POL.epaisseurs.length-1]);
+  let it = 0; while (it < POL.epaisseurs.length - 2 && POL.epaisseurs[it+1] < tt) it++;
+  let ir = 0; while (ir < POL.lre.length - 2 && POL.lre[ir+1] < lre) ir++;
+  const ft = (tt - POL.epaisseurs[it]) / (POL.epaisseurs[it+1] - POL.epaisseurs[it]), fr = (lre - POL.lre[ir]) / (POL.lre[ir+1] - POL.lre[ir]);
+  let cl = 0, cd = 0;
+  for (const [di, wi] of [[0, 1-ft], [1, ft]]) for (const [dj, wj] of [[0, 1-fr], [1, fr]]) {
+    cl += wi*wj*interp(POL.cl[it+di][ir+dj], a); cd += wi*wj*interp(POL.cd[it+di][ir+dj], a); }
+  return [cl, cd];
+}
+// pale-element optimal : chaque section calee pour travailler a alphaDeg. Dimensions en mm, rpm en tr/min.
+function bem(D, Dh, N, cr, ct, alphaDeg, nRpm, nst = 20){
+  const w = 2*Math.PI*nRpm/60, R = D/2000, r0 = Dh/2000, al = alphaDeg*Math.PI/180, dr = (R - r0)/nst;
+  let T = 0, P = 0, Q = 0; const st = [];
+  for (let i = 0; i < nst; i++){
+    const r = r0 + (i + .5)*dr, k = (i + .5)/nst, c = (cr + (ct - cr)*k)/1000, tl = epRel(c*1000);
+    const etat = Va => { const phi = Math.atan2(Va, w*r), W2 = Va*Va + (w*r)**2, [cl, cd] = clcd(al, RHO*Math.sqrt(W2)*c/MU, tl); return [phi, W2, cl, cd]; };
+    const res = Va => { const [phi, W2, cl, cd] = etat(Va), sp = Math.max(Math.sin(phi), 1e-3);
+      const F = Math.max(.05, 2/Math.PI*Math.acos(Math.min(1, Math.exp(-N/2*(R - r)/(r*sp)))));
+      return .5*RHO*W2*c*N*(cl*Math.cos(phi) - cd*Math.sin(phi)) - 4*Math.PI*RHO*r*Va*Va*F; };
+    let lo = 0, hi = 60; for (let j = 0; j < 34; j++){ const m = (lo + hi)/2; if (res(m) > 0) lo = m; else hi = m; }
+    const Va = (lo + hi)/2, [phi, W2, cl, cd] = etat(Va);
+    T += .5*RHO*W2*c*N*(cl*Math.cos(phi) - cd*Math.sin(phi))*dr;
+    P += w*r*.5*RHO*W2*c*N*(cl*Math.sin(phi) + cd*Math.cos(phi))*dr;
+    Q += Va*2*Math.PI*r*dr; st.push({r: r*1000, beta: (phi + al)*180/Math.PI, Va, cl, cd});
+  }
+  const A = Math.PI*(R*R - r0*r0), fom = P > 0 ? (T**1.5/Math.sqrt(2*RHO*A))/P : 0;
+  return {T, P, Q, st, fom, A, R, r0, w};
+}
+const $ = id => document.getElementById(id);
+const IDS = ['couple','rpm_m','ratio','eta','etages','mu','N','D','Dh','cr','ct','al'];
+const UNITES = {couple:' N·m', rpm_m:' tr/min', ratio:' ×', eta:'', etages:'', mu:'', N:'', D:' mm', Dh:' mm', cr:' mm', ct:' mm', al:'°'};
+const PRE = {
+  actuel: {couple:.10, rpm_m:1010, ratio:11.17, eta:.93, etages:3, mu:.15, N:3, D:108, Dh:56, cr:20, ct:13, al:-0.4},
+  folie:  {couple:.10, rpm_m:1010, ratio:5.15, eta:.93, etages:3, mu:.15, N:2, D:180, Dh:56, cr:26, ct:18, al:1.7},
+  trois:  {couple:.30, rpm_m:1010, ratio:5.2, eta:.93, etages:3, mu:.15, N:2, D:250, Dh:60, cr:27, ct:18.4, al:0.8},
+};
+function lire(){ const v = {}; for (const id of IDS) v[id] = parseFloat($(id).value); return v; }
+function ecrire(v){ for (const id of IDS){ $(id).value = v[id]; } afficher(); }
+function modele(v){
+  const nProp = v.rpm_m*v.ratio, wm = 2*Math.PI*v.rpm_m/60, wp = 2*Math.PI*nProp/60;
+  const etaT = Math.pow(v.eta, v.etages);
+  const Pdispo = Math.max(0, v.couple*wm*etaT - 2*v.mu*1.5*0.004*wp);
+  return {nProp, Pdispo, wp, etaT};
+}
+function afficher(){
+  const v = lire(), m = modele(v);
+  for (const id of IDS){ const x = v[id]; $('o_'+id).textContent = (id === 'eta' || id === 'mu' ? x.toFixed(2) : id === 'ratio' ? x.toFixed(2) : id === 'couple' ? x.toFixed(3) : id === 'al' ? x.toFixed(1) : String(x)) + UNITES[id]; }
+  const r = bem(v.D, v.Dh, v.N, v.cr, v.ct, v.al, m.nProp, 24);
+  $('k_T').textContent = (r.T/9.81*1000).toFixed(0) + ' g'; $('k_Tn').textContent = r.T.toFixed(2) + ' N';
+  $('k_Q').textContent = (r.Q*3600).toFixed(0) + ' m³/h'; $('k_Qc').textContent = (r.Q*2118.9).toFixed(0) + ' CFM';
+  const vi = r.T > 0 ? Math.sqrt(r.T/(2*RHO*r.A)) : 0; $('k_J').textContent = (2*vi).toFixed(1) + ' m/s';
+  $('k_n').textContent = m.nProp.toFixed(0) + ' tr/min'; const tip = m.wp*r.R; $('k_tip').textContent = 'bout de pale ' + tip.toFixed(0) + ' m/s (Mach ' + (tip/343).toFixed(2) + ')';
+  $('k_fom').textContent = r.fom.toFixed(2);
+  const sig = 1240*m.wp**2*(r.R**2 - r.r0**2)/2/1e6; $('k_sig').textContent = sig.toFixed(1) + ' MPa';
+  const ratio = m.Pdispo > 0 ? r.P/m.Pdispo : 9; $('bar').style.width = Math.min(100, ratio*100) + '%';
+  $('bar').style.background = ratio < .8 ? 'var(--vert)' : ratio < 1 ? 'var(--jaune)' : 'var(--rouge)';
+  const cl = ratio < .8 ? 'ok' : ratio < 1 ? 'att' : 'ko';
+  $('k_P').innerHTML = `<span class="${cl}"><b>${r.P.toFixed(1)} W</b> absorbés pour <b>${m.Pdispo.toFixed(1)} W</b> disponibles (${(ratio*100).toFixed(0)} %)</span> — ` +
+    (ratio < .8 ? 'le moteur tient avec de la marge' : ratio < 1 ? 'limite : le NEMA va chauffer et risque de décrocher' : 'TROP : le moteur décroche, l\'hélice ne démarrera pas');
+  graphiques(v, m, r);
+}
+function courbe(cv, series, xl, yl, marq){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 320, H = cv.clientHeight || 230, pad = {l:48, r:14, t:30, b:34};
+  cv.width = W*dpr; cv.height = H*dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H); ctx.font = '12px Segoe UI'; ctx.fillStyle = '#8b919c';
+  let xmin = Infinity, xmax = -Infinity, ymax = 0;
+  for (const s of series) for (const p of s.pts){ xmin = Math.min(xmin, p[0]); xmax = Math.max(xmax, p[0]); ymax = Math.max(ymax, p[1]); }
+  ymax *= 1.1; if (ymax <= 0) ymax = 1;
+  const X = x => pad.l + (x - xmin)/(xmax - xmin || 1)*(W - pad.l - pad.r), Y = y => H - pad.b - y/ymax*(H - pad.t - pad.b);
+  ctx.strokeStyle = '#2b2f3a'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++){ const y = Y(ymax*i/4); ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke(); ctx.fillText((ymax*i/4).toFixed(ymax < 5 ? 1 : 0), 4, y + 4); }
+  for (let i = 0; i <= 5; i++){ const x = xmin + (xmax - xmin)*i/5; ctx.fillText(x.toFixed(xmax - xmin < 20 ? 1 : 0), X(x) - 10, H - 12); }
+  ctx.fillText(xl, W/2 - 30, H - 1);
+  for (const s of series){ ctx.strokeStyle = s.c; ctx.lineWidth = 2.2; ctx.beginPath(); s.pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+    ctx.fillStyle = s.c; ctx.fillText(s.nom, pad.l + 4 + (series.indexOf(s))*Math.min(170, (W - pad.l)/series.length), 16); }
+  if (marq){ ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(marq), pad.t); ctx.lineTo(X(marq), H - pad.b); ctx.stroke(); ctx.setLineDash([]); }
+}
+function graphiques(v, m, r){
+  const A = [], B = [];
+  for (let a = -1; a <= 13; a += 0.5){ const q = bem(v.D, v.Dh, v.N, v.cr, v.ct, a, m.nProp, 12); A.push([a, q.T/9.81*1000]); B.push([a, q.P*10]); }
+  courbe($('c1'), [{nom:'poussée (g)', c:'#ff6410', pts:A}, {nom:'puissance (W ×10)', c:'#5aa9ff', pts:B}], 'angle d\'attaque (°)', '', v.al);
+  courbe($('c2'), [{nom:'calage β (°)', c:'#3ddc97', pts:r.st.map(s => [s.r, s.beta])}, {nom:'v. axiale ×2 (m/s)', c:'#f5c542', pts:r.st.map(s => [s.r, s.Va*2])}], 'rayon (mm)', '');
+  // poussee selon le diametre : l'angle est recale pour absorber la puissance disponible
+  const C = [], E = [];
+  for (let D = Math.max(60, v.Dh + 30); D <= 260; D += 10){ const q = ajuste(v, m, {D}); if (q) C.push([D, q.T/9.81*1000]); }
+  courbe($('c3'), [{nom:'poussée max (g)', c:'#ff6410', pts:C}], 'diamètre (mm)', '', v.D);
+  for (let rt = 1.5; rt <= 20; rt += 0.5){ const m2 = modele({...v, ratio: rt}); const q = ajuste({...v, ratio: rt}, m2, {}); if (q) E.push([v.rpm_m*rt, q.T/9.81*1000]); }
+  courbe($('c4'), [{nom:'poussée (g)', c:'#3ddc97', pts:E}], 'vitesse de l\'hélice (tr/min)', '', m.nProp);
+}
+// angle d'attaque qui absorbe 85 % de la puissance disponible (bisection) pour une geometrie donnee
+function ajuste(v, m, chg){
+  const w = {...v, ...chg}, mm = modele(w), cible = .85*mm.Pdispo; if (cible <= 0) return null;
+  let lo = -2, hi = 14; if (bem(w.D, w.Dh, w.N, w.cr, w.ct, lo, mm.nProp, 12).P > cible) return null;
+  for (let i = 0; i < 14; i++){ const a = (lo + hi)/2; if (bem(w.D, w.Dh, w.N, w.cr, w.ct, a, mm.nProp, 12).P > cible) hi = a; else lo = a; }
+  const q = bem(w.D, w.Dh, w.N, w.cr, w.ct, (lo + hi)/2, mm.nProp, 16); q.alpha = (lo + hi)/2; return q;
+}
+function optimiser(){
+  const v = lire(), m = modele(v); let best = null, n = 0;
+  for (const N of [2, 3, 4, 5]) for (let D = 90; D <= 260; D += 10) for (const k of [.6, .8, 1.0]) {
+    const c = Math.min(45, Math.max(8, 1.2*D*.15*k)), w = {...v, N, D, cr: c, ct: c*.68};
+    if (w.Dh > D*.45) continue; const q = ajuste(v, m, {N, D, cr: w.cr, ct: w.ct}); n++;
+    if (q && (!best || q.T > best.q.T)) best = {N, D, cr: w.cr, ct: w.ct, q};
+  }
+  if (!best){ $('reco').textContent = 'Aucune géométrie ne tient : le moteur est trop faible pour cette vitesse.'; return; }
+  v.N = best.N; v.D = best.D; v.cr = +best.cr.toFixed(1); v.ct = +best.ct.toFixed(1); v.al = +best.q.alpha.toFixed(1); ecrire(v);
+  $('reco').textContent = `Meilleur compromis trouvé (${n} géométries testées) :\n${best.N} pales, Ø ${best.D} mm, corde ${v.cr}→${v.ct} mm, angle ${v.al}°\n→ ${(best.q.T/9.81*1000).toFixed(0)} g de poussée, ${(best.q.Q*3600).toFixed(0)} m³/h, en gardant 15 % de marge moteur.`;
+}
+IDS.forEach(id => $(id).addEventListener('input', afficher));
+document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { $('reco').textContent = ''; ecrire(PRE[b.dataset.pre]); });
+$('opt').onclick = () => setTimeout(optimiser, 20);
+ecrire(PRE.actuel);
+</script>
+</body>
+</html>

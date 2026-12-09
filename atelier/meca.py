@@ -1254,11 +1254,46 @@ CATALOGUE["figurine"] = {"nom": "Figurine photo", "cat": "Projets", "fn": _figur
     ]}
 
 
+# ================================================================== PROJET : turbine a helices (NEMA 17 + multiplicateur, 100 % imprimee)
+def _turbine(p: dict):
+    from atelier.projets.turbine.turbine import turbine
+    return turbine(p)
+
+
+CATALOGUE["turbine"] = {"nom": "Turbine à hélices", "cat": "Projets", "fn": _turbine,
+    "description": "NEMA 17 à 1000 tr/min, multiplicateur 3 étages à chevrons (x11), hélice carénée à ~11 000 tr/min, roulements à billes imprimés en place. 100 % imprimée (hors moteur).",
+    "couleurs": {"carene": "#dfe3e8", "plaque_moteur": "#2b2d42", "pignon_moteur": "#ff6410", "arbre_B": "#e07a3a", "arbre_C": "#e07a3a",
+                 "arbre_helice": "#ff6410", "rotor": "#7fb8a4", "roulement_B_arriere": "#c9a227", "roulement_B_avant": "#c9a227",
+                 "roulement_C_arriere": "#c9a227", "roulement_C_avant": "#c9a227", "roulement_helice_1": "#c9a227", "roulement_helice_2": "#c9a227"},
+    "champs": [
+        dict(_c("diametre", "Diamètre de l'hélice (mm)", 108, 80, 230, 1, aide="plus grand et plus lent = plus de poussée à puissance égale"), groupe="Hélice"),
+        dict(_c("pales", "Nombre de pales", 3, 2, 7, 1, aide="2 à 3 pales étroites soufflent le mieux à puissance égale"), groupe="Hélice"),
+        dict(_c("auto_calage", "Calage automatique (poussée maximale)", 1, type_="bool", aide="règle l'angle d'attaque pour absorber toute la puissance du moteur moins la marge"), groupe="Hélice"),
+        dict(_c("marge_moteur", "Marge de puissance moteur (%)", 15, 0, 50, 1, aide="réserve pour ne pas décrocher"), groupe="Hélice"),
+        dict(_c("incidence", "Angle d'attaque visé (deg, si calage manuel)", 2.0, -2, 14, 0.1), groupe="Hélice"),
+        dict(_c("corde_racine", "Corde des pales à la racine (mm)", 20, 8, 45, 1), groupe="Hélice"),
+        dict(_c("corde_bout", "Corde des pales en bout (mm)", 13, 6, 32, 1), groupe="Hélice"),
+        dict(_c("paroi_moyeu", "Paroi du moyeu (mm)", 1.4, 1.0, 3.0, 0.1, aide="allège le rotor : vitesse critique plus haute, équilibrage plus facile"), groupe="Hélice"),
+        dict(_c("jeu_bout", "Jeu en bout de pale (mm)", 1.0, 0.6, 2.0, 0.1), groupe="Hélice"),
+        dict(_c("aubes", "Aubes du stator", 7, 5, 11, 1), groupe="Carène"),
+        dict(_c("paroi_conduit", "Paroi du conduit (mm)", 1.2, 0.8, 3.0, 0.1, aide="1.2 = 3 périmètres. Plus épais = plus rigide mais plus lourd"), groupe="Légèreté de la carène"),
+        dict(_c("paroi_carter", "Paroi du carter (mm)", 1.6, 1.2, 4.0, 0.1), groupe="Légèreté de la carène"),
+        dict(_c("paroi_cone", "Paroi du cône (mm)", 1.2, 0.8, 3.0, 0.1), groupe="Légèreté de la carène"),
+        dict(_c("couple_moteur", "Couple du moteur (N.m)", 0.10, 0.04, 0.4, 0.01, aide="mesuré sur ton NEMA 17 : 0.10 N.m à 1010 tr/min"), groupe="Moteur et calcul"),
+        dict(_c("rpm_moteur", "Vitesse du moteur (tr/min)", 1010, 300, 2000, 10, aide="le couple d'un NEMA 17 s'effondre quand la vitesse monte"), groupe="Moteur et calcul"),
+        dict(_c("cp", "Coefficient de puissance (ancien modèle)", 0.06, 0.03, 0.15, 0.01, aide="n'intervient plus que pour le diamètre conseillé : la puissance de l'hélice est calculée pale par pale"), groupe="Moteur et calcul"),
+        dict(_c("dents_petite", "Dents du pignon rapide", 17, 17, 28, 1, aide="17/38 = hélice à 11 200 tr/min ; 22/38 = 5 200 tr/min (mode poussée maximale)"), groupe="Engrenages"),
+        dict(_c("dents_grande", "Dents de la roue lente", 38, 38, 44, 1), groupe="Engrenages"),
+        dict(_c("angle_chevron", "Angle des chevrons (deg)", 20, 10, 30, 1), groupe="Engrenages"),
+        dict(_c("jeu_billes", "Jeu des billes des roulements imprimés (mm)", 0.30, 0.25, 0.45, 0.01, aide="plus petit = moins de voile mais risque de les souder"), groupe="Roulements"),
+    ]}
+
+
 # ================================================================== CLASSEMENT des projets (vue Projets : familles / versions)
 _FAMILLES = {
     "servbuddy": ("ServBuddy", "2.7", False, "&#9711;"), "servbuddy_v26": ("ServBuddy", "2.6", True, "&#9711;"), "servbuddy_v25": ("ServBuddy", "2.5", True, "&#9711;"), "servbuddy_v24": ("ServBuddy", "2.4", True, "&#9711;"), "servbuddy_v23": ("ServBuddy", "2.3", True, "&#9711;"), "servbuddy_v16": ("ServBuddy", "2.2", True, "&#9711;"),
     "servbuddy_v1": ("ServBuddy", "1", True, "&#9711;"), "swork190": ("SHWork 190 SE", "1", False, "&#9951;"),
-    "compresseur": ("Compresseur Wankel", "2", False, "&#10042;"), "vibedeck": ("Vibe Deck", "1", False, "&#9635;"), "figurine": ("Figurines", "1", False, "&#9786;"), "davinbot_base": ("DaVinBot", "Base", False, "&#9881;"), "davinbot": ("DaVinBot", "2 - 3 NEMA", True, "&#9881;"), "davinbot_complet": ("DaVinBot", "2 - complet 8 NEMA", True, "&#9881;"),
+    "compresseur": ("Compresseur Wankel", "2", False, "&#10042;"), "vibedeck": ("Vibe Deck", "1", False, "&#9635;"), "figurine": ("Figurines", "1", False, "&#9786;"), "turbine": ("Turbine à hélices", "1", False, "&#10040;"), "davinbot_base": ("DaVinBot", "Base", False, "&#9881;"), "davinbot": ("DaVinBot", "2 - 3 NEMA", True, "&#9881;"), "davinbot_complet": ("DaVinBot", "2 - complet 8 NEMA", True, "&#9881;"),
 }
 for _k, (_f, _v, _a, _i) in _FAMILLES.items():
     if _k in CATALOGUE:
@@ -1304,3 +1339,4 @@ CATALOGUE["servbuddy_v25"]["fn"] = _cache_projet(_servbuddy_v25, _src("atelier.p
 CATALOGUE["servbuddy_v24"]["fn"] = _cache_projet(_servbuddy_v24, _src("atelier.projets.servbuddy.v2_4"))
 CATALOGUE["servbuddy_v23"]["fn"] = _cache_projet(_servbuddy_v23, _src("atelier.projets.servbuddy.v2_3"))
 CATALOGUE["servbuddy_v16"]["fn"] = _cache_projet(_servbuddy_v16, _src("atelier.projets.servbuddy.v2_2"))
+CATALOGUE["turbine"]["fn"] = _cache_projet(_turbine, _src("atelier.projets.turbine.turbine") + "|" + _src("atelier.projets.turbine.calcul"))
