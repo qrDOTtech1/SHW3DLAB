@@ -1173,12 +1173,12 @@ def construire(q):
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
     reliefs, graves, det = _appliquer(els, faces, poche, pl["z_poche"], q, rem)
     vide = _prisme(poche, z_b if q["nfc_mode"] == "noyee" else -1.0, z_h)
-    corps = _union([pl["base"], *reliefs]) - _union([*graves, vide])
-    details = _union(det)
+    # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
+    # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
+    corps = _propre3d(_union([pl["base"], *reliefs]) - _union(graves)) - vide
+    details = _propre3d(_union(det))
     if not details.is_empty():
         details = details - vide
-    corps = _propre3d(corps)
-    details = _propre3d(details)
     if corps.status() != mf.Error.NoError or corps.is_empty():
         raise ValueError("géométrie vide : vérifie les réglages")
     bb = _boite(corps, details)

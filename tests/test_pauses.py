@@ -162,6 +162,43 @@ def test_objets():
     check("carte regeneree en couches de 0,12 : compatible avec la qualite Fine (1re couche 0,2)", not PZ.planifier(p12, 0.2, 0.12)[1])
 
 
+def _logement_dans_gcode(lignes, nfc, logement):
+    """Depots par couche dans le disque du logement (rayon - 1 mm) : aucun aux couches creuses, et au moins un juste
+    au-dessus (le plafond). Le centre est rapporte au milieu de la 1re couche (la piece est centree par le trancheur)."""
+    import math
+    from atelier.impression import pauses as PZ
+    cs = PZ.couches(lignes)
+    depots = {}                                         # z de couche -> [segments deposes (x0, y0, x1, y1)]
+    z_c, x, y = None, 0.0, 0.0
+    marques = {i: z for i, z in cs}
+    for i, s in enumerate(lignes):
+        if i in marques:
+            z_c = marques[i]
+            continue
+        if not s.startswith(("G0 ", "G1 ", "G2 ", "G3 ")):
+            continue
+        mots = {w[0]: w[1:] for w in s.split(";")[0].split()[1:] if w}
+        x1, y1 = float(mots.get("X", x)), float(mots.get("Y", y))
+        if z_c is not None and s.startswith("G1 ") and "E" in mots and float(mots["E"]) > 0 and (x1, y1) != (x, y):
+            depots.setdefault(round(z_c, 3), []).append((x, y, x1, y1))
+        x, y = x1, y1
+    premiere = [p for sgm in depots[min(depots)] for p in (sgm[:2], sgm[2:])]
+    cx0 = (min(p[0] for p in premiere) + max(p[0] for p in premiere)) / 2
+    cy0 = (min(p[1] for p in premiere) + max(p[1] for p in premiere)) / 2
+    cx, cy = cx0 + nfc["centre"][0], cy0 + nfc["centre"][1]
+    rayon = nfc["logement_mm"][0] / 2 - 1.0
+
+    def distance(sgm):                                  # du centre du logement au segment
+        x0, y0, x1, y1 = sgm
+        dx, dy = x1 - x0, y1 - y0
+        t = max(0.0, min(1.0, ((cx - x0) * dx + (cy - y0) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(x0 + t * dx - cx, y0 + t * dy - cy)
+    dedans = lambda z: sum(distance(sgm) < rayon for sgm in depots.get(round(z, 3), []))
+    creuses = [z for z in depots if logement[0] < z <= logement[1] + 1e-6]
+    dessus = [z for z in depots if z > logement[1] + 1e-6]
+    return bool(creuses) and all(dedans(z) == 0 for z in creuses), bool(dessus) and dedans(min(dessus)) > 0
+
+
 # ------------------------------------------------------------------ vrai CuraEngine
 def test_cura():
     from atelier.noyau import slicer
@@ -196,6 +233,9 @@ def test_cura():
             check(f"Cura {q} : PAUSE juste apres le haut du logement imprime (z {avant:.2f}), la buse repart au-dessus de "
                   f"la pastille", abs(avant - r[1]) < 1e-3 and apres and apres[0] - s["layer_height"] >= r[0] + 0.35 - 1e-3
                   and st["securite"]["ok"] and st["pauses"][0]["couche"] == plan[0]["couche"], (avant, r, st.get("pauses")))
+            vides, pleins = _logement_dans_gcode(l, m.metadata["infos"]["nfc"], r)
+            check(f"Cura {q} : aucun depot de matiere DANS le logement aux couches de la pastille, mais bien au-dessus",
+                  vides and pleins, (vides, pleins))
     finally:
         slicer.DEFS = defs
         shutil.rmtree(tmp, ignore_errors=True)
