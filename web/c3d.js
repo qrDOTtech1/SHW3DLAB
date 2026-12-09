@@ -924,7 +924,8 @@ async function ouvrirCartesNfc(cible = null) {
     voir(d, 'format', !pc); voir(d, 'orientation', !pc); voir(d, 'coins', ca); voir(d, 'trou', ca); voir(d, 'bord', !sup);
     for (const k of ['forme', 'anneau', 'anneau_type', 'anneau_d']) voir(d, k, pc);
     for (const k of ['style', 'capacite', 'angle', 'tablette', 'encoche', 'patins']) voir(d, k, sup);
-    voir(d, 'largeur', pc ? !rond : perso); voir(d, 'hauteur', pc || perso);
+    const cl = pc && P.forme === 'contour_logo';           // la taille du logo fait la forme
+    voir(d, 'largeur', pc ? !rond && !cl : perso); voir(d, 'hauteur', (pc && !cl) || perso);
     lab(d, 'largeur', sup ? 'Largeur de la carte en carton' : 'Largeur'); lab(d, 'hauteur', rond ? 'Diamètre' : sup ? 'Hauteur de la carte en carton' : 'Hauteur');
     lab(d, 'epaisseur', sup ? 'Épaisseur de la tablette' : pc ? 'Épaisseur du porte-clé' : 'Épaisseur de la carte');
     lab(d, 'capacite', `Épaisseur de la pile (≈ ${Math.floor(P.capacite / 0.4)} cartes de 350 g)`);
