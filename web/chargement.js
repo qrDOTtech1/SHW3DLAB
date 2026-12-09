@@ -112,6 +112,10 @@ window.SHWCharge = {
     }
     let fini = false;
     return {
+      texte(t) {                 // change le titre en cours de route (ex. "Kompressor en cours · fichier · n/N")
+        if (fini) return; titre = t;
+        const n = el && el.querySelector('.t'); if (n) n.textContent = t;
+      },
       fin() {
         if (fini) return; fini = true; actifs = Math.max(0, actifs - 1);
         if (actifs) return;

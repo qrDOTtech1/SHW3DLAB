@@ -276,6 +276,9 @@ class Service:
         if not re.fullmatch(r"[^/\\:*?\"<>|\x00-\x1f]{1,160}", str(fichier or "")) or ".." in fichier:
             raise Refuse(400, "nom de fichier invalide")
         racine = self.jobs_dir.resolve()
+        rest = getattr(self, "restaurer_job", None)          # job archive par D-Kompressor : decompresse a la volee
+        if rest is not None and not (racine / job).exists():
+            rest(job)
         f = (racine / job / fichier).resolve()
         if racine not in f.parents or not f.is_file():
             raise Refuse(404, "fichier introuvable")

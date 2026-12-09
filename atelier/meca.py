@@ -1313,6 +1313,12 @@ def _cache_projet(fn, module_fichier):
         src = b"".join(_P(m_).read_bytes() for m_ in module_fichier.split("|"))      # projet + ses modules
         cle = hashlib.sha1(src + _json.dumps(p, sort_keys=True, default=str).encode()).hexdigest()[:20]
         fic = rep / f"{fn.__name__}_{cle}.pkl"
+        if not fic.exists():                          # cache archive par D-Kompressor : decompresse a la volee
+            try:
+                from atelier.noyau.stockage import Stockage
+                Stockage(rep.parent).restaurer_cache(fic)
+            except Exception:
+                pass
         if fic.exists():
             try:
                 return pickle.loads(fic.read_bytes())

@@ -102,6 +102,13 @@ def _job(fn, *a):
     return jid
 
 
+def _job_ouvrir(jid):
+    """Job archive par D-Kompressor (server/ext/kompressor.py) : decompresse a la volee, SHA-256 verifie."""
+    sto = getattr(app.state, "kompressor", None)
+    if sto is not None and jid and not (JOBS_DIR / str(jid)).exists():
+        sto.restaurer_job(str(jid))
+
+
 def _pur(o):
     """Types numpy -> types Python (serialisation JSON)."""
     import numpy as np
@@ -236,6 +243,7 @@ class Couleurs(BaseModel):
 
 @app.post("/api/plateaux")
 def plateaux_api(c: Couleurs):
+    _job_ouvrir(c.job)
     out = (JOBS_DIR / c.job).resolve()
     if not str(out).startswith(str(JOBS_DIR.resolve())) or not (out / "elements.json").exists():
         raise HTTPException(404, "job introuvable")
@@ -492,6 +500,7 @@ def apercu_police(cle: str, texte: str = "Steven"):
 
 @app.get("/fichier/{jid}/{nom}")
 def fichier(jid: str, nom: str):
+    _job_ouvrir(jid)
     f = (JOBS_DIR / jid / nom).resolve()
     if not str(f).startswith(str(JOBS_DIR.resolve())) or not f.exists():
         raise HTTPException(404)
@@ -533,6 +542,7 @@ def _trancher(j, t: Tranche):
 def trancher_api(t: Tranche):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", t.plateau):
         raise HTTPException(400, "plateau invalide")
+    _job_ouvrir(t.job)
     if not (JOBS_DIR / t.job / f"plateau_{t.plateau}.stl").exists():
         raise HTTPException(404, "plateau introuvable")
     return {"job": _job(_trancher, t)}

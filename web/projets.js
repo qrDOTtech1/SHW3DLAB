@@ -232,3 +232,6 @@ surveillerSynchro(); setInterval(surveillerSynchro, 20000);
 
 window.SHWOuvrirProjet = id => _ouvrir(id);
 window.__PROJETS.rafraichir = rafraichir;              // bouton "Suivre" du mode equipe
+
+// utilise par kompressor.js (projet cree depuis une archive) : devient le projet courant de son onglet
+window.__PJ = { definirCourant(type, id, nom) { P.courant[type] = { id, nom }; majTitres(); } };

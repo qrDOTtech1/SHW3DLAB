@@ -195,6 +195,7 @@ Noah</textarea></label>
       <h2>Importer</h2>
       <input type="file" id="c3-import" accept=".stl,.obj,.3mf,.ply,.glb,.off">
       <p class="mute">Ou glisse un fichier STL / OBJ / 3MF / image directement sur le plan.</p>
+      <button id="c3-archive" title="Ouvre l'explorateur Windows : .zip / .rar / .7z (plusieurs à la fois). Les STL / 3MF / OBJ trouvés arrivent dans la scène.">&#128230; Ajouter une archive</button>
     </aside>
     <div class="stage c3d-stage">
       <div id="c3d-view"></div>
@@ -377,6 +378,7 @@ Noah</textarea></label>
       <span style="flex:1"></span>
       <button id="pj-synchro" title="Partager mes projets et récupérer ceux des autres postes (GitHub). Automatique toutes les 2 min et à chaque enregistrement.">&#10227; Synchroniser</button>
       <span id="pj-synchro-etat" style="font-size:11px;color:#8b919c"></span>
+      <button id="pj-archive" title="Ouvre l'explorateur Windows : .zip / .rar / .7z. Crée un projet Création 3D avec les STL / 3MF / OBJ trouvés.">&#128230; Ajouter une archive</button>
       <div class="pj-nouveau"><button class="primary" id="pj-nouveau">+ Nouveau projet &#9662;</button><div id="pj-menu" hidden></div></div>
     </div>
     <div id="pj-grille"></div>
@@ -509,5 +511,6 @@ Noah</textarea></label>
 <script type="module" src="atelier.js"></script>
 <script type="module" src="impression.js"></script>
 <script type="module" src="rentabilite.js"></script>
+<script type="module" src="kompressor.js"></script>
 </body>
 </html>
