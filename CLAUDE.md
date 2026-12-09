@@ -20,8 +20,9 @@ Steven et Hugo travaillent en meme temps, chacun avec sa session Claude, sur le 
 - Les `.exe` compilés sont dans `ary/bin` (+ `ary.json` : version et SHA-256). `atelier/noyau/ary_maj.py` les installe dans
   `%LOCALAPPDATA%\Programs\SHW Agent Ary` : au lancement de 3DLAB et à chaque mise à jour du code, l'Ary DÉJÀ installé suit
   (jamais une première installation en douce). Première installation : `python ary/installer_ary.py [--mcp]`.
-- Pour le Claude de Hugo : `git pull --no-rebase` puis `python ary/installer_ary.py --mcp`, puis rejoindre l'équipe avec la clé de
-  Steven (`shw-agent-ary.exe --equipe Hugo <clé>` ou la mini-fenêtre Équipe).
+- Pour le Claude de Hugo : `git pull --no-rebase` puis `python ary/installer_ary.py --mcp`. Ary **reprend tout seul l'équipe de
+  SHW 3DLAB** (prénom, couleur, code d'équipe) : rien à faire si 3DLAB a déjà son équipe ; sinon `shw-agent-ary.exe --equipe Hugo <clé>`
+  ou la mini-fenêtre Équipe.
 - Ne committer les `.exe` de `ary/bin` que pour une vraie version (`python ary/release.py <target/release>` après `cargo build
   --release -j 2`, version montée dans `Cargo.toml` ET `tauri.conf.json`) : chaque exe pèse ~5 Mo dans l'historique de tout le monde.
 - Le lien 3DLAB -> Ary est en LECTURE SEULE (`server/ext/ary.py` : `/api/ary/lien`, `/api/ary/impressions`, boucle locale seulement).

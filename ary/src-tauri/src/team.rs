@@ -25,6 +25,9 @@ pub struct TeamConfig {
     pub couleur: String,
     /// Cle partagee de l'equipe (secrete). Vide = pas d'equipe.
     pub cle: String,
+    /// D'ou vient l'equipe : "3dlab" (reprise automatiquement de SHW 3DLAB : meme equipe, meme code), "manuel"
+    /// (cle creee ou saisie dans Ary, ou equipe quittee a la main : plus jamais reprise toute seule), "" (rien fait).
+    pub source: String,
 }
 
 pub fn config_path(dir: &Path) -> PathBuf {
@@ -66,9 +69,48 @@ pub fn set_config(dir: &Path, nom: Option<&str>, couleur: Option<&str>, cle: Opt
             return Err("Clé d'équipe trop courte (8 caractères au moins ; utilise « Créer l'équipe » pour en générer une solide).".into());
         }
         c.cle = k.chars().take(80).collect();
+        c.source = "manuel".into();           // un choix fait ici (rejoindre, creer, quitter) n'est plus ecrase par 3DLAB
     }
     store::write_atomic(&config_path(dir), &serde_json::to_string_pretty(&c).unwrap_or_default())?;
     Ok(c)
+}
+
+/// Cle d'equipe d'Ary derivee du code d'equipe de SHW 3DLAB : meme code = meme equipe, sans rien echanger. Le canal
+/// reste distinct de celui de 3DLAB (autre sel, autre sujet), seul le secret est partage.
+pub fn key_from_3dlab_code(code: &str) -> String {
+    format!("SHW3DLAB-{}", code.trim().to_uppercase())
+}
+
+/// Si une equipe est deja en cours dans SHW 3DLAB sur ce PC, Ary prend la meme : prenom, couleur et code. Rien n'est
+/// repris tant que l'utilisateur n'a pas fait un choix a la main dans Ary (rejoindre, creer, quitter). Quand 3DLAB
+/// change de code, Ary suit. Renvoie la configuration a jour.
+pub fn adopt_3dlab(dir: &Path) -> TeamConfig {
+    let c = load_config(dir);
+    if c.source == "manuel" {
+        return c;
+    }
+    let Some(id) = crate::link3d::identity(dir) else { return c };
+    let mut n = c.clone();
+    if n.nom.trim().is_empty() {
+        n.nom = id.nom.clone();
+    }
+    if n.couleur.is_empty() && is_color(&id.couleur) {
+        n.couleur = id.couleur.clone();
+    }
+    if id.code.chars().count() >= 4 {
+        let k = key_from_3dlab_code(&id.code);
+        if n.cle != k {
+            n.cle = k;
+        }
+        n.source = "3dlab".into();
+    }
+    if n.nom != c.nom || n.couleur != c.couleur || n.cle != c.cle || n.source != c.source {
+        if let Ok(_g) = store::lock(dir) {
+            let _ = store::write_atomic(&config_path(dir), &serde_json::to_string_pretty(&n).unwrap_or_default());
+            engine::log(dir, &format!("[équipe] reprise de l'équipe de SHW 3DLAB ({})", tasks::clip(&n.nom, 40)));
+        }
+    }
+    n
 }
 
 /// Nom signe sur les modifications faites depuis l'app.
@@ -408,6 +450,38 @@ mod tests {
         // et le poste d'origine garde sa commande locale apres un aller-retour
         sync(&b, &a);
         assert!(sources::load(&a).unwrap().find(&p.id).unwrap().launch.is_some());
+    }
+
+    #[test]
+    fn team_of_3dlab_is_adopted_unless_the_user_chose_otherwise() {
+        let d = tmp("adopt");
+        let lab = tmp("adopt-3dlab");
+        fs::create_dir_all(lab.join("data")).unwrap();
+        fs::write(lab.join("shw3dlab.pyw"), "").unwrap();
+        fs::write(lab.join("data").join("equipe.json"), r##"{"nom":"Hugo","code":"k4827","couleur":"#2ac67d"}"##).unwrap();
+        std::env::set_var("SHW_3DLAB_DIR", &lab);
+        // 1. rien de configure dans Ary : il prend l'equipe de 3DLAB (meme code = meme cle des deux cotes)
+        let c = adopt_3dlab(&d);
+        assert_eq!((c.nom.as_str(), c.source.as_str()), ("Hugo", "3dlab"));
+        assert_eq!(c.cle, "SHW3DLAB-K4827");
+        assert_eq!(c.cle, key_from_3dlab_code(" k4827 "), "meme code, meme cle, quelle que soit la casse");
+        assert_eq!(c.couleur, "#2ac67d");
+        assert_eq!(load_config(&d).cle, c.cle, "ecrit sur le disque");
+        // 2. 3DLAB change de code : Ary suit
+        fs::write(lab.join("data").join("equipe.json"), r##"{"nom":"Hugo","code":"B1234","couleur":"#2ac67d"}"##).unwrap();
+        assert_eq!(adopt_3dlab(&d).cle, "SHW3DLAB-B1234");
+        // 3. pas de code dans 3DLAB : on ne touche pas a ce qu'Ary a deja
+        fs::write(lab.join("data").join("equipe.json"), r##"{"nom":"Hugo","code":""}"##).unwrap();
+        assert_eq!(adopt_3dlab(&d).cle, "SHW3DLAB-B1234");
+        fs::write(lab.join("data").join("equipe.json"), r##"{"nom":"Hugo","code":"B1234"}"##).unwrap();
+        // 4. l'utilisateur quitte l'equipe dans Ary : plus jamais reprise toute seule
+        let c = set_config(&d, None, None, Some("")).unwrap();
+        assert_eq!((c.cle.as_str(), c.source.as_str()), ("", "manuel"));
+        assert_eq!(adopt_3dlab(&d).cle, "");
+        // 5. une cle d'equipe propre a Ary n'est jamais ecrasee par celle de 3DLAB
+        set_config(&d, None, None, Some("ABCD-EFGH-IJKL-MNOP-QRST")).unwrap();
+        assert_eq!(adopt_3dlab(&d).cle, "ABCD-EFGH-IJKL-MNOP-QRST");
+        std::env::remove_var("SHW_3DLAB_DIR");
     }
 
     #[test]

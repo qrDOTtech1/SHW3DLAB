@@ -267,17 +267,8 @@ fn delete_project(state: tauri::State<AppState>, id: String) -> Result<scoreboar
 
 #[tauri::command]
 fn team_get(state: tauri::State<AppState>) -> team::TeamConfig {
-    let mut c = team::load_config(&state.data_dir);
-    if c.nom.trim().is_empty() {
-        // Premier lancement : reprendre le prenom et la couleur deja choisis dans SHW 3DLAB.
-        if let Some((nom, couleur)) = link3d::identity(&state.data_dir) {
-            c.nom = nom;
-            if c.couleur.is_empty() {
-                c.couleur = couleur;
-            }
-        }
-    }
-    c
+    // Une equipe deja en cours dans SHW 3DLAB sur ce PC est reprise telle quelle (prenom, couleur, code).
+    team::adopt_3dlab(&state.data_dir)
 }
 
 #[tauri::command]
@@ -386,9 +377,15 @@ fn cli(args: &[String]) -> Option<i32> {
     }
     if has("--equipe") {
         // Pour mettre un poste dans l'equipe sans ouvrir la fenetre (par exemple depuis une session Claude).
+        // Sans argument : reprend l'equipe de SHW 3DLAB si elle existe.
         let i = args.iter().position(|a| a == "--equipe").unwrap_or(0);
         let nom = args.get(i + 1).filter(|v| !v.starts_with("--")).map(String::as_str);
         let cle = args.get(i + 2).filter(|v| !v.starts_with("--")).map(String::as_str);
+        if nom.is_none() {
+            let c = team::adopt_3dlab(&data);
+            say(&data, &format!("{} équipe : {} ({})", if c.cle.is_empty() { "AUCUNE" } else { "OK" }, c.nom, c.source));
+            return Some(i32::from(c.cle.is_empty()));
+        }
         return Some(match team::set_config(&data, nom, None, cle) {
             Ok(c) => {
                 say(&data, &format!("OK équipe : {} ({})", c.nom, if c.cle.is_empty() { "pas de clé" } else { "clé enregistrée" }));

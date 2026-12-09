@@ -33,7 +33,8 @@ python ary/installer_ary.py --mcp
 & "$env:LOCALAPPDATA\Programs\SHW Agent Ary\shw-agent-ary.exe" --equipe Hugo <clé d'équipe donnée par Steven>
 ```
 
-Sinon : ouvrir Ary → mini-fenêtre **Équipe** → *Rejoindre avec une clé*.
+Si Hugo a déjà une équipe dans SHW 3DLAB (même code que Steven), il n'y a **rien à faire** : Ary la reprend tout seul au
+premier lancement. Sinon : ouvrir Ary → mini-fenêtre **Équipe** → *Rejoindre avec une clé*.
 
 **Mises à jour** : quand SHW 3DLAB se met à jour (au lancement, ou toutes les 2 min en tâche de fond), l'Ary déjà installé
 suit la version du dépôt tout seul. S'il est ouvert, il n'est pas interrompu : un bandeau propose *Relancer Ary*.
@@ -42,7 +43,12 @@ la commande ci-dessus, ou `SHW3DLAB_Setup.exe` qui l'installe avec le reste).
 
 ## L'équipe : comment ça marche, et ce que ça protège
 
-1. L'un clique **Créer l'équipe** : Ary génère une **clé** de 20 caractères (100 bits) et l'affiche. Il l'envoie à
+0. **Si une équipe est déjà en cours dans SHW 3DLAB sur ce PC, Ary prend la même automatiquement** : même prénom, même
+   couleur, même code d'équipe (la clé d'Ary en est dérivée : même code = même équipe, rien à échanger). Si 3DLAB change de
+   code, Ary suit. Ça s'arrête dès que tu fais un choix à la main dans Ary (rejoindre, créer, quitter). Attention : le code
+   de 3DLAB est court (1 lettre + 4 chiffres), donc devinable par quelqu'un qui écouterait le relais public avec beaucoup
+   de patience ; pour des tâches vraiment confidentielles, crée plutôt une équipe Ary avec sa propre clé (point 1).
+1. Sinon, l'un clique **Créer l'équipe** : Ary génère une **clé** de 20 caractères (100 bits) et l'affiche. Il l'envoie à
    l'autre, qui clique **Rejoindre avec une clé**. Aucun compte, aucun serveur à nous.
 2. La clé ne quitte jamais le PC. Elle sert à **chiffrer (AES-256-GCM)** tout ce qui s'échange : présence, curseurs,
    tâches, projets. Un relais MQTT public (EMQX / HiveMQ / Mosquitto, au choix automatique) sert seulement à ce que les

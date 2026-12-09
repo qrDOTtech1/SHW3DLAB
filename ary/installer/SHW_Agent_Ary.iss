@@ -4,7 +4,7 @@
 ; autonome sert a donner Ary a quelqu'un qui n'a pas le depot. L'interface est embarquee dans l'exe.
 ; Compiler hors OneDrive : ISCC.exe /O<dossier temporaire> installer\SHW_Agent_Ary.iss
 #define AppName "SHW Agent Ary"
-#define AppVersion "2.0.0"
+#define AppVersion "2.0.1"
 #define AppPublisher "SHWork"
 #define AppExe "shw-agent-ary.exe"
 

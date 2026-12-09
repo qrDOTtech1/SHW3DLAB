@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SHW Agent Ary",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "identifier": "com.shwork.agentary",
   "build": {
     "frontendDist": "../ui"

@@ -1,6 +1,6 @@
 [package]
 name = "shw-agent-ary"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 description = "SHW Agent Ary - agenda et projets d'equipe planifies par un agent, equipe en direct, lien SHW 3DLAB, serveur MCP"
 default-run = "shw-agent-ary"

@@ -127,16 +127,46 @@ pub fn root(dir: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|c| c.join("shw3dlab.pyw").is_file())
 }
 
-/// Nom et couleur deja choisis dans SHW 3DLAB : evite de les ressaisir.
-pub fn identity(dir: &Path) -> Option<(String, String)> {
-    let f = root(dir)?.join("data").join("equipe.json");
-    let v: serde_json::Value = serde_json::from_str(std::fs::read_to_string(f).ok()?.trim_start_matches('\u{feff}')).ok()?;
-    let nom = v["nom"].as_str()?.trim().chars().take(40).collect::<String>();
+/// L'equipe deja configuree dans SHW 3DLAB sur ce PC (onglet Equipe) : prenom, couleur et code d'equipe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Identity {
+    pub nom: String,
+    pub couleur: String,
+    /// Code d'equipe de 3DLAB (vide = pas d'equipe configuree la-bas).
+    pub code: String,
+}
+
+fn identity_from(v: &serde_json::Value) -> Option<Identity> {
+    let nom: String = v["nom"].as_str()?.trim().chars().take(40).collect();
     if nom.is_empty() {
         return None;
     }
-    let couleur = v["couleur"].as_str().unwrap_or("").to_string();
-    Some((nom, couleur))
+    Some(Identity {
+        nom,
+        couleur: v["couleur"].as_str().unwrap_or("").trim().chars().take(7).collect(),
+        code: v["code"].as_str().unwrap_or("").trim().to_uppercase().chars().take(60).collect(),
+    })
+}
+
+static DERNIER_ESSAI_API: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Lit l'equipe de SHW 3DLAB : son fichier data/equipe.json si on sait ou il est, sinon (au plus une fois par
+/// 30 s, 3DLAB doit tourner) sa route /api/equipe sur la boucle locale.
+pub fn identity(dir: &Path) -> Option<Identity> {
+    if let Some(root) = root(dir) {
+        let f = root.join("data").join("equipe.json");
+        if let Some(v) = std::fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok()) {
+            return identity_from(&v);
+        }
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now.saturating_sub(DERNIER_ESSAI_API.load(std::sync::atomic::Ordering::Relaxed)) < 30 {
+        return None;
+    }
+    DERNIER_ESSAI_API.store(now, std::sync::atomic::Ordering::Relaxed);
+    let url = base(dir).ok()?;
+    let r = ureq::AgentBuilder::new().timeout(Duration::from_millis(500)).redirects(0).build().get(&format!("{url}/api/equipe")).call().ok()?;
+    identity_from(&r.into_json::<serde_json::Value>().ok()?)
 }
 
 /// Demarre SHW 3DLAB (son lanceur) s'il est installe ici. Ne lance que le fichier trouve par `root`.

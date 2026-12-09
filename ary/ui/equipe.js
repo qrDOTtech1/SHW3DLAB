@@ -269,7 +269,7 @@
       <b>Équipe</b><span class="eq-n">${cfg.cle ? (ok ? (n ? `${n} en ligne` : "seul pour l'instant") : 'connexion…') : 'non configurée'}</span>
       ${cfg.cle ? '<button data-r title="Mon nom, ma couleur, la clé">&#9881;</button>' : ''}<button data-p title="Replier">${repli ? '&#9650;' : '&#9660;'}</button></div>
       ${avec ? `<div class="eq-avec">Vues liées avec ${esc(pairs.get(avec)?.nom || '…')}</div>` : ''}
-      <div class="eq-b">${corps}</div>`;
+      <div class="eq-b">${corps}${cfg.cle && cfg.source === '3dlab' ? '<p class="eq-v">Équipe reprise de SHW 3DLAB (même code).</p>' : ''}</div>`;
   }
   fen.addEventListener('click', async e => {
     if (e.target.closest('[data-p]')) { fen.classList.toggle('repli'); memoFen(); return rendre(); }
@@ -348,7 +348,9 @@
       `<label>Prénom <input id="eq-nom" type="text" maxlength="40" value="${esc(cfg.nom)}"></label>
        <label>Couleur du curseur <input id="eq-coul" type="color" value="${esc(moi.couleur || '#ff8a2a')}"></label>
        <label>Clé de l'équipe <input id="eq-cle" type="text" readonly value="${esc(cfg.cle)}" style="font-family:Consolas,monospace"></label>
-       <div class="hint">Pour changer d'équipe, quitte celle-ci puis rejoins l'autre avec sa clé. Quitter ne supprime rien sur ce PC.</div>`,
+       <div class="hint">${cfg.source === '3dlab'
+        ? "Cette équipe est celle de SHW 3DLAB (même code d'équipe) : si le code change là-bas, Ary suit. Le code de 3DLAB est court : pour des tâches confidentielles, quitte-la puis crée une équipe Ary avec sa propre clé solide. Quitter ne supprime rien sur ce PC."
+        : "Pour changer d'équipe, quitte celle-ci puis rejoins l'autre avec sa clé. Quitter ne supprime rien sur ce PC."}</div>`,
       [['non', 'Fermer'], ['copier', 'Copier la clé'], ['quitter', "Quitter l'équipe"], ['ok', 'Enregistrer', true]],
       async (c, v, err) => {
         if (c === 'non') return true;
@@ -412,6 +414,24 @@
     for (const [id, p] of pairs) if (Date.now() - p.vu > 20000) { pairs.delete(id); retirerCurseur(id); if (suivi === id) suivi = null; if (avec === id) avec = null; }
     rendre();
   }, 5000);
+
+  // L'equipe de SHW 3DLAB peut apparaitre ou changer de code apres le demarrage d'Ary : on la reprend toute seule.
+  async function rafraichirConfig() {
+    const c = await invoke('team_get').catch(() => null);
+    if (!c || (c.cle === cfg.cle && c.nom === cfg.nom)) return;
+    const changeCle = c.cle !== cfg.cle;
+    cfg = c; moi.nom = c.nom || moi.nom; moi.couleur = c.couleur || moi.couleur;
+    if (changeCle) {
+      try { client?.end(true); } catch { }
+      client = null; ok = false; pairs.clear(); calque.innerHTML = ''; suivi = avec = null;
+      liens.forEach(l => { try { l.pc.close(); } catch { } }); liens.clear();
+      ckey = null;
+      if (c.cle && c.nom) { await preparer(c.cle); connecter(); }
+    }
+    window.ARY?.reload?.();
+    rendre();
+  }
+  setInterval(() => { rafraichirConfig().catch(() => { }); }, 20000);
 
   // ------------------------------------------------------------ demarrage
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'equipe.css'; document.head.appendChild(css);
