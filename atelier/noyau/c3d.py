@@ -1046,8 +1046,14 @@ GENERATEURS = {"vase": "Vase", "pot": "Pot + soucoupe", "keycap": "Touche de cla
                "support_tel": "Support telephone"}
 
 
+GENERATEURS["marque_page"] = "Marque-page"          # atelier/noyau/marque_pages.py (8 modeles)
+
+
 def generer(nom: str, p: dict):
     g = lambda k, d: float(p.get(k, d))
+    if nom == "marque_page":
+        from atelier.noyau.marque_pages import marque_page
+        return marque_page(p)
     if nom == "vase":
         out = [vase(p)]
         if p.get("perso_support") == "plaque" and p.get("perso", "aucun") not in (None, "", "aucun"):

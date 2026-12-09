@@ -5,7 +5,9 @@
 * poussoir : coulisseau dans un canal derriere le jeton, face concave epousant le jeton ; son BOUTON
   traverse une lumiere du dessus ; la course est bornee par la lumiere -> le jeton depasse juste assez
   pour etre saisi, sans tomber ;
-* fenetre sur le dessus (on voit le jeton) + patte d'anneau.
+* fenetre sur le dessus (on voit le jeton) + patte d'anneau ;
+* option CLIP A PAPIER (Params.clip) : une languette ressort le long du flanc tient une liste de courses
+  (atelier/produits/clip_papier.py : geometrie, calcul, controles).
 
 Montage : coulisseau glisse par l'embouchure -> bouton enfonce a travers la lumiere (+ goutte de colle)
 -> jeton clipse.
@@ -49,6 +51,8 @@ class Params:
     empreinte: float = 1.0     # profondeur d'incrustation du prenom
     relief: float = 1.2
     jeu_txt: float = 0.12
+    clip: bool = False         # clip a papier sur le flanc (liste de courses)
+    clip_liasse: float = 0.9   # epaisseur de liasse visee (mm) : 0.9 = 8 epaisseurs de papier
 
 
 def _cyl(d, h, x=0.0, y=0.0, z=0.0):
@@ -57,6 +61,47 @@ def _cyl(d, h, x=0.0, y=0.0, z=0.0):
 
 def _box(x0, x1, y0, y1, z0, z1):
     return cq.Workplane("XY").box(x1 - x0, y1 - y0, z1 - z0, centered=False).translate((x0, y0, z0))
+
+
+def indices_impression(p: Params, clip=None, prenom: bool = False, produit: str = "porte-jeton") -> dict:
+    """Indices d'impression du porte-jeton (vocabulaire atelier/impression/indices.py) : la qualite "normal" de
+    l'atelier (0.2 mm, 3 parois), a plat, sans support, jeux fonctionnels ; le clip interdit toute bordure."""
+    from atelier.impression.indices import indices
+    couleurs = [{"element": "corps", "role": "corps"}, {"element": "coulisseau", "role": "detail"},
+                {"element": "bouton", "role": "detail"}]
+    if prenom:
+        couleurs.append({"element": "prenom", "role": "texte"})
+    rem = [f"Le {produit} s'imprime à plat, sans support ; le bouton s'imprime tête en bas.",
+           "Jeux de coulissement et de clipsage du jeton à respecter : pas de sur-extrusion."]
+    if clip is not None:
+        from atelier.produits.clip_papier import remarque_impression
+        rem.append(remarque_impression(clip))
+    return indices(couche_mm=0.2, parois=3, remplissage_pct=15, motif_remplissage="gyroide", dessus_dessous=4,
+                   supports=False, bordure_mm=0, orientation="a_plat", matiere="PLA",
+                   premiere_couche_soignee=True, vitesse="normale", joint="cache", precision="fonctionnelle",
+                   couleurs=couleurs, remarques=" ".join(rem))
+
+
+def poser_clip(corps, p: Params, E: float, y_flanc: float, h_pied: float = 0.0, contour=None, x_bosse: float = 9.9,
+               paroi_pleine: bool = True, marches_corps=None):
+    """Soude le clip a papier sur le corps. contour = contour 2D du corps (shapely) : le pied s'y raccorde par des
+    conges. x_bosse = position des bosses principales de clipsage du jeton ; paroi_pleine = la paroi qui porte la
+    pince n'est pas decoupee en doigt flexible. -> (corps, clip, rapport du clip avec les controles d'ancrage)."""
+    from atelier.produits.clip_papier import EPS_ADM, clip_papier, influence_clipsage
+    clip = clip_papier(p.clip_liasse, E, y_flanc, h_pied, contour=contour, marches_corps=marches_corps)
+    sol = clip.solide()
+    ancrage = corps.intersect(sol).val().Volume()                    # matiere commune pied + bosses / corps
+    corps = clip.appliquer(corps)
+    rc = clip.rapport()
+    rc["ancrage_mm3"] = round(ancrage, 1)
+    rc["controles"]["ancre_dans_le_corps"] = ancrage > 10.0
+    inf = influence_clipsage(clip, p.bosse, p.paroi, x_bosse)
+    rc["clipsage_jeton"] = inf
+    rc["controles"]["supporte_le_passage_du_jeton"] = inf["deformation_jeton_qui_passe_pct"] <= EPS_ADM
+    rc["controles"]["clipsage_du_jeton_inchange"] = inf["part_de_l_interference_pct"] <= 10.0
+    rc["controles"]["pince_sur_paroi_pleine"] = bool(paroi_pleine)
+    rc["ok"] = all(rc["controles"].values())
+    return corps, clip, rc
 
 
 def porte_jeton(jeton: Jeton | None = None, p: Params | None = None):
@@ -112,6 +157,7 @@ def porte_jeton(jeton: Jeton | None = None, p: Params | None = None):
             b_ = _cyl(2.4, H, xb, s_ * (tip + 1.2), z0)
             corps = corps.union(b_.intersect(_box(xb - 2, xb + 2, -R - p.paroi, R + p.paroi, z0, z1)))
     # doigts flexibles : fentes de decharge derriere les parois, de la 1re bosse a l'embouchure
+    doigts_decoupes = R + p.doigt + p.fente < W / 2 - 0.4
     for s_ in (-1, 1):
         y_f = s_ * (R + p.doigt + p.fente / 2)
         if abs(y_f) + p.fente / 2 < W / 2 - 0.4:
@@ -138,6 +184,20 @@ def porte_jeton(jeton: Jeton | None = None, p: Params | None = None):
         corps = corps.cut(extrude(nom.buffer(p.jeu_txt + 0.25, join_style=1), 1.0, E - 0.3))
         h_n = p.empreinte + p.relief
         prenom = extrude(nom.buffer(-0.2, join_style=1), 0.3, 0.0).union(extrude(nom, h_n - 0.3, 0.3))
+    # ---- clip a papier : languette le long du flanc -Y, ancree a l'arriere (hors des parois de clipsage)
+    clip = rc = None
+    if p.clip:
+        from shapely.geometry import Point, box as sbox
+        from shapely.ops import unary_union
+        xg, r_ar, r_av = x_dos - p.paroi - L_nom, min(W / 2 - 0.5, 9.0), 2.0     # meme contour que le corps ci-dessus
+        contour = unary_union(
+            [sbox(xg + r_ar, -W / 2, x_bec - r_av, W / 2), sbox(xg, -W / 2 + r_ar, x_bec, W / 2 - r_ar),
+             sbox(x_bec - r_av - 1, -W / 2 + r_av, x_bec, W / 2 - r_av)]
+            + [Point(xg + r_ar, s_ * (W / 2 - r_ar)).buffer(r_ar, 48) for s_ in (-1, 1)]
+            + [Point(x_bec - r_av, s_ * (W / 2 - r_av)).buffer(r_av, 24) for s_ in (-1, 1)]
+            + [Point(xa, 0).buffer(p.patte_d / 2, 48), sbox(xa, -p.patte_d * 0.35, xg + 2, p.patte_d * 0.35)])
+        corps, clip, rc = poser_clip(corps, p, E, -W / 2, 0.0, contour, x_bosse=crans[1][1],
+                                     paroi_pleine=not doigts_decoupes)
     # ---- controles
     bb = corps.val().BoundingBox()
     depasse = p.course + Rt - x_bec                               # partie du jeton au-dela de l'embouchure
@@ -151,10 +211,14 @@ def porte_jeton(jeton: Jeton | None = None, p: Params | None = None):
         "ok": True,
     }
     rep["ok"] = rep["corps_monobloc"] and bb.xlen < 200 and p.doigt >= 1.2
+    if rc is not None:
+        rep["clip"] = rc
+        rep["ok"] = rep["ok"] and rc["ok"]
+    rep["impression"] = indices_impression(p, clip, prenom is not None)
     pieces = {"corps": corps, "coulisseau": coul, "bouton": bouton}
     if prenom is not None:
         pieces["prenom"] = prenom
     rep["texte"] = p.texte
     rep["police"] = p.police if p.texte else None
     return pieces, {"E": E, "empreinte": p.empreinte, "jeton": j, "params": p, "R": R, "z0": z0,
-                                                                   "x_c0": x_c0, "Rt": Rt, "H": H}, rep
+                                                                   "x_c0": x_c0, "Rt": Rt, "H": H, "clip": clip}, rep

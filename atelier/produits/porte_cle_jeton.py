@@ -4,6 +4,7 @@ Silhouette organique d'un seul tenant : patte d'anneau -> prenom (incruste, coul
 poussoir -> MEDAILLON rond qui contient le jeton. Le jeton sort par le bout du medaillon quand on pousse le
 bouton du dessus ; meme mecanique validee que le porte-jeton classique (clipsage a 2 niveaux, cran de repos,
 course bornee par la lumiere). Bord superieur adouci (arrondi en 3 marches de 0.3 mm), pas de ponçage.
+Option CLIP A PAPIER (Params.clip) : la languette passe sous le medaillon, son pied descend du col.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from shapely.geometry import MultiPolygon, Point, Polygon, box as sbox
 from shapely.ops import unary_union
 
 from atelier.produits.porte_cles import Style, prenom_polygone, extrude
-from atelier.produits.porte_jeton import Jeton, Params, _box, _cyl
+from atelier.produits.porte_jeton import Jeton, Params, _box, _cyl, indices_impression, poser_clip
 
 
 def _plein(p):
@@ -92,6 +93,12 @@ def porte_cle_jeton(texte="Steven", police="pacifico", jeton: Jeton | None = Non
     coul = coul.cut(_cyl(D, H + 2, 0, 0, -1)).cut(_cyl(2.6, H + 1, x_c0, 0, -0.5)).translate((0, 0, z0 + 0.15))
     bouton = _cyl(2.5, H + p.toit - 0.3, 0, 0, 0).union(_cyl(p.bouton_d + 2.0, 1.6, 0, 0, H + p.toit - 0.3))
     bouton = bouton.edges(">Z").fillet(0.6).translate((x_c0, 0, z0 + 0.3))
+    # ------------------------------------------------------------------ clip a papier (flanc -Y du medaillon)
+    clip = rc = None
+    if p.clip:
+        bord = [(0.0, 0.3, 0.25)] + [(max(za, 0.3), marches[k + 1][0] if k + 1 < len(marches) else E, r)
+                                     for k, (za, r) in enumerate(marches)]              # le bord du corps, couche par couche
+        corps, clip, rc = poser_clip(corps, p, E, -Rm, Rm - W_col / 2, plan, x_bosse=crans[1][1], marches_corps=bord)
     # ------------------------------------------------------------------ incrustation du prenom
     corps = corps.cut(extrude(nom.buffer(p.jeu_txt, join_style=1), p.empreinte + 1, E - p.empreinte))
     corps = corps.cut(extrude(nom.buffer(p.jeu_txt + 0.25, join_style=1), 1.0, E - 0.3))
@@ -110,5 +117,10 @@ def porte_cle_jeton(texte="Steven", police="pacifico", jeton: Jeton | None = Non
         "prenom_hors_canal_mm": marge_canal, "glyphes": n_gl,
     }
     rep["ok"] = rep["corps_monobloc"] and bb.xlen < 200 and marge_canal > 0.5
-    g = {"E": E, "empreinte": p.empreinte, "jeton": j, "params": p, "R": R, "z0": z0, "x_c0": x_c0, "Rt": Rt, "H": H}
+    if rc is not None:
+        rep["clip"] = rc
+        rep["ok"] = rep["ok"] and rc["ok"]
+    rep["impression"] = indices_impression(p, clip, True, "porte-clé à jeton")
+    g = {"E": E, "empreinte": p.empreinte, "jeton": j, "params": p, "R": R, "z0": z0, "x_c0": x_c0, "Rt": Rt, "H": H,
+         "clip": clip}
     return {"corps": corps, "coulisseau": coul, "bouton": bouton, "prenom": prenom}, g, rep

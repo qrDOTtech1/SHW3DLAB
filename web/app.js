@@ -188,6 +188,26 @@ $('#jm-fichier').onchange = async e => {
   try { S.jm.image = (await api('/api/image', { data })).id; toast('Image chargée'); jmApercu(); } catch (er) { toast(er.message); }
 };
 
+// ------------------------------------------------------------------ clip a papier (porte-jetons)
+const clipParams = () => ({ clip_papier: $('#clip-papier').checked, clip_liasse: +$('#clip-liasse').value });
+$('#clip-papier').addEventListener('change', e => { $('#opt-clip').hidden = !e.target.checked; });
+function clipHtml(c) {
+  if (!c) return '';
+  const k = Object.values(c.controles), l = c.languette_mm, v = x => String(x).replace('.', ',');
+  return '<h2>Clip à papier</h2>'
+    + '<p><span class="badge ' + (c.ok ? 'ok' : 'bad') + '">' + k.filter(Boolean).length + '/' + k.length + ' contrôles</span> '
+    + '<span class="badge">1 à ' + c.feuilles_max + ' épaisseurs de papier (' + v(c.liasse_visee_mm) + ' mm)</span></p>'
+    + '<div class="piece"><div class="d">Languette ' + v(l.longueur) + ' x ' + v(l.epaisseur) + ' mm &middot; jeu mini <b>' + v(c.jeu_mini_mm)
+    + ' mm</b> (imprimable dès ' + v(c.jeu_imprimable_mm) + ' mm)'
+    + '<br>Pincement ' + v(c.effort_1_feuille_N) + ' N sur une feuille, ' + v(c.effort_max_N) + ' N sur la liasse pleine'
+    + '<br>Déformation du PLA <b>' + v(c.deformation_max_pct) + ' %</b> &middot; limite ' + v(c.limite_pct) + ' % &middot; sécurité x' + v(c.securite)
+    + (c.fatigue ? '<br>Usage répété : limite ' + v(c.fatigue.limite_usage_repete_pct) + ' % par manœuvre, marge x' + v(c.fatigue.marge) : '')
+    + (c.clipsage_jeton ? '<br>Clipsage du jeton : paroi déplacée de ' + v(c.clipsage_jeton.part_de_l_interference_pct) + ' % de son serrage au plus' : '')
+    + (c.ok ? '' : '<br><span class="badge bad">À revoir : ' + Object.entries(c.controles).filter(e => !e[1]).map(e => e[0].replace(/_/g, ' ')).join(', ') + '</span>')
+    + (c.collisions ? '<br>Jeton, coulisseau, bouton : ' + (c.collisions.libre ? 'aucune collision, garde ' + v(c.collisions.garde_mini_mm) + ' mm' : '<span class="badge bad">collision</span>') : '')
+    + '</div></div><p class="mute">' + c.conseil + ' Valeurs calculées, à confirmer sur une pièce imprimée.</p>';
+}
+
 // ------------------------------------------------------------------ couleur par element
 const ELEMENTS = { porte_cle: [['base', 'Base'], ['prenom', 'Prénom']],
   porte_cle_jeton: [['corps', 'Corps'], ['coulisseau', 'Coulisseau'], ['bouton', 'Bouton poussoir'], ['prenom', 'Prénom'], ['jeton', 'Jeton'], ['jeton_motif', 'Motif du jeton']],
@@ -228,7 +248,7 @@ async function chargerEtat() {
   const opts = S.etat.bobines.map(b => `<option value="${b.id}">${b.nom} (${Math.round(b.restant_g)} g)</option>`).join('');
   renderCouleurs();
   renderKPIs(); renderBobines(); renderHisto(); renderCoutsForm();
-  $('#imp-ip').textContent = S.etat.imprimante.adresse;
+  const ip = $('#imp-ip'); if (ip) ip.textContent = (S.etat.imprimante || {}).adresse || '';   // ancien onglet Imprimante (remplace par Impression)
 }
 function renderKPIs() {
   const bs = S.etat.bobines, tot = bs.reduce((a, b) => a + b.restant_g, 0);
@@ -332,7 +352,7 @@ $('#btn-generer').onclick = async () => {
   if (S.produit === 'porte_serviette' && !noms.length) return toast('Ajouté au moins un prénom');
   $('#btn-generer').disabled = true;
   try {
-    const { job } = await api('/api/generer', { produit: S.produit, quantite: +$('#qte-jeton').value, noms: noms.length ? noms : ['x'], polices: noms.map(n => S.polNom[n] || S.police), crochets: +$('#crochets').value, couleurs: S.couleurs, ...jmParams(), jeton_d: +$('#jeton-d').value, police: S.police, hauteur: +$('#hauteur').value, contour: +$('#contour').value, jeu: +$('#jeu').value, mode: $('#mode').value });
+    const { job } = await api('/api/generer', { produit: S.produit, quantite: +$('#qte-jeton').value, noms: noms.length ? noms : ['x'], polices: noms.map(n => S.polNom[n] || S.police), crochets: +$('#crochets').value, couleurs: S.couleurs, ...jmParams(), ...clipParams(), jeton_d: +$('#jeton-d').value, police: S.police, hauteur: +$('#hauteur').value, contour: +$('#contour').value, jeu: +$('#jeu').value, mode: $('#mode').value });
     await suivre(job, '#gen-prog', async res => { S.gen = res; S.tranches = {}; for (const [t, b] of Object.entries(res.couleurs || {})) S.coulProd[res.produit + ':' + t] = b; renderCouleurs(); renderResultats(); await afficher(); renderPlateauxImp(); toast(`${res.pieces.length} porte-clés générés`); });
   } catch (e) { toast(e.message); }
   $('#btn-generer').disabled = false;
@@ -367,6 +387,7 @@ function renderJeton(g) {
     + ' &middot; cavité ' + r.cavite_h_mm + ' mm<br>Cran de repos 0.3 mm + bosses 0.6 mm &middot; doigts flexibles '
     + r.doigts_flexibles_mm + ' mm<br>Course du poussoir ' + r.course_ejecteur_mm + ' mm &rarr; <b>jeton sorti de '
     + r.sortie_jeton_mm + ' mm</b></div></div>'
+    + clipHtml(r.clip)
     + '<h2>Simulation de la course</h2><p class="mute">Résistance au déplacement du jeton (0 = libre). Creux = positions stables.</p>'
     + '<svg viewBox="0 0 260 90" style="width:100%;background:var(--bg2);border-radius:8px">'
     + '<polyline fill="none" stroke="#ff7a2f" stroke-width="2" points="' + pts + '"/>'

@@ -104,4 +104,23 @@ def jeton_perso(d=23.25, motif="initiale", texte="S", police="pacifico", mode="i
         pieces = {"jeton": base.union(haut)}
         rep["pause_z"] = round(zp, 2)
     rep["ok"] = True
+    rep["impression"] = _indices(rep)
     return pieces, poly, rep
+
+
+def _indices(rep: dict) -> dict:
+    """Indices d'impression du jeton (vocabulaire atelier/impression/indices.py) : disque plein, a plat, cotes d'une
+    piece a respecter pour passer dans le caddie et dans le porte-jeton."""
+    from atelier.impression.indices import indices
+    k = {"remplissage_pct": 100, "supports": False, "bordure_mm": 0, "orientation": "a_plat", "matiere": "PLA",
+         "premiere_couche_soignee": True, "vitesse": "lente", "precision": "fonctionnelle"}
+    if rep["mode"] == "pause":
+        k["changement_couleur_z"] = [rep["pause_z"]]
+        k["couleurs"] = [{"element": "jeton", "role": "corps"}, {"element": "jeton_motif", "role": "detail"}]
+        k["remarques"] = (f"Jeton plein de {rep['epaisseur_mm']} mm, à plat. Changement de filament à z = {rep['pause_z']} mm : "
+                          "le motif et le jonc du bord sortent dans la 2e couleur.")
+    else:
+        k["couleurs"] = [{"element": "jeton", "role": "corps"}, {"element": "jeton_motif", "role": "detail"}]
+        k["remarques"] = (f"Jeton plein de {rep['epaisseur_mm']} mm, à plat. Deux pièces emboîtées : le disque et son motif "
+                          "affleurant, à coller.")
+    return indices(**k)

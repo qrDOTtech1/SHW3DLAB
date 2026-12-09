@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 ICI = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ICI))
-DATA = ICI / "data"
+DATA = Path(os.environ.get("SHW_DATA") or ICI / "data")      # SHW_DATA : dossier de donnees d'une instance de test (jamais les vraies)
 JOBS_DIR = ICI / "sortie" / "jobs"
 ETAT = DATA / "atelier.json"
 DATA.mkdir(exist_ok=True)
@@ -149,6 +149,8 @@ class Commande(BaseModel):
     jeton_image: str = ""            # id d'image televersee (/api/image)
     jeton_seuil: int | None = None
     jeton_inverser: bool | None = None
+    clip_papier: bool = False        # porte-jetons : clip a papier sur le flanc (liste de courses)
+    clip_liasse: float = 0.9         # clip : epaisseur de liasse visee en mm (0.9 = 8 epaisseurs de papier)
 
 
 # ------------------------------------------------------------------ elements -> couleurs -> plateaux
@@ -302,12 +304,21 @@ def _generer_jeton(j, cmd: Commande):
         j["log"].append(f"Porte-jeton {i + 1} : {nom or '(sans prenom)'} - jeton d{jeton.d}")
         if cmd.produit == "porte_cle_jeton":
             from atelier.produits.porte_cle_jeton import porte_cle_jeton
-            pcs, g, rep = porte_cle_jeton(nom, pol, jeton)
+            pcs, g, rep = porte_cle_jeton(nom, pol, jeton, Params(clip=cmd.clip_papier, clip_liasse=cmd.clip_liasse))
         else:
-            pcs, g, rep = porte_jeton(jeton, Params(texte=nom, police=pol))
+            pcs, g, rep = porte_jeton(jeton, Params(texte=nom, police=pol, clip=cmd.clip_papier, clip_liasse=cmd.clip_liasse))
         if sim is None:
             j["log"].append("Simulation de la course du jeton (clipsage a 2 niveaux)")
             sim = simuler(pcs, g)
+            if cmd.clip_papier:
+                from atelier.produits.sim_jeton import simuler_clip
+                j["log"].append("Clip a papier : controle des collisions avec le jeton, le coulisseau et le bouton")
+                sim_clip = simuler_clip(pcs, g)
+        if rep.get("clip"):                                        # meme clip pour toutes les pieces du lot
+            rep["clip"]["collisions"] = sim_clip
+            rep["clip"]["controles"]["jeton_libre"] = sim_clip["libre"]
+            rep["clip"]["ok"] = all(rep["clip"]["controles"].values())
+            rep["ok"] = rep["ok"] and rep["clip"]["ok"]
         ms = {k: _mesh(v) for k, v in pcs.items()}
         jrep = None
         if cmd.jeton_motif != "aucun":
@@ -364,7 +375,7 @@ def _generer_jeton(j, cmd: Commande):
     occ = max(y + row_h, ya + rowa)
     rep0 = pieces[0]["controles"]
     return _finir(out, j, cmd.produit, els, cmd, {"job": j["id"], "produit": cmd.produit, "rapport": rep0,
-            "simulation": sim, "pieces": pieces, "occupation_mm": [W, round(occ, 1)],
+            "simulation": sim, "impression": rep0.get("impression"), "pieces": pieces, "occupation_mm": [W, round(occ, 1)],
             "tous_ok": all(p["controles"]["ok"] for p in pieces)})
 
 
@@ -1651,6 +1662,11 @@ def systeme():
     """RAM de la machine + memoire du serveur (jauge de la fenetre de chargement)."""
     from atelier.noyau.systeme import ram
     return ram()
+
+
+# extensions (server/ext/*.py) : impression, rentabilite... chacune declare ses routes dans monter(app, ctx)
+from server.extensions import charger as _charger_extensions
+_charger_extensions(app, lire=lire, ecrire=ecrire, DATA=DATA, ICI=ICI, JOBS_DIR=JOBS_DIR, JOBS=JOBS, job=_job, pur=_pur, cao=_cao, verrou=_lock)
 
 
 # le site statique EN DERNIER (sinon il masque les routes declarees apres lui)

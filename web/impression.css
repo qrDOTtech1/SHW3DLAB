@@ -1,0 +1,17 @@
+#impression .imp-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+#impression .imp-large{grid-column:1/-1}
+#impression .imp-carte{border:1px solid #2a2e37;border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+#impression .imp-tete b{font-size:15px}
+#impression .imp-pas{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600}
+#impression .imp-pas.vert{background:#163b2b;color:#3ddc97}#impression .imp-pas.jaune{background:#3b3416;color:#f5c542}
+#impression .imp-pas.rouge{background:#3b1a1a;color:#ff7a70}#impression .imp-pas.gris{background:#24272e;color:#8b919c}
+#impression .imp-bob{display:flex;gap:6px}#impression .imp-bob span{width:18px;height:18px;border-radius:50%;border:1px solid #555}
+#impression .imp-form{display:grid;gap:8px;margin:8px 0}#impression .imp-form label{display:grid;gap:3px;font-size:13px}
+#impression .imp-form label.coche{display:flex;align-items:center;gap:8px}
+#impression .aide{font-size:12.5px;color:#cfd3db;background:#1d2027;border-radius:8px;padding:6px 10px}
+#impression .aide:empty{display:none}#impression .aide ol{margin:4px 0;padding-left:18px}
+#impression .imp-recap{border-radius:10px;padding:10px 14px;margin-top:10px;border:1px solid #2a2e37}
+#impression .imp-recap.ok{border-color:#3ddc97}#impression .imp-recap.ko{border-color:#ff5a4f}
+#impression .imp-pb{color:#ff7a70;margin:3px 0}#impression .imp-av{color:#f5c542;margin:3px 0}
+#impression .imp-tab{width:100%;border-collapse:collapse;font-size:12.5px}#impression .imp-tab td{padding:3px 6px;border-bottom:1px solid #24272e}
+#impression .row{display:flex;gap:6px;flex-wrap:wrap}

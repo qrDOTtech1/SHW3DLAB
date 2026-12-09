@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="impression.css">
+<link rel="stylesheet" href="rentabilite.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -28,7 +30,8 @@
     <button data-tab="imprimer">Imprimer</button>
     <button data-tab="filaments">Filaments</button>
     <button data-tab="couts">Coûts &amp; prix</button>
-    <button data-tab="imprimante">Imprimante</button>
+    <button data-tab="imprimante">Impression</button>
+    <button data-tab="rentabilite">Rentabilité</button>
   </nav>
   <div class="kpis" id="kpis"></div>
   <button class="theme-btn" id="theme-btn" title="Mode clair / sombre">&#9728;</button>
@@ -53,6 +56,18 @@
             <option value="24.25">24.25 mm - format pièce de 50 centimes</option>
             <option value="25.75">25.75 mm - format pièce de 2 EUR</option>
           </select></label>
+        <h2>Clip à papier</h2>
+        <label class="chk"><input type="checkbox" id="clip-papier"> Ajouter un clip pour la liste de courses</label>
+        <div id="opt-clip" hidden>
+          <p class="mute">Une languette ressort longe le flanc du corps : on y glisse la liste pliée par le bec, elle
+            tient debout et se retire d'un geste. Même pièce, même couleur que le corps, imprimée à plat sans support.</p>
+          <label>Épaisseur de liasse visée
+            <select id="clip-liasse">
+              <option value="0.5">Jusqu'à 4 épaisseurs de papier (0,5 mm) - pince plus ferme</option>
+              <option value="0.9" selected>Jusqu'à 8 épaisseurs de papier (0,9 mm) - conseillé</option>
+              <option value="1.3">Jusqu'à 12 épaisseurs de papier (1,3 mm) - pince plus souple</option>
+            </select></label>
+        </div>
         <h2>Jeton imprime personnalisé</h2>
         <div class="grid2">
           <label>Motif du jeton
@@ -154,6 +169,7 @@ Noah</textarea></label>
         <button data-gen="keycap" title="Touche de clavier Cherry MX (1u a 6.25u)">&#9000; Keycap MX</button>
         <button data-gen="bouton" title="Bouton de couture 2 ou 4 trous">&#9673; Bouton</button>
         <button data-gen="support_tel" title="Support de téléphone / tablette">&#128241; Support tel.</button>
+        <button data-gen="marque_page" title="Marque-page : une lame fine entre les pages et un monstre du loch, une lampe, un chat... qui dépasse du livre">&#128278; Marque-page</button>
         <button data-gen="shadowbox" title="Tableau en couches à partir d'une image">&#9638; Shadowbox</button>
       </div>
       <h2>Texte 3D</h2>
@@ -472,15 +488,12 @@ Noah</textarea></label>
 
   <!-- ============================================================ IMPRIMANTE -->
   <section id="tab-imprimante" class="tab">
-    <div class="col">
-      <div class="panel">
-        <h2>Creality K2 SE</h2>
-        <p>Adresse vue sur le réseau : <code id="imp-ip"></code></p>
-        <p><b>Connexion : désactivée.</b> Choix volontaire : aucune requete n'est envoyée à l'imprimante depuis l'atelier.
-          Quand on l'activera, le lancement d'une impression sera toujours un bouton avec confirmation, bloqué si
-          l'imprimante est occupée.</p>
-      </div>
-    </div>
+    <!-- onglet IMPRESSION : construit par web/impression.js (routes : server/ext/impression.py) -->
+    <div id="impression"></div>
+  </section>
+  <section id="tab-rentabilite" class="tab">
+    <!-- onglet RENTABILITE : construit par web/rentabilite.js (routes : server/ext/rentabilite.py) -->
+    <div id="rentabilite"></div>
   </section>
 </main>
 <div id="toast"></div>
@@ -494,5 +507,7 @@ Noah</textarea></label>
 <script type="module" src="projets.js"></script>
 <script type="module" src="configurateur.js"></script>
 <script type="module" src="atelier.js"></script>
+<script type="module" src="impression.js"></script>
+<script type="module" src="rentabilite.js"></script>
 </body>
 </html>

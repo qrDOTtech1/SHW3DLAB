@@ -257,7 +257,8 @@ function majInspecteur(leger) {
     </div>
     <label class="chk"><input type="checkbox" id="c3-prop" checked> Garder les proportions</label>
     ${seul && o.type === 'gen_vase' ? `<div class="params"><h2>Vase</h2><button id="c3-vase" class="primary" style="width:100%">Modifier : forme à la souris, épaisseur, texte / logo</button></div>` : ''}
-    ${seul && o.type !== 'gen_vase' && o.type.startsWith('gen_') && GEN[o.type.slice(4)] ? `<div class="params"><h2>Parametres</h2>${GEN[o.type.slice(4)].champs.filter(c => c.type !== 'info' && c.type !== 'select').map(c => `<label>${c.label}<input data-p="${c.k}" type="number" step="any" value="${o.params?.[c.k] ?? c.val}"></label>`).join('')}<button id="c3-regen">Appliquer</button></div>` : ''}
+    ${(seul || C.sel.every(x => x.params?._lot && x.params._lot === o.params?._lot)) && o.type.startsWith('gen_') && GEN[o.type.slice(4)]?.ouvrir ? `<div class="params"><h2>${GEN[o.type.slice(4)].titre}</h2><button id="c3-gen-modif" class="primary" style="width:100%">Modifier dans sa fenêtre</button></div>` : ''}
+    ${seul && o.type !== 'gen_vase' && o.type.startsWith('gen_') && GEN[o.type.slice(4)] && !GEN[o.type.slice(4)].ouvrir ? `<div class="params"><h2>Parametres</h2>${GEN[o.type.slice(4)].champs.filter(c => c.type !== 'info' && c.type !== 'select').map(c => `<label>${c.label}<input data-p="${c.k}" type="number" step="any" value="${o.params?.[c.k] ?? c.val}"></label>`).join('')}<button id="c3-regen">Appliquer</button></div>` : ''}
     ${seul && PARAMS[o.type] ? `<div class="params"><h2>Parametres</h2>${PARAMS[o.type].map(([k, l, d]) => `<label>${l}<input data-p="${k}" ${typeof d === 'string' ? '' : 'type="number" step="any"'} value="${o.params?.[k] ?? d}"></label>`).join('')}
       ${o.type === 'texte' ? `<label>Police<select data-p="police">${Object.entries(A().S.polices || {}).map(([k, p]) => `<option value="${k}" ${k === (o.params?.police || 'arial_black') ? 'selected' : ''}>${p.label}</option>`).join('')}</select></label>` : ''}
       <button id="c3-regen">Appliquer</button></div>` : ''}
@@ -275,6 +276,7 @@ function majInspecteur(leger) {
   };
   $('#c3-regen')?.addEventListener('click', regenerer);
   $('#c3-vase')?.addEventListener('click', () => ouvrirVase(o));
+  $('#c3-gen-modif')?.addEventListener('click', () => GEN[o.type.slice(4)].ouvrir(o));
 }
 function finirEdition() { poserSiSous(); selectionner(C.sel); memo(); if (C.surplombs) C.sel.forEach(o => colorerSurplombs(o.mesh)); }
 function redimensionner(ax, v) {
@@ -660,6 +662,7 @@ const GEN = {
     { k: 'appareil', label: 'Épaisseur de l\'appareil (+ coque)', type: 'range', min: 6, max: 20, step: 0.5, val: 12, unite: ' mm' },
     { k: 'epaisseur', label: 'Épaisseur du support', type: 'range', min: 3, max: 8, step: 0.5, val: 4, unite: ' mm' },
   ] },
+  marque_page: { titre: 'Marque-page', ouvrir: cible => ouvrirMarquePage(cible), champs: [] },   // fenêtre dédiée (aperçu en direct) : ouvrirMarquePage
 };
 function xLibre(larg) {        // place un nouvel objet à droite de ce qui existe deja (sans chevauchement)
   const autres = C.objets.filter(o => !o.trou); if (!autres.length) return 0;
@@ -670,6 +673,7 @@ function ouvrirGen(nom) {
   if (nom === 'shadowbox') return ouvrirShadowbox();
   if (nom === 'vase') return ouvrirVase();
   if (nom === 'logo') return ouvrirLogo();
+  if (GEN[nom]?.ouvrir) return GEN[nom].ouvrir();          // générateur avec sa propre fenêtre (marque-page)
   const G = GEN[nom];
   panneau(G.titre, G.champs.map(c => ({ ...c })), {
     libelle: 'Créer',
@@ -687,6 +691,144 @@ function ouvrirGen(nom) {
   });
 }
 $$('[data-gen]').forEach(b => b.onclick = () => ouvrirGen(b.dataset.gen));
+// ------------------------------------------------------------------ MARQUE-PAGE : lame fine entre les pages + éléments en relief qui dépassent du livre
+// géométrie : atelier/noyau/marque_pages.py - catalogue, bilan et indices d'impression : server/ext/marque_pages.py
+// un marque-page bicolore « détails » = 2 objets de la scène liés par params._lot (corps + détails en couleur 2)
+let _mpCat = null;
+const _mpLot = o => {            // l'objet et son compagnon (le plus proche de l'autre rôle : un lot dupliqué garde le même _lot)
+  if (!o?.params?._lot) return o ? [o] : [];
+  const autre = o.params._role === 'details' ? 'corps' : 'details', d = x => x.mesh.position.distanceTo(o.mesh.position);
+  const c = C.objets.filter(x => x !== o && x.params?._lot === o.params._lot && x.params._role === autre).sort((a, b) => d(a) - d(b))[0];
+  return c ? [o, c] : [o];
+};
+const _mpErr = e => { try { return JSON.parse(e.message).detail || e.message; } catch { return e.message; } };
+async function ouvrirMarquePage(cible = null) {
+  if (!_mpCat) { try { _mpCat = await api('/api/marque_pages/catalogue'); } catch (e) { return toast('Marque-pages indisponibles : ' + _mpErr(e)); } }
+  const cat = _mpCat, fr = v => String(v).replace('.', ',');
+  const lot = _mpLot(cible), ancien = lot.find(o => o.params?._role !== 'details') || lot[0] || null;
+  const P = { ...cat.defauts.loch.roman, ...(ancien?.params || {}) };
+  for (const k of Object.keys(P)) if (k[0] === '_') delete P[k];
+  const polices = Object.entries(A().S.polices || {}).map(([k, p]) => [k, p.label]);
+  const bobs = A().S.etat?.bobines || [];
+  let fant = null, nGen = 0, _t = null, place = null, pret = false;
+  if (lot.length) { const b = boite(lot), c = b.getCenter(new THREE.Vector3()); place = { x: c.x, y: c.y, z: b.min.z }; lot.forEach(o => o.mesh.visible = false); tc.detach(); }
+  const jeter = g => { if (!g) return; scene.remove(g); g.traverse(c => { c.geometry?.dispose?.(); c.material?.dispose?.(); }); };
+  const bilan = (inf, ana) => {
+    const z = _pan?.d.querySelector('[data-info="i_bilan"]'); if (!z) return;
+    const dm = inf.dimensions_mm, i = inf.impression, fx = inf.flexion[P.matiere] || inf.flexion.PLA, e = inf.reglages.epaisseur;
+    const marge = (s, seuil) => `<span class="badge" style="${s >= seuil ? 'background:rgba(61,220,151,.14);color:var(--ok)' : 'background:rgba(255,209,102,.14);color:var(--warn)'}">marge × ${fr(s)}</span>`;
+    const lignes = [
+      `<b>${fr(dm[0])} × ${fr(dm[1])} × ${fr(dm[2])} mm</b> - dépasse du livre de ${fr(inf.depasse_mm)} mm${ana ? ` - ${fr(ana.poids_g)} g` : ''}`,
+      `<b>Souplesse</b> : lame de ${fr(e)} mm qui suit la page (rayon ${fr(fx.rayon_mm)} mm, livre ouvert) = ${fr(fx.contrainte_mpa)} MPa en ${fx.matiere} ${marge(fx.securite, 1.5)}<br>Ne pas la plier plus serré qu'un rayon de ${fr(fx.rayon_mini_mm)} mm.`,
+    ];
+    if (inf.pince) lignes.push(`<b>${inf.pince.type === 'fente' ? 'Pattes' : 'Languette'}</b> de ${fr(inf.pince.longueur_mm)} mm : ${fr(inf.pince.contrainte_mpa)} MPa quand la page passe dessous ${marge(inf.pince.securite, 2)}`);
+    if (inf.texte) lignes.push(`<b>Texte</b> ${inf.texte.style === 'grave' ? 'gravé' : 'en relief'} de ${fr(inf.texte.profondeur_mm)} mm, lettres de ${fr(inf.texte.hauteur_lettres_mm)} mm${inf.texte.vertical ? ', dans le sens de la lame' : ''}`);
+    lignes.push(`<b>Impression conseillée</b> : couche ${fr(i.couche_mm)} mm, ${i.parois} parois, remplissage ${i.remplissage_pct} %, ${i.premiere_couche_soignee ? 'première couche lente, ' : ''}à plat sans support, ${i.matiere}`
+      + (i.changement_couleur_z ? `<br>Changement de filament à z = ${fr(i.changement_couleur_z[0])} mm.` : '')
+      + (inf.details_separes ? `<br>Deux pièces emboîtées : le corps et ${inf.details_separes} détail(s) en couleur 2.` : ''));
+    for (const r of inf.remarques || []) lignes.push(`<span style="color:var(--warn)">${r}</span>`);
+    lignes.push('<i>Résistances typiques des fiches fabricants, non mesurées sur nos bobines.</i>');
+    z.innerHTML = lignes.join('<br>'); z.style.lineHeight = '1.55';
+  };
+  const apercu = () => {
+    clearTimeout(_t);
+    _t = setTimeout(async () => {
+      const n = ++nGen, p = { ...P };
+      $('#c3-info').textContent = 'Aperçu du marque-page...';
+      try {
+        const r = await api('/api/c3d/generer', { nom: 'marque_page', params: { ...p, apercu: true } });
+        if (n !== nGen || !_pan) return;
+        const g = (await geometrie(r.objets[0].fichier)).clone();
+        const grp = new THREE.Group();
+        const mc = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: couleurBob(ancien?.bobine || $('#c3-bob-defaut')?.value), roughness: 0.5, transparent: true, opacity: 0.94 }));
+        mc.castShadow = true; grp.add(mc);
+        for (const x of r.objets.slice(1)) grp.add(new THREE.Mesh((await geometrie(x.fichier)).clone(), new THREE.MeshStandardMaterial({ color: 0xff6410, roughness: 0.45 })));
+        if (n !== nGen || !_pan) return jeter(grp);
+        jeter(fant); fant = grp;
+        g.computeBoundingBox(); const bb = g.boundingBox;
+        place = place || { x: xLibre(bb.max.x - bb.min.x), y: 0, z: 0 };
+        fant.position.set(place.x - (bb.min.x + bb.max.x) / 2, place.y - (bb.min.y + bb.max.y) / 2, place.z - bb.min.z);
+        scene.add(fant); C.reveil?.();
+        const a = r.objets[0].analyse;
+        $('#c3-info').textContent = `Marque-page ${a.dimensions_mm.map(v => r2(v)).join(' x ')} mm - ${a.poids_g} g`;
+        const inf = await api('/api/marque_pages/infos', { params: p });
+        if (n === nGen && _pan) bilan(inf, a);
+      } catch (e) {
+        if (n !== nGen || !_pan) return;
+        $('#c3-info').textContent = _mpErr(e);
+        const z = _pan.d.querySelector('[data-info="i_bilan"]'); if (z) z.innerHTML = `<span style="color:var(--bad)">${_mpErr(e)}</span>`;
+      }
+    }, 280);
+  };
+  panneau(cible ? 'Modifier le marque-page' : 'Marque-page', [
+    { k: 'modele', label: 'Modèle', type: 'select', val: P.modele, options: Object.entries(cat.modeles).map(([k, m]) => [k, m.nom]) },
+    { k: 'format', label: 'Livre', type: 'select', val: P.format, options: Object.entries(cat.formats).map(([k, f]) => [k, f.nom]) },
+    { k: 'nombre', label: 'Nombre', type: 'range', min: 1, max: 5, step: 1, val: P.nombre || 1 },
+    { k: 'depasse', label: 'Hauteur qui dépasse du livre', type: 'range', min: 20, max: 95, step: 1, val: P.depasse, unite: ' mm' },
+    { k: 'largeur', label: 'Largeur de la lame', type: 'range', min: 20, max: 200, step: 1, val: P.largeur, unite: ' mm' },
+    { k: 'longueur', label: 'Longueur de la lame (dans le livre)', type: 'range', min: 50, max: 180, step: 1, val: P.longueur, unite: ' mm' },
+    { k: 'epaisseur', label: 'Épaisseur de la lame', type: 'range', min: 0.5, max: 0.8, step: 0.1, val: P.epaisseur, unite: ' mm' },
+    { k: 'coins', label: 'Arrondi du bas de la lame', type: 'range', min: 1, max: 60, step: 1, val: P.coins, unite: ' mm' },
+    { k: 'pince', label: 'Tenue sur la page', type: 'select', val: P.pince, options: Object.entries(cat.pinces) },
+    { k: 'style', label: 'Relief des éléments', type: 'select', val: P.style, options: Object.entries(cat.styles) },
+    { k: 'relief', label: 'Hauteur du relief', type: 'range', min: 1.2, max: 6, step: 0.1, val: P.relief, unite: ' mm' },
+    { k: 'texte', label: 'Prénom ou petit texte sur la lame', type: 'texte', val: P.texte },
+    { k: 'police', label: 'Police', type: 'select', val: P.police, options: polices.length ? polices : [['bebas', 'Bebas Neue']] },
+    { k: 'texte_style', label: 'Texte', type: 'select', val: P.texte_style, options: [['grave', 'Gravé dans la lame'], ['relief', 'En relief sur la lame']] },
+    { k: 'texte_taille', label: 'Hauteur des lettres (au plus)', type: 'range', min: 3, max: 20, step: 0.5, val: P.texte_taille, unite: ' mm' },
+    { k: 'bicolore', label: 'Couleurs', type: 'select', val: P.bicolore, options: Object.entries(cat.bicolore) },
+    { k: 'matiere', label: 'Matière', type: 'select', val: P.matiere, options: [['PLA', 'PLA'], ['PLA+', 'PLA+'], ['PETG', 'PETG (plus souple)'], ['ABS', 'ABS'], ['TPU', 'TPU (flexible)']] },
+    { k: 'i_bilan', type: 'info', val: 'Calcul du bilan...' },
+  ], {
+    libelle: cible ? 'Appliquer' : 'Créer',
+    changer: (v, d) => {
+      if (!pret) return;
+      const regler = (k, x) => { v[k] = x; d.querySelector(`[data-k="${k}"]`).value = x; const b = d.querySelector(`[data-v="${k}"]`); if (b) b.textContent = x; };
+      const nb = cat.modeles[v.modele].nombre, inb = d.querySelector('[data-k="nombre"]'), ln = inb.closest('label');
+      ln.style.display = nb ? '' : 'none';
+      if (nb) { inb.min = nb.min; inb.max = nb.max; ln.firstChild.textContent = nb.label + ' '; }
+      if (v.modele !== P.modele || v.format !== P.format) {            // autre modèle ou autre livre : ses cotes conseillées
+        const df = cat.defauts[v.modele][v.format];
+        for (const k of ['largeur', 'longueur', 'depasse']) regler(k, df[k]);
+        if (v.modele !== P.modele) regler('nombre', df.nombre || 1);
+      }
+      Object.assign(P, v);
+      for (const k of ['police', 'texte_style', 'texte_taille']) d.querySelector(`[data-k="${k}"]`).closest('label').style.display = String(P.texte || '').trim() ? '' : 'none';
+      apercu();
+    },
+    fermer: applique => {
+      clearTimeout(_t); nGen++; jeter(fant); fant = null;
+      if (!applique && lot.length) { lot.forEach(o => o.mesh.visible = true); selectionner(lot); }
+    },
+    appliquer: async () => {
+      const p = { ...P };
+      try {
+        $('#c3-info').textContent = 'Génération du marque-page...';
+        const r = await api('/api/c3d/generer', { nom: 'marque_page', params: p });
+        let inf = null; try { inf = await api('/api/marque_pages/infos', { params: p }); } catch { }
+        const imp = inf?.impression || null, x = r.objets[0], idLot = 'mp' + Math.random().toString(36).slice(2, 8);
+        const bobCorps = ancien?.bobine || $('#c3-bob-defaut')?.value || bobs[0]?.id;
+        const bobDetails = lot.find(o => o.params?._role === 'details')?.bobine || bobs.find(b => b.id !== bobCorps)?.id || bobCorps;
+        lot.forEach(retirer);
+        const n = await ajouterObjet({ type: 'gen_marque_page', params: { ...p, _lot: idLot, _role: 'corps', _impression: imp }, fichier: x.fichier, nom: 'Marque-page ' + cat.modeles[p.modele].nom.toLowerCase(), bobine: bobCorps },
+          { placer: { x: place?.x ?? xLibre(x.analyse.dimensions_mm[0]), y: place?.y ?? 0 } });
+        if (place?.z) { n.mesh.position.z += place.z; n.mesh.updateMatrixWorld(); }
+        const nouv = [n];
+        for (const y of r.objets.slice(1)) {            // les détails gardent leur place dans le corps (déjà emboîtés)
+          const dt = await ajouterObjet({ type: 'gen_marque_page', params: { ...p, _lot: idLot, _role: 'details', _impression: imp }, fichier: y.fichier, nom: 'Marque-page : détails (couleur 2)', bobine: bobDetails });
+          dt.mesh.position.copy(n.mesh.position); dt.mesh.quaternion.copy(n.mesh.quaternion); dt.mesh.updateMatrixWorld(); nouv.push(dt);
+        }
+        selectionner(nouv); memo(); if (!cible) vue('iso');
+        if (imp) toast(`Marque-page prêt - à imprimer en couche ${fr(imp.couche_mm)} mm, remplissage ${imp.remplissage_pct} %, première couche lente`
+          + (imp.changement_couleur_z ? `, changement de couleur à z = ${fr(imp.changement_couleur_z[0])} mm` : '') + (nouv.length > 1 ? ' - 2 pièces : garde-les ensemble' : ''));
+      } catch (e) { toast(_mpErr(e)); lot.forEach(o => { if (C.objets.includes(o)) o.mesh.visible = true; }); }
+    },
+  });
+  _pan.d.querySelector('.corps').style.maxHeight = '66vh';
+  pret = true;
+  _pan.cb.changer(Object.fromEntries([..._pan.d.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : (i.type === 'range' || i.type === 'number') ? +i.value : i.value])), _pan.d);
+}
+
 // ------------------------------------------------------------------ LOGO SHWork : objet en relief, a poser sur une surface (Integrer)
 function ouvrirLogo() {
   panneau('Logo SHWork', [

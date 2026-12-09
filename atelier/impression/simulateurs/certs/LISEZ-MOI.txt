@@ -1,0 +1,8 @@
+Certificats d'ESSAI du simulateur Bambu (atelier/impression/simulateurs/bambu.py). Ils ne servent que sur 127.0.0.1,
+ne protegent rien et ne sont pas des secrets : les cles privees sont ici expres, pour que les tests tournent sur tous
+les postes sans outil externe (generes une fois avec openssl, valables jusqu'en 2126).
+
+  ac_sim.pem                              autorite d'essai (sa cle a ete jetee)
+  a1_sim.pem + a1_sim.cle.pem             imprimante simulee, CN = SIM0A1000000001, signee par ac_sim
+  a1_autre_cle.pem + .cle.pem             meme CN, autre cle, autosignee : essai « le certificat a change »
+  autre_machine.pem + .cle.pem            autre CN (SIM0A1999999999) : essai « ce n'est pas la bonne imprimante »
