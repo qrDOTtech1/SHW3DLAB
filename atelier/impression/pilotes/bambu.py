@@ -617,3 +617,42 @@ class PiloteBambu(Pilote):
 
     def reprendre(self) -> dict:
         return self._commande_simple("resume")
+
+    # ------------------------------------------------------------ camera (lecture seule)
+    def photo(self) -> bytes:
+        """Une image de la camera de l'A1 / P1 : TLS sur le port 6000 (meme certificat que MQTT, epingle a part sous le
+        service « camera »), paquet d'authentification de 80 octets (0x40, 0x3000, 0, 0, « bblp », code d'acces), puis
+        des trames : en-tete de 16 octets (taille JPEG en petit-boutiste) + JPEG. On lit UNE image et on ferme.
+        Protocole repris de ha-bambulab (camera « chamber image ») : jamais essaye sur l'A1 reelle (voir POUR_HUGO)."""
+        import struct
+        self._garde()
+        if not self._code:
+            raise Refus("code d'accès manquant : caméra non lue")
+        sock = self.canal.ouvrir(self.adresse, self._port("camera"), "camera")
+        try:
+            sock.settimeout(8.0)
+            auth = struct.pack("<IIII", 0x40, 0x3000, 0, 0) + b"bblp".ljust(32, b"\0") + self._code.encode()[:32].ljust(32, b"\0")
+            sock.sendall(auth)
+
+            def lire(n):
+                buf = b""
+                while len(buf) < n:
+                    m = sock.recv(n - len(buf))
+                    if not m:
+                        raise Injoignable(f"{self.adresse} : caméra fermée avant la fin de l'image")
+                    buf += m
+                return buf
+            taille = struct.unpack("<I", lire(16)[:4])[0]
+            if not 100 <= taille <= 8_000_000:
+                raise Refus(f"caméra : taille d'image incohérente ({taille} octets), code d'accès refusé ?")
+            img = lire(taille)
+            if not (img.startswith(b"\xff\xd8") and img.rstrip(b"\0").endswith(b"\xff\xd9")):
+                raise Refus("caméra : la réponse n'est pas une image JPEG")
+            return img
+        except OSError as e:
+            raise Injoignable(f"{self.adresse} : caméra injoignable ({type(e).__name__}: {e})")
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass

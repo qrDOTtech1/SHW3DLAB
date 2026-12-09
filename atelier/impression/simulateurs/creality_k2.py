@@ -25,11 +25,26 @@ from atelier.impression.pilotes import ws as wsp
 DOSSIER = "/usr/data/printer_data/gcodes"
 
 
+def image_jpeg(texte: str = "SIM") -> bytes:
+    """Petite image JPEG de test (camera simulee)."""
+    import io
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (320, 240), (30, 34, 40))
+    d = ImageDraw.Draw(img)
+    d.rectangle((60, 150, 260, 200), fill=(255, 120, 40))
+    d.text((10, 10), texte, fill=(240, 240, 240))
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=80)
+    return b.getvalue()
+
+
 class SimulateurK2:
     def __init__(self, modele: str = "F016", forme_liste: str = "info2", delai_index_s: float = 0.0,
                  coupe_apres_lancement: bool = False, periode_coeur_s: float = 0.4, port_http: int = 0, port_ws: int = 0,
                  vitesse: float = 20.0):
         self.modele = modele
+        self.camera = True                          # webcam ajoutee, servie sur le port HTTP (/?action=snapshot)
+        self.photos_servies = 0
         self.forme_liste = forme_liste              # "info2" (famille K2) | "info" (famille K1) | "jamais" (non liste)
         self.delai_index_s = delai_index_s
         self.coupe_apres_lancement = coupe_apres_lancement
@@ -75,6 +90,15 @@ class SimulateurK2:
                 sim.connexions_http += 1
                 if self.path == "/info":
                     return self._json(200, {"model": sim.modele, "hostname": "K2SE-SIM", "version": "1.1.3.2-sim"})
+                if self.path.split("?", 1)[-1] == "action=snapshot" and sim.camera:     # webcam ajoutee (mjpg-streamer)
+                    sim.photos_servies += 1
+                    corps = image_jpeg(f"K2 SIM {sim.etat.get('printProgress', 0):.0f} %")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(corps)))
+                    self.end_headers()
+                    self.wfile.write(corps)
+                    return
                 self._json(404, {"erreur": "inconnu"})
 
             def do_POST(self):

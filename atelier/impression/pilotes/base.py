@@ -9,6 +9,7 @@ garderait une reference ne peut plus rien ouvrir).
     televerser(fichier, nom)     -> dict : depose le fichier sur l'imprimante (ne lance rien)
     lancer(nom_distant, options) -> dict : demarre l'impression d'un fichier deja televerse
     annuler() / pause() / reprendre()
+    photo()                      -> bytes JPEG : une image de la camera (LECTURE SEULE, aucune commande d'impression)
     fermer()
 
 Aucun pilote ne decide seul d'ecrire sur une imprimante : televerser / lancer / annuler ne sont appeles que par le
@@ -121,6 +122,10 @@ class Pilote:
 
     def reprendre(self) -> dict:
         raise NotImplementedError
+
+    def photo(self) -> bytes:
+        """Une image JPEG de la camera de l'imprimante. Lecture seule : rien n'est ecrit sur la machine."""
+        raise ErreurPilote(f"{self.imp.get('nom', 'imprimante')} : pas de caméra lisible par ce pilote")
 
 
 def nom_distant(nom: str, suffixe: str) -> str:

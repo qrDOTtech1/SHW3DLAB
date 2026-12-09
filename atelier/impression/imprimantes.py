@@ -32,7 +32,7 @@ MODELES = {
         "changeur": None,                              # compatible CFS, mais pilote ici sans changeur (une matiere par impression)
         "fichier": {"extensions": [".gcode"], "format": "gcode"},
         "trancheur": "curaengine",
-        "ports": {"http": 80, "ws": 9999},
+        "ports": {"http": 80, "ws": 9999, "camera": 8080},
         "code_reseau": "F016",                         # valeur de "model" attendue sur GET /info
         "champs_requis": ["adresse"],
         "limites": {"buse_max_c": 300, "plateau_max_c": 110},
@@ -59,7 +59,7 @@ MODELES = {
                                                              "des utilisateurs"}},
         "fichier": {"extensions": [".gcode.3mf", ".3mf"], "format": "gcode_3mf"},
         "trancheur": "bambu_studio",
-        "ports": {"mqtt": 8883, "ftps": 990},
+        "ports": {"mqtt": 8883, "ftps": 990, "camera": 6000},
         "champs_requis": ["adresse", "numero_serie", "code_acces"],
         "limites": {"buse_max_c": 300, "plateau_max_c": 100},
         "enceinte_fermee": False, "camera": True,

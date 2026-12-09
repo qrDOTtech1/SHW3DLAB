@@ -17,7 +17,8 @@ COLONNES = ["ref", "nom", "titre", "type_vente", "sur_commande", "lot_vente", "c
             "cout_decaisse_unite", "cout_complet_unite", "net_commande", "marge_pct", "marge_h_machine",
             "poids_piece_g", "dim_x_mm", "dim_y_mm", "dim_z_mm", "heures_machine_unite", "delai_fabrication_j",
             "matieres", "couleurs", "imprimante", "qualite", "stock_fini", "source_genre", "source_ref",
-            "mesure_complete", "controles_forces", "ajoute_le", "mis_a_jour_le", "mots_cles", "description"]
+            "mesure_complete", "controles_forces", "ajoute_le", "mis_a_jour_le", "mots_cles", "description",
+            "variantes_couleur", "rendus"]
 
 
 def _r(x, n=2):
@@ -63,6 +64,7 @@ def fiche(c: dict, a: dict, etat: dict, t: datetime, ajoute_le: str | None = Non
         "source": c.get("source"), "stock_fini": a["stock"]["fini"], "photo": bool(c.get("photo")),
         "droits_verifies": bool(c.get("droits_verifies")), "droits_note": c.get("droits_note", ""),
         "controles_forces": list(c.get("controles_forces") or []),
+        "rendus": list(c.get("rendus") or []), "variantes_couleur": list(c.get("variantes_couleur") or []),
         "ajoute_le": ajoute_le or modele.maintenant_txt(t), "mis_a_jour_le": modele.maintenant_txt(t),
     }
 
@@ -151,6 +153,8 @@ def export_csv(rent: dict, sep: str = ";") -> str:
             "ajoute_le": e.get("ajoute_le"), "mis_a_jour_le": e.get("mis_a_jour_le"),
             "mots_cles": ", ".join(e.get("mots_cles") or []),
             "description": (e.get("description") or "").replace("\r", " ").replace("\n", " "),
+            "variantes_couleur": ", ".join(str(v.get("nom") or v.get("couleur")) for v in e.get("variantes_couleur") or []),
+            "rendus": " ".join(str(r) for r in e.get("rendus") or []),
         }
         w.writerow(["" if ligne[k] is None else ligne[k] for k in COLONNES])
     return buf.getvalue()

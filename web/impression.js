@@ -11,7 +11,8 @@ const api = async (u, body, method) => {
 };
 const toast = m => (window.ATELIER?.toast || alert)(m);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const S = { modeles: {}, imprimantes: [], fichiers: [], etats: {}, choix: null };
+const S = { modeles: {}, imprimantes: [], fichiers: [], etats: {}, choix: null, photos: {} };
+const PP = () => window.__PIECE;
 
 const AIDE = {
   bambu_a1: `<b>Mise en service Bambu A1</b> (sur l'écran de l'imprimante) :<ol>
@@ -30,9 +31,12 @@ function rendre() {
     <div class="panel"><h2>Imprimer un fichier prêt</h2>
       <p class="mute">Fichiers déjà tranchés (onglet Imprimer). Le lancement demande toujours une confirmation.</p>
       <div id="imp-fichiers"></div><div id="imp-recap"></div></div>
+    <div class="panel"><h2>Mes bobines</h2><div id="imp-bobines" class="mute">…</div></div>
+    <div class="panel"><h2>Impressions suivies</h2><div id="imp-suivi" class="mute">…</div></div>
     <div class="panel imp-large"><h2>Journal des envois <button id="imp-retours" style="float:right">Retours d'impression</button></h2><div id="imp-journal" class="mute">…</div></div>
   </div>`;
   formulaire(); liste(); fichiers(); journal();
+  PP()?.panneauBobines($('#imp-bobines')); PP()?.panneauSuivi($('#imp-suivi'));
   $('#imp-retours').onclick = () => window.__IMPRIMER?.retours();
 }
 
@@ -131,19 +135,20 @@ function filtres(L) {
 
 function carte(f, vedette) {
   const k = cle(f), rang = G.sel.indexOf(k);
-  const coul = (f.couleurs || [])[0] || '';
+  const coul = (f.couleurs || [])[0] || '', photo = S.photos[k];
   const info = [f.matiere ? `<span title="matière : ${esc(f.matiere_source || '')}">${esc(f.matiere)}${f.matiere_source && f.matiere_source !== 'fichier' && f.matiere_source !== 'tranchage' ? ' ?' : ''}</span>` : '<span class="mute">matière ?</span>',
     duree(f.temps_s) ? `⏱ ${duree(f.temps_s)}` : '', f.grammes != null ? `${Math.round(f.grammes * 10) / 10} g` : '<span class="mute" title="calcul en cours, recharger">… g</span>'].filter(Boolean).join(' · ');
   const compat = (f.compatibles || []).map(m => S.modeles[m]?.nom || m).join(', ') || 'aucune imprimante connue';
   return `<div class="imp-fc${rang >= 0 ? ' sel' : ''}${vedette ? ' vedette' : ''}" data-k="${esc(k)}" title="${esc(f.fichier)}\nCompatible : ${esc(compat)}">
     ${vedette ? '<div class="imp-ved">Dernière pièce générée</div>' : ''}
     ${rang >= 0 ? `<div class="imp-rang">${rang + 1}</div>` : ''}
-    <div class="imp-mini"><img loading="lazy" alt="" src="/api/impression/vignette/${encodeURIComponent(f.job)}/${encodeURIComponent(f.fichier)}${coul ? '?couleur=' + encodeURIComponent(coul) : ''}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'mute',textContent:'pas d\'aperçu'}))"></div>
+    <div class="imp-mini">${photo ? `<img loading="lazy" alt="photo de fin" title="Photo prise à la fin de l'impression" src="/api/impression/suivi/${photo}/photo">` : ''}<img ${photo ? 'hidden ' : ''}loading="lazy" alt="" src="/api/impression/vignette/${encodeURIComponent(f.job)}/${encodeURIComponent(f.fichier)}${coul ? '?couleur=' + encodeURIComponent(coul) : ''}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'mute',textContent:'pas d\'aperçu'}))"></div>
     <div class="imp-fn">${esc(f.nom)}</div>
     <div class="imp-fi">${info}</div>
     <div class="imp-fi mute">${taille(f.taille)} · ${esc(new Date(f.date * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}${f.projet_nom ? ' · ' + esc(f.projet_nom) : ''}</div>
     <div class="imp-fi">${f.imprime ? `<span class="imp-pas vert" title="${esc(f.imprime_sur || '')}">imprimé ${esc((f.imprime_le || '').slice(0, 10))}</span>` : '<span class="imp-pas gris">à imprimer</span>'}
-      ${(f.couleurs || []).map(c => `<i class="imp-pt" style="background:${esc(c)}"></i>`).join('')}</div></div>`;
+      ${(f.couleurs || []).map(c => `<i class="imp-pt" style="background:${esc(c)}"></i>`).join('')}</div>
+    ${PP() ? PP().bloc(f.job, f.fichier) : ''}</div>`;
 }
 
 function fichiers() {
@@ -167,6 +172,7 @@ function fichiers() {
     $('#imp-projet').onchange = e => { G.projet = e.target.value; galerie(); };
     $('#imp-fimp').onchange = e => { G.imp = e.target.value; galerie(); };
     $('#imp-prep').onclick = () => preparer();
+    PP()?.brancher($('#imp-gal'), (j, fi) => S.fichiers.find(x => x.job === j && x.fichier === fi)?.nom);
     $('#imp-gal').oncontextmenu = e => {                 // clic droit : "Imprimer..." la ou les cartes choisies
       const c = e.target.closest('.imp-fc'); if (!c || !window.__IMPRIMER) return;
       if (!G.sel.includes(c.dataset.k)) { G.sel = [c.dataset.k]; galerie(); }
@@ -174,7 +180,7 @@ function fichiers() {
       window.__IMPRIMER.menuContextuel(e, [{ libelle: fs.length > 1 ? `Imprimer ces ${fs.length} fichiers…` : 'Imprimer…', action: () => window.__IMPRIMER.imprimerFichiers(fs) }]);
     };
     $('#imp-gal').onclick = e => {
-      const c = e.target.closest('.imp-fc'); if (!c) return;
+      const c = e.target.closest('.imp-fc'); if (!c || e.target.closest('[data-ppb]')) return;
       const k = c.dataset.k;
       if (e.ctrlKey || e.metaKey) G.sel = G.sel.includes(k) ? G.sel.filter(x => x !== k) : [...G.sel, k];
       else G.sel = G.sel.length === 1 && G.sel[0] === k ? [] : [k];
@@ -237,9 +243,11 @@ async function journal() {
 }
 
 async function charger() {
-  [S.modeles, S.imprimantes, S.fichiers] = await Promise.all([api('/api/impression/modeles'), api('/api/impression/imprimantes'), api('/api/impression/fichiers')]);
-  if (!$('#imp-liste')) rendre(); else { liste(); fichiers(); }
+  [S.modeles, S.imprimantes, S.fichiers, S.photos] = await Promise.all([api('/api/impression/modeles'), api('/api/impression/imprimantes'), api('/api/impression/fichiers'), api('/api/impression/photos').catch(() => ({}))]);
+  if (!$('#imp-liste')) rendre(); else { liste(); fichiers(); PP()?.panneauBobines($('#imp-bobines')); PP()?.panneauSuivi($('#imp-suivi')); }
+  if (PP()) PP().chiffrer(S.fichiers.map(f => ({ job: f.job, fichier: f.fichier }))).then(() => { if ($('#imp-gal')) galerie(); });
 }
 // chargement quand on ouvre l'onglet (rien n'est contacte : seules les imprimantes ACTIVEES sont interrogees, a la demande)
+document.addEventListener('pieces-prix-maj', () => { if ($('#imp-gal') && PP()) PP().chiffrer(S.fichiers.map(f => ({ job: f.job, fichier: f.fichier }))).then(() => galerie()); });
 document.querySelector('[data-tab="imprimante"]')?.addEventListener('click', () => charger().catch(e => toast(e.message)));
 setInterval(() => { if (document.getElementById('tab-imprimante')?.classList.contains('on')) S.imprimantes.filter(i => i.connexion_active && S.etats[i.id]?.disponibilite === 'occupee').forEach(i => tester(i.id)); }, 10000);

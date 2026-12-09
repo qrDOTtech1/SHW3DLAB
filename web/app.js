@@ -418,11 +418,15 @@ function renderPlateauxImp() {
         <div class="stat"><span>Cout</span><b>${eur(t.cout.total)}</b></div><div class="stat"><span>Qualite</span><b>${t.qualite}</b></div></div>
         ${t.stock_suffisant ? '' : '<p class="badge bad">Stock insuffisant sur cette bobine</p>'}
         <div class="dl"><a href="/fichier/${S.gen.job}/${t.gcode}" download>Telecharger le G-code</a>
-        <button data-fini="${k}">Imprime : deduire ${t.filament_g} g du stock</button></div>`
+        <button data-fini="${k}">Imprime : deduire ${t.filament_g} g du stock</button></div>
+        ${window.__PIECE ? window.__PIECE.bloc(S.gen.job, t.gcode) : ''}`
         : `<p class="mute">Pas encore tranche.</p>`}
       <button class="primary" data-tr="${k}" style="margin-top:8px">Trancher (${S.qualite})</button>
       <div class="progress" id="prog-${k}" hidden><div></div><span></span></div></div>`;
   }).join('');
+  const PPc = window.__PIECE, faits = Object.values(S.tranches).map(t => ({ job: S.gen.job, fichier: t.gcode }));
+  if (PPc && faits.some(f => !PPc.cache[f.job + '/' + f.fichier])) PPc.chiffrer(faits).then(() => { if (faits.some(f => PPc.cache[f.job + '/' + f.fichier])) renderPlateauxImp(); });
+  if (PPc && !$('#plateaux-imp').dataset.pp) { $('#plateaux-imp').dataset.pp = '1'; PPc.brancher($('#plateaux-imp'), () => S.gen?.nom || S.gen?.job); }
   $$('[data-tr]').forEach(b => b.onclick = async () => {
     const k = b.dataset.tr; b.disabled = true;
     const bob = S.gen.plateaux.find(p => p.id === k).bobine;

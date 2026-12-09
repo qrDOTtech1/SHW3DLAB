@@ -54,3 +54,16 @@
 .imp2-ligne { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .imp2-pied { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
 .imp2-ret { border-top: 1px solid rgba(255,255,255,.08); padding: 8px 0; }
+
+/* ---- prix des pieces, bobines, photos de fin (web/pieces_prix.js) */
+.pp-bloc { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 11.5px; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.08); }
+.pp-bloc b { color: var(--acc); }
+.pp-btn { margin-left: auto; padding: 2px 7px; font-size: 11px; }
+.pp-suivi { font-size: 10.5px; border: 1px solid var(--acc); border-radius: 8px; padding: 0 5px; }
+.pp-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.pp-var { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.pp-var.ko { opacity: .5; }
+.pp-bob select { max-width: 220px; }
+.pp-suivis { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.pp-sv { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 6px; }
+.pp-sv img, .pp-sv-vide { width: 80px; height: 60px; object-fit: cover; border-radius: 4px; background: #111; display: grid; place-items: center; flex: none; }

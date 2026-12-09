@@ -70,6 +70,8 @@ class Service:
         self._en_cours: dict = {}                   # id d'imprimante -> id d'envoi en cours
         self._liaison: dict = {}                    # id -> derniere erreur de liaison journalisee (pas de doublon)
         self.apres_lancement: list = []            # f(imprimante, job, fichier, reponse) : collecte des reglages
+        self.apres_etat: list = []                 # f(imprimante, etat, pilote) : suivi de fin d'impression (a la demande)
+        self.controles_preparation: list = []      # f(imprimante, job, fichier, correspondance) -> avertissements
 
     # ------------------------------------------------------------ etat local
     def _etat(self) -> dict:
@@ -249,10 +251,17 @@ class Service:
             return {**base, "disponibilite": "inconnu", "phrase": "Connexion non activée", "liaison": None,
                     "message": "Aucune communication avec cette imprimante tant que tu n'actives pas sa connexion."}
         try:
-            e = self._pilote(imp).etat(frais=frais)
+            pilote = self._pilote(imp)
+            e = pilote.etat(frais=frais)
         except (ErreurPilote, reseau.ReseauInterdit) as err:
             return {**base, "disponibilite": "inconnu", "phrase": "Injoignable", "liaison": self._liaison_ko(imp, err)}
-        return {**base, **e, "liaison": self._liaison_ok(imp)}
+        out = {**base, **e, "liaison": self._liaison_ok(imp)}
+        for f in list(self.apres_etat):                # jamais bloquant : le suivi ne gene pas la lecture de l'etat
+            try:
+                f(imp, out, pilote)
+            except Exception:
+                pass
+        return out
 
     def bobines(self, iid: str) -> dict:
         imp = self._imprimante(iid)
@@ -443,6 +452,11 @@ class Service:
         eff, pb, av, detail = self._options(imp, m, ctrl["resume"], b, {k: v for k, v in options.items()})
         problemes += pb
         avertissements += av
+        for f in list(self.controles_preparation):     # ex. le poids restant des bobines : avertit, ne bloque pas
+            try:
+                avertissements += [str(x) for x in (f(imp, job, chemin.name, detail, ctrl["resume"]) or [])]
+            except Exception:
+                pass
         suffixe = ".gcode.3mf" if m["fichier"]["format"] == "gcode_3mf" else ".gcode"
         libelle = str(options.get("nom") or chemin.name)
         base = nom_distant(libelle, "")[:40].rstrip("._-") or "impression"

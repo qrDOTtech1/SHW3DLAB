@@ -27,6 +27,7 @@ import time
 import urllib.parse
 import uuid
 
+from atelier.impression import imprimantes as reg
 from atelier.impression.pilotes import reseau
 from atelier.impression.pilotes.base import (ERREUR, INCONNU, LIBRE, OCCUPEE, ErreurPilote, Injoignable, Pilote, Refus,
                                              entier, fusionner, nombre)
@@ -460,3 +461,27 @@ class PiloteCrealityK2(Pilote):
 
     def reprendre(self) -> dict:
         return self._commande_simple({"pause": 0}, "reprise")
+
+    # ------------------------------------------------------------ camera (lecture seule)
+    def photo(self) -> bytes:
+        """Instantane de la webcam (mjpg-streamer des Creality K1/K2 : GET http://<ip>:8080/?action=snapshot). La K2 SE
+        n'a PAS de camera d'origine : seulement si une camera a ete ajoutee et declaree (ports.camera dans la fiche).
+        Jamais essaye sur la machine reelle (voir POUR_HUGO)."""
+        if not reg.MODELES[self.imp["modele"]].get("camera") and "camera" not in (self.imp.get("ports") or {}):
+            raise ErreurPilote(f"{self.imp.get('nom', 'imprimante')} : pas de caméra déclarée (la K2 SE n'en a pas "
+                               "d'origine ; ajoute « camera » dans les ports de sa fiche si tu en branches une)")
+        self._garde()
+        conn = _Http(self.adresse, self._port("camera"), timeout=8.0)
+        try:
+            conn.request("GET", "/?action=snapshot")
+            rep = conn.getresponse()
+            corps = rep.read()
+        except reseau.ReseauInterdit:
+            raise
+        except (OSError, http.client.HTTPException) as e:
+            raise Injoignable(f"{self.adresse}:{self._port('camera')} caméra injoignable ({type(e).__name__}: {e})")
+        finally:
+            conn.close()
+        if rep.status != 200 or not corps.startswith(b"\xff\xd8"):
+            raise Refus(f"caméra : réponse {rep.status} sans image JPEG")
+        return corps

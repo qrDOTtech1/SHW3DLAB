@@ -87,6 +87,20 @@ class Collecte:
             self._ecrire(d)
         return e
 
+    def attacher_photo(self, imprimante: str, fichier: str, suivi_id: str, photo: str | None, issue: str | None = None,
+                       depuis: float = 0.0) -> dict | None:
+        """Rattache la photo de fin (et l'issue constatee) a la derniere impression de CE poste lancee avec ce fichier sur
+        cette imprimante : le retour qualite s'affiche avec l'image. Ne note rien a la place de l'utilisateur."""
+        with self._verrou:
+            d = self._mien()
+            e = next((x for x in reversed(d["impressions"]) if x.get("imprimante") == imprimante
+                      and x.get("fichier") == fichier and x.get("lance", 0) >= depuis - 120), None)
+            if e is None:
+                return None
+            e["fin"] = {"suivi": suivi_id, "photo": photo, "issue": issue, "date": time.time()}
+            self._ecrire(d)
+        return e
+
     def tout(self) -> list:
         """Toutes les impressions de tous les postes (fichiers recus par la synchro compris)."""
         out = []

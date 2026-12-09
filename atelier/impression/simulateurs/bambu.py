@@ -55,7 +55,9 @@ class SimulateurBambu:
         self.firmware, self.produit, self.carte_sd = firmware, produit, carte_sd
         self.exiger_reprise_session, self.blocage_unwrap_s, self.accuse = exiger_reprise_session, blocage_unwrap_s, accuse
         self.vitesse = vitesse
-        self._ports = (port_mqtt, port_ftp)
+        self._ports = (port_mqtt, port_ftp, 0)
+        self.photos_servies = 0
+        self.auth_camera: list = []                 # codes recus sur la camera (preuve du protocole d'authentification)
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(str(CERTS / f"{certificat}.pem"), str(CERTS / f"{certificat}.cle.pem"))
         self.verrou = threading.RLock()
@@ -102,8 +104,39 @@ class SimulateurBambu:
         self.port_mqtt, self.port_ftp = sm.getsockname()[1], sf.getsockname()[1]
         threading.Thread(target=self._accepter, args=(sm, self._client_mqtt), name="sim-a1-mqtt", daemon=True).start()
         threading.Thread(target=self._accepter, args=(sf, self._client_ftp), name="sim-a1-ftp", daemon=True).start()
+        sc = self._ecoute(self._ports[2])
+        self.port_camera = sc.getsockname()[1]
+        threading.Thread(target=self._accepter, args=(sc, self._client_camera), name="sim-a1-camera", daemon=True).start()
         threading.Thread(target=self._horloge, name="sim-a1-horloge", daemon=True).start()
         return self
+
+    # ------------------------------------------------------------ camera (port 6000 sur la vraie A1)
+    def _client_camera(self, brut):
+        from atelier.impression.simulateurs.creality_k2 import image_jpeg
+        try:
+            conn = self._tls(brut)
+            auth = b""
+            while len(auth) < 80:
+                m = conn.recv(80 - len(auth))
+                if not m:
+                    return
+                auth += m
+            a, b, _, _ = struct.unpack("<IIII", auth[:16])
+            user = auth[16:48].rstrip(b"\0").decode(errors="replace")
+            code = auth[48:80].rstrip(b"\0").decode(errors="replace")
+            self.auth_camera.append(code)
+            if (a, b, user, code) != (0x40, 0x3000, "bblp", self.code):
+                conn.close()                         # la vraie camera coupe sans rien envoyer
+                return
+            with self.verrou:
+                txt = f"A1 SIM {self.etat.get('gcode_state')} {self.etat.get('mc_percent')} %"
+            img = image_jpeg(txt)
+            conn.sendall(struct.pack("<IIII", len(img), 0, 1, 0) + img)
+            self.photos_servies += 1
+            time.sleep(0.2)
+            conn.close()
+        except (ssl.SSLError, OSError):
+            pass
 
     def arreter(self):
         self._stop.set()
