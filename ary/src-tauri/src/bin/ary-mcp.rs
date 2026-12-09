@@ -19,6 +19,11 @@ fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// Valeur donnee pour `key` (vide comprise : c'est ainsi qu'on efface un champ) ; None si le champ n'est pas fourni.
+fn given<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(|v| v.as_str()).map(str::trim)
+}
+
 fn links_arg(args: &Value) -> Vec<sources::Link> {
     args.get("liens")
         .and_then(|v| v.as_array())
@@ -121,6 +126,38 @@ fn call_tool(data: &Path, client: &str, name: &str, args: &Value) -> Result<Valu
             let t = tasks::add(data, &input, &by)?;
             engine::log(data, &format!("[mcp] tâche ajoutée par {by} : {}", t.id));
             Ok(json!({ "ajoutee": task_json(&t) }))
+        }
+        "ary_modifier_tache" => {
+            let id = text(args, "id").ok_or("« id » est obligatoire")?;
+            let cur = tasks::load(data)?.into_iter().find(|t| t.id == id).ok_or_else(|| format!("tâche introuvable : {id}"))?;
+            let non_empty = |v: Option<&str>| v.filter(|s| !s.is_empty()).map(str::to_string);
+            let input = TaskInput {
+                title: non_empty(given(args, "titre")).unwrap_or(cur.title.clone()),
+                date: non_empty(given(args, "jour")).unwrap_or(cur.date.clone()),
+                time: match given(args, "heure") {
+                    Some(h) => non_empty(Some(h)),
+                    None => cur.time.clone(),
+                },
+                duration_min: args.get("duree_min").and_then(|v| v.as_u64()).map(|v| v.min(720) as u32).or(Some(cur.duration_min)),
+                project: match given(args, "projet") {
+                    Some(p) => non_empty(Some(p)),
+                    None => cur.project_id.clone(),
+                },
+                note: given(args, "note").map(str::to_string).unwrap_or(cur.note.clone()),
+                assignee: match given(args, "pour") {
+                    Some(p) => Some(p.to_string()),
+                    None => Some(cur.assignee.clone()),
+                },
+                machine_min: match args.get("impression_machine_min").and_then(|v| v.as_u64()) {
+                    Some(0) => None,
+                    Some(m) => Some(m.min(10_080) as u32),
+                    None => cur.machine_min,
+                },
+                link3d: cur.link3d.clone(),
+            };
+            let t = tasks::update(data, id, &input, &by)?;
+            engine::log(data, &format!("[mcp] tâche modifiée par {by} : {}", t.id));
+            Ok(json!({ "modifiee": task_json(&t) }))
         }
         "ary_marquer_fait" => {
             let id = text(args, "id").ok_or("« id » est obligatoire")?;
@@ -227,6 +264,22 @@ fn tools() -> Value {
                 "note": {"type": "string"},
                 "auteur": author
             }, "required": ["titre"]}
+        },
+        {
+            "name": "ary_modifier_tache",
+            "description": "Modifie une tâche existante (titre, jour, heure, durée, projet, destinataire, note, temps de machine) ; ce qui n'est pas donné ne change pas. Pour effacer l'heure, le projet ou le destinataire, donne une chaîne vide.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": {"type": "string", "description": "Identifiant donné par ary_taches_a_faire ou ary_journee"},
+                "titre": {"type": "string"},
+                "jour": {"type": "string", "description": day},
+                "heure": {"type": "string", "description": "HH:MM, ou vide pour une tâche sans heure"},
+                "duree_min": {"type": "integer", "minimum": 5, "maximum": 720},
+                "projet": {"type": "string", "description": "Identifiant ou nom de projet, ou vide pour aucun"},
+                "pour": {"type": "string", "description": "Prénom du membre de l'équipe concerné, ou vide pour tout le monde"},
+                "note": {"type": "string"},
+                "impression_machine_min": {"type": "integer", "minimum": 0, "description": "Minutes de machine seule ; 0 pour l'enlever"},
+                "auteur": author
+            }, "required": ["id"]}
         },
         {
             "name": "ary_marquer_fait",
