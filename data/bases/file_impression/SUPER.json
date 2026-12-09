@@ -1,0 +1,26 @@
+{
+"machines": [
+{
+"id": "k2se",
+"nom": "Creality K2 SE",
+"modele": "creality_k2se",
+"ams": false,
+"emplacements": 0,
+"volume_mm": [
+220,
+215,
+245
+],
+"vitesse": 1.0,
+"disponibilite": "libre",
+"phrase": "Prête (dernière impression arrêtée)",
+"maj": 1796834344.0113215
+}
+],
+"pieces": [],
+"prises": [],
+"machines_maj": 1796834344.0113215,
+"date": 1796834344.0113215,
+"poste": "SUPER",
+"version": 1
+}
