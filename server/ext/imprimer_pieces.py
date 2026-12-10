@@ -145,6 +145,28 @@ def monter(app, ctx):
             n += 1
         return objs2, ms2, n
 
+    def empilement(objs, ms, cols, z0: float):
+        """Couleurs empilees par HAUTEUR (ex : carte noire 0-2,2 mm, decor blanc pose dessus 2,2-2,6 mm) : une machine
+        sans changeur les fait par changement MANUEL a chaque hauteur. Rend la liste des changements (z au plateau, de,
+        vers, pieces) ou None si deux couleurs partagent une meme couche (impossible sans AMS)."""
+        if len(set(cols)) < 2:
+            return []
+        zones = {}
+        for o, m, c in zip(objs, ms, cols):
+            lo, hi = float(m.bounds[0][2]) - z0, float(m.bounds[1][2]) - z0
+            z = zones.setdefault(c, [lo, hi, []])
+            z[0], z[1] = min(z[0], lo), max(z[1], hi)
+            z[2].append(o.nom or "pièce")
+        ordre = sorted(zones.items(), key=lambda kv: kv[1][0])
+        if ordre[0][1][0] > 0.05:
+            return None
+        out = []
+        for (ca, za), (cb, zb) in zip(ordre, ordre[1:]):
+            if za[1] > zb[0] + 0.05:                         # chevauchement en hauteur : deux couleurs sur une couche
+                return None
+            out.append({"z_mm": round(zb[0], 4), "de_id": ca, "vers_id": cb, "pieces": zb[2]})
+        return out
+
     def pauses_de(objs, ms, z0: float):
         """Pauses des pieces generees, ramenees au plateau (z0 = bas de l'ensemble) et regroupees par couche."""
         from atelier.impression import pauses as PZ
@@ -206,7 +228,7 @@ def monter(app, ctx):
         return {b["id"]: b for b in AT.stock_pour_machine(e, iid, loc, ctx.DATA)}, e.get("couts", {})
 
     # ------------------------------------------------------------ compatibilite
-    def machines(dims, matieres: list, nb_couleurs: int, fichiers=None):
+    def machines(dims, matieres: list, nb_couleurs: int, fichiers=None, empile=None):
         det = T.detecter()
         out = []
         for imp in svc.liste():
@@ -221,7 +243,13 @@ def monter(app, ctx):
             ch = m.get("changeur")
             if nb_couleurs > 1:
                 if not ch or not imp.get("ams"):
-                    raisons.append(f"{nb_couleurs} couleurs : changeur de filament (AMS) requis")
+                    if empile:                               # couleurs empilees par hauteur : changement manuel guide
+                        avert.append(f"{nb_couleurs} couleurs sans AMS : changement de couleur MANUEL guidé à "
+                                     + ", ".join(f"z {x['z_mm']:.2f} mm" for x in empile)
+                                     + " (la machine s'arrête, tu changes le fil, elle purge et reprend)")
+                    else:
+                        raisons.append(f"{nb_couleurs} couleurs sur une même couche : changeur de filament (AMS) "
+                                       "requis (sans AMS, seules des couleurs empilées par hauteur sont possibles)")
                 elif nb_couleurs > ch["emplacements"]:
                     raisons.append(f"{nb_couleurs} couleurs pour {ch['emplacements']} emplacements AMS")
             for mat in set(matieres):
@@ -335,11 +363,21 @@ def monter(app, ctx):
             bob, couts = stock(d.imprimante)
             mats, cols = matieres_de(objs, bob, d.bobines)
             n_coul = len(set(cols))
-            mach = machines(traits["dimensions_mm"], mats, n_coul)
+            emp = empilement(objs, ms, cols, float(tout.bounds[0][2]))
+            mach = machines(traits["dimensions_mm"], mats, n_coul, empile=emp)
             choisie = next((x for x in mach if x["imprimante"]["id"] == d.imprimante), None) \
                 or next((x for x in mach if x["compatible"]), None)
             mid = choisie["imprimante"]["modele"] if choisie else None
             b0 = bob.get(cols[0], {}) if cols else {}
+            pz_coul = []                                     # sans AMS : changements MANUELS aux hauteurs des couleurs
+            if emp and choisie and not choisie.get("ams"):
+                for x in emp:
+                    b1, b2 = bob.get(x["de_id"], {}), bob.get(x["vers_id"], {})
+                    pz_coul.append({"z_mm": x["z_mm"], "type": "couleur", "objet": "filament de la couleur suivante",
+                                    "message": f"Changement de couleur MANUEL : retire {b1.get('nom', '?')}, insère "
+                                               f"{b2.get('nom', '?')}, puis Reprendre (purge et nettoyage automatiques).",
+                                    "pieces": list(x["pieces"]), "logements": []})
+                pauses = sorted(pauses + pz_coul, key=lambda p: p["z_mm"])
             q, mdl = qualites(traits, d, mid, mats[0], float(b0.get("prix_kg", 20.0)), couts)
             if pauses:                                       # couche de chaque pause et logement assez profond, par qualite
                 for k, x in q.items():
@@ -349,7 +387,7 @@ def monter(app, ctx):
                         with ctx.cao:
                             o2, m2, n = regenerer(objs, ms, float(x["reglages"]["couche_mm"]))
                         if n:
-                            pz = pauses_de(o2, m2, float(tout.bounds[0][2]))
+                            pz = sorted(pauses_de(o2, m2, float(tout.bounds[0][2])) + pz_coul, key=lambda p: p["z_mm"])
                             x["regeneree"] = True
                     pl = plan_pauses(pz, x["reglages"], mid)
                     x["pauses"], x["pause_problemes"] = pl["pauses"], pl["problemes"]
@@ -422,7 +460,28 @@ def monter(app, ctx):
                 bid = max(pool, key=lambda b: CC.distance(b.get("couleur"), c1h)).get("id") if pool else None
             return bid
         chg_couleur, outils = [], []
-        if any(p["type"] == "couleur" for p in pauses):
+        if cyc["mode"] != CC.AUTO and len(filaments) > 1:     # K2 SE : couleurs empilees -> 1 filament + pauses guidees
+            emp = empilement(objs, ms, cols, float(tout.bounds[0][2]))
+            if emp is None:
+                raise ValueError("deux couleurs sur une même couche : impossible sans changeur de filament (AMS). "
+                                 "Choisis une seule couleur ou une machine avec AMS.")
+            places = [(m, 1, nom) for (m, _f, nom) in places]
+            for x in emp:
+                b1, b2 = bob.get(x["de_id"], {}), bob.get(x["vers_id"], {})
+                pauses.append({"z_mm": x["z_mm"], "type": "couleur", "objet": "filament de la couleur suivante",
+                               "message": f"Changement de couleur : retire {b1.get('nom', '?')}, insère "
+                                          f"{b2.get('nom', '?')}, puis Reprendre.",
+                               "pieces": list(x["pieces"]), "logements": [],
+                               "de": {"nom": b1.get("nom"), "couleur": b1.get("couleur")},
+                               "vers": {"nom": b2.get("nom"), "couleur": b2.get("couleur")}})
+                j["log"].append(f"Changement de couleur MANUEL guidé à z {x['z_mm']:.2f} mm : "
+                                f"{b1.get('nom', '?')} → {b2.get('nom', '?')}")
+            pauses.sort(key=lambda p: p["z_mm"])
+            pl = plan_pauses(pauses, r, imp["modele"])
+            if pl["problemes"]:
+                raise ValueError(f"{choix['nom']} : " + " ; ".join(pl["problemes"]))
+            filaments = {cols[0]: 1}
+        if any(p["type"] == "couleur" and not p.get("vers") for p in pauses):
             nouv = []
             for i, (o, c) in enumerate(zip(objs, cols)):
                 zc = [p["z_mm"] for p in PZ.de_l_objet(o.impression) if p["type"] == "couleur"]

@@ -228,6 +228,16 @@ def routes():
         # bicolore sur K2 (sans changeur) : incompatible
         a2 = c.post("/api/imprimer/analyser", json={"objets": objs + [{"fichier": ids[1], "nom": "champi", "bobine": "b2"}]}).json()
         assert a2["couleurs"] == 2 and not mach(a2)["compatible"] and "AMS" in mach(a2)["raisons"][0]
+        # couleurs EMPILEES par hauteur (carte noire + decor blanc pose dessus) sur K2 : compatible, changement MANUEL
+        base_id, deco_id = os.urandom(6).hex(), os.urandom(6).hex()
+        b_ = trimesh.creation.box([40, 30, 2.0]); b_.apply_translation([0, 0, 1.0]); b_.export(c3d / f"{base_id}.stl")
+        d_ = trimesh.creation.box([20, 10, 0.6]); d_.apply_translation([0, 0, 2.3]); d_.export(c3d / f"{deco_id}.stl")
+        emp_objs = [{"fichier": base_id, "nom": "carte", "bobine": "b1"}, {"fichier": deco_id, "nom": "decor", "bobine": "b2"}]
+        a4 = c.post("/api/imprimer/analyser", json={"objets": emp_objs}).json()
+        assert a4["couleurs"] == 2 and mach(a4)["compatible"], mach(a4)
+        assert any("MANUEL" in w for w in mach(a4)["avertissements"]), mach(a4)
+        assert any(p_["type"] == "couleur" and abs(p_["z_mm"] - 2.0) < 0.05 for p_ in a4["pauses"]), a4["pauses"]
+        EMPILE = emp_objs
         # trop grand
         big = os.urandom(6).hex()
         trimesh.creation.box([300, 20, 20]).export(c3d / f"{big}.stl")
@@ -253,6 +263,18 @@ def routes():
         res = r["resultat"]
         assert res["trancheur"] in ("curaengine", "orcaslicer") and res["stats"].get("temps_s"), res
         assert res["reglages"]["couche_mm"] == 0.28
+        # tranchage des couleurs empilees : un seul filament + un changement de couleur manuel guide dans le G-code
+        je = c.post("/api/imprimer/trancher", json={"objets": EMPILE, "imprimante": k["id"], "qualite": "standard"}).json()["job"]
+        for _ in range(600):
+            re_ = c.get(f"/api/job/{je}").json()
+            if re_["etat"] in ("termine", "erreur"):
+                break
+            time.sleep(0.3)
+        assert re_["etat"] == "termine", re_.get("log")
+        assert any("MANUEL" in l_ for l_ in re_["log"]), re_["log"]
+        g_ = (ICI / "sortie" / "jobs" / re_["resultat"]["job"] / re_["resultat"]["fichier"]).read_text(encoding="utf8", errors="ignore")
+        assert sum(1 for l_ in g_.splitlines() if l_.strip() == "PAUSE") >= 1, "pause de changement de couleur absente"
+        print("   couleurs empilees sur K2 : compatible, 1 filament, changement manuel guide dans le G-code")
         p = c.post("/api/impression/preparer", json={"imprimante": k["id"], "job": res["job"], "fichier": res["fichier"]}).json()
         assert p["ok"], p["problemes"]
         l = c.post("/api/impression/lancer", json={"jeton": p["jeton"], "plateau_vide": True}).json()
