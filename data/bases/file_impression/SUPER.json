@@ -13,14 +13,14 @@
 ],
 "vitesse": 1.0,
 "disponibilite": "occupee",
-"phrase": "Impression en cours",
-"maj": 1796926936.0496519
+"phrase": "Auto-test en cours (5 %)",
+"maj": 1796927236.0430558
 }
 ],
 "pieces": [],
 "prises": [],
-"machines_maj": 1796926936.0496519,
-"date": 1796926936.0496519,
+"machines_maj": 1796927236.0430558,
+"date": 1796927236.0430558,
 "poste": "SUPER",
 "version": 1
 }
