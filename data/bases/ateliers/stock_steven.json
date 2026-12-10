@@ -1,0 +1,39 @@
+{
+ "atelier": "steven",
+ "poste": "SUPER",
+ "maj": 1796933983.9563255,
+ "bobines": [
+  {
+   "id": "b1",
+   "nom": "PLA noir",
+   "marque": "?",
+   "matiere": "PLA",
+   "couleur": "#151515",
+   "restant_g": 700,
+   "initial_g": 1000,
+   "prix_kg": 20.0,
+   "imprimante": null,
+   "emplacement": null
+  },
+  {
+   "id": "b2",
+   "nom": "PLA+ blanc",
+   "marque": "Creality",
+   "matiere": "PLA+",
+   "couleur": "#f4f4f2",
+   "restant_g": 250,
+   "initial_g": 1000,
+   "prix_kg": 22.0,
+   "imprimante": null,
+   "emplacement": null
+  }
+ ],
+ "machines": [
+  {
+   "id": "k2se",
+   "nom": "Creality K2 SE",
+   "modele": "creality_k2se",
+   "ams": false
+  }
+ ]
+}
