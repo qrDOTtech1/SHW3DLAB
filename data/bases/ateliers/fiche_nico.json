@@ -1,0 +1,46 @@
+{
+ "machines_manuelles": [
+  {
+   "id": "nico_uv",
+   "nom": "Imprimante UV",
+   "capacite": "uv",
+   "formats": [
+    "png"
+   ]
+  },
+  {
+   "id": "nico_laser",
+   "nom": "Laser",
+   "capacite": "laser",
+   "formats": [
+    "svg",
+    "dxf"
+   ]
+  },
+  {
+   "id": "nico_gravure",
+   "nom": "Graveuse",
+   "capacite": "gravure",
+   "formats": [
+    "svg",
+    "dxf"
+   ]
+  },
+  {
+   "id": "nico_3d",
+   "nom": "Imprimante 3D pro",
+   "capacite": "impression_3d_pro",
+   "formats": [
+    "stl",
+    "3mf"
+   ]
+  },
+  {
+   "id": "nico_4",
+   "nom": "Machine",
+   "capacite": "fdm_multi",
+   "formats": []
+  }
+ ],
+ "maj": 1796934902.349542
+}
