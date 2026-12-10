@@ -308,10 +308,12 @@ class PiloteCrealityK2(Pilote):
             self._couper()                                 # imprimante eteinte ou reseau coupe : ne pas servir un vieil etat
             raise Injoignable(f"{self.adresse} : plus aucune trame depuis {silence:.0f} s (imprimante éteinte ?)")
         self._session()
-        n = self._vus.get("state", 0)
+        t_demande = time.time()
         self._demander_etat(force=frais)
         if frais:
-            ok = self._attendre(lambda: self._vus.get("state", 0) > n, 6.0)
+            # la vraie K2 n'envoie que les champs QUI ONT CHANGE : si son etat n'a pas bouge, "state" ne revient pas.
+            # Toute trame recue apres la demande prouve qu'elle repond ; l'etat connu reste a jour par fusion.
+            ok = self._attendre(lambda: self._dernier_message >= t_demande and "state" in self._brut, 6.0)
             if not ok:
                 self._couper()
                 raise Injoignable(f"{self.adresse} : l'imprimante ne répond plus")
