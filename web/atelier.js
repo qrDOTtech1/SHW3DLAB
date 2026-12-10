@@ -602,10 +602,11 @@ function fermerShop() {
   SH.caches.forEach(x => { x.visible = true; }); sc.background = SH.fond0; I().orb.autoRotate = false;
   $('#at-shop')?.remove(); I().selectionner(C().sel); annonceShop();
 }
+document.getElementById('c3-store')?.addEventListener('click', () => { if (!C()?.objets?.length) return toast('Rien à photographier : ajoute une pièce dans Création 3D.'); photoShop(); });   // bouton du panneau de droite de Création 3D
 function photoShop() {
   // images store : la pièce réelle (sélection ou toute la scène), couleurs des bobines, rendu HD côté serveur
   const sel = (C().sel.length ? C().sel : C().objets).filter(o => !o.trou && o.fichier);
-  const objets = sel.map(o => { o.mesh.updateMatrixWorld(); return { fichier: o.fichier, matrice: o.mesh.matrixWorld.toArray(), bobine: o.bobine, trou: false }; });
+  const objets = sel.map(o => { o.mesh.updateMatrixWorld(); return { fichier: o.fichier, matrice: o.mesh.matrixWorld.toArray(), bobine: o.bobine, trou: false, lot: o.params?._lot || null, role: o.params?._role || null, changement_couleur_z: o.params?._impression?.changement_couleur_z || null }; });
   if (!window.__RB) return toast('Module d’images store pas encore chargé, réessaie dans une seconde.');
   window.__RB.fenetre(objets, sel.map(o => o.mesh), sel[0]?.nom || 'piece');
 }

@@ -10,6 +10,11 @@ Contrat :
         sinon le rendu interne de atelier/produits/rendu_cartes.py (lancer de rayons embree, PLA mat-satine,
         studio 3 points, ombre douce). SHW_SANS_BLENDER=1 force le rendu interne ; SHW_BLENDER=<exe> impose un exe.
     maillages_job(dossier_job, fichier, bobines) -> (maillages, couleurs) : la 1re piece d'un travail tranche.
+        Un fichier tranche a CHANGEMENT DE COULEUR A LA HAUTEUR (K2 SE, pause « couleur » du .meta.json) est coupe en
+        tranches aux hauteurs du changement : corps en couleur de depart, dessus (relief, texte, logo) en couleur suivante.
+    decouper_couleurs(maillage, [(z, couleur)], couleur_depart) -> (tranches, couleurs) : idem pour tout maillage.
+    couleur_decor(c1, candidates) : couleur 2 lisible quand le decor a la meme couleur que le corps (meme regle que
+        l'impression : la plus eloignee parmi les bobines, sinon blanc sur fonce / noir sur clair).
 
 Fond transparent : deux rendus (fond blanc puis noir) ; alpha = 1 - (blanc - noir) : la piece est opaque, l'ombre
 douce devient un noir semi-transparent, le fond lointain disparait exactement.
@@ -35,7 +40,7 @@ VUES = {"trois_quarts": "Trois quarts", "face": "Face", "dessus": "Dessus", "det
 VUES_DEFAUT = ("trois_quarts", "face", "dessus", "detail")
 FONDS = ("blanc", "transparent")
 BLANC = "#ffffff"
-VERSION = 2                       # a monter si le rendu change : invalide le cache
+VERSION = 3                       # a monter si le rendu change : invalide le cache
 
 
 # ================================================================== moteur
@@ -277,6 +282,54 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
     return f
 
 
+# ================================================================== couleurs par element
+def _rgb(c):
+    try:
+        h = str(c).lstrip("#")
+        return tuple(int(h[k:k + 2], 16) for k in (0, 2, 4))
+    except (TypeError, ValueError):
+        return (136, 136, 136)
+
+
+def _ecart(a, b) -> float:
+    return sum((x - y) ** 2 for x, y in zip(_rgb(a), _rgb(b))) ** 0.5
+
+
+def couleur_decor(c1: str, candidates=()) -> str:
+    """Couleur 2 d'un decor qui aurait la couleur du corps : la plus eloignee des candidates (bobines), sinon contraste."""
+    pool = [c for c in candidates or [] if isinstance(c, str) and c.startswith("#") and _ecart(c, c1) > 60]
+    if pool:
+        return max(pool, key=lambda c: _ecart(c, c1))
+    r, g, b = _rgb(c1)
+    return "#f2f2ee" if 0.299 * r + 0.587 * g + 0.114 * b < 128 else "#1d1d1f"
+
+
+def decouper_couleurs(mesh, changements, couleur_depart: str):
+    """Maillage (pose sur z = 0) coupe aux hauteurs de changement de filament -> (tranches, couleurs), du bas au haut."""
+    from atelier.impression.changement_couleur import decouper_hauteur
+    ch = sorted((float(z), c) for z, c in changements if z is not None and c)
+    zmin, zmax = float(mesh.bounds[0][2]), float(mesh.bounds[1][2])
+    ch = [(z, c) for z, c in ch if zmin + 1e-3 < z < zmax - 1e-3]
+    if not ch:
+        return [mesh], [couleur_depart]
+    parts = decouper_hauteur(mesh, [z for z, _ in ch], [couleur_depart] + [c for _, c in ch])
+    return [m for m, _ in parts], [c for _, c in parts]
+
+
+def changements_meta(meta: dict) -> list:
+    """[(z_mm, couleur_vers)] des pauses de changement de couleur d'un .meta.json (K2 SE, cycle manuel)."""
+    out = []
+    for x in (meta or {}).get("pauses") or []:
+        if not isinstance(x, dict):
+            continue
+        cc = x.get("changement_couleur") if isinstance(x.get("changement_couleur"), dict) else None
+        if cc and cc.get("vers_hex"):
+            out.append((x.get("z_mm", cc.get("z_mm")), cc["vers_hex"], cc.get("de_hex")))   # z de la pause (milieu de couche)
+        elif x.get("type") == "couleur" and isinstance(x.get("vers"), dict) and x["vers"].get("couleur"):
+            out.append((x.get("z_mm"), x["vers"]["couleur"], (x.get("de") or {}).get("couleur")))
+    return [(float(z), v, d) for z, v, d in out if z is not None]
+
+
 # ================================================================== sources
 def _couleur_bobine(bobines, bid, defaut="#e8e3d8"):
     for b in bobines or []:
@@ -302,14 +355,23 @@ def maillages_job(dossier: Path, fichier: str = "", bobines=None, couleur: str |
         return [m for m, _ in ms], cols
     for nom in ("piece.stl",):
         if (dossier / nom).exists():
-            c = couleur
-            if not c and fichier:
+            c, meta = couleur, {}
+            metas = [dossier / f"{fichier}.meta.json"] if fichier else []
+            metas += sorted(dossier.glob("*.gcode.meta.json")) + sorted(dossier.glob("*.gcode.3mf.meta.json"))
+            for mf in metas:
                 try:
-                    meta = json.loads((dossier / f"{fichier}.meta.json").read_text(encoding="utf8"))
-                    c = meta.get("couleur")
+                    meta = json.loads(mf.read_text(encoding="utf8"))
+                    break
                 except (OSError, ValueError):
-                    pass
-            return [trimesh.load_mesh(dossier / nom, force="mesh")], [c or "#e8e3d8"]
+                    meta = {}
+            m = trimesh.load_mesh(dossier / nom, force="mesh")
+            ch = changements_meta(meta)
+            depart = (ch[0][2] if ch and ch[0][2] else None) or c or meta.get("couleur") or "#e8e3d8"
+            if not ch:
+                return [m], [c or meta.get("couleur") or "#e8e3d8"]
+            m = m.copy()
+            m.apply_translation([0, 0, -float(m.bounds[0][2])])       # repere plateau : z du changement
+            return decouper_couleurs(m, [(z, v) for z, v, _ in ch], depart)
     centres = sorted(dossier.glob("*.centre.stl"))
     if centres:
         return [trimesh.load_mesh(centres[0], force="mesh")], [couleur or "#e8e3d8"]

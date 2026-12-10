@@ -74,7 +74,7 @@ def monter(app, ctx):
     def controle_preparation(imp, job, fichier, detail, resume):
         d = ctx.lire()
         bes = besoins_de(d, imp["id"], job, fichier, detail, resume)
-        suivi.prevoir(imp["id"], job, fichier, bes)
+        suivi.prevoir(imp["id"], job, fichier, bes, (resume or {}).get("pauses"))
         from atelier.ateliers import modele as AT
         loc = AT.atelier_local(ctx.DATA)
         v = B.verifier(d, d.get("rentabilite"), bes, AT.atelier_imprimante(d, imp["id"], loc, ctx.DATA), loc)
@@ -264,7 +264,27 @@ def monter(app, ctx):
             cartes = _refs(galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500))
         except Exception:
             cartes = []
+        for c in cartes:                          # pauses programmees du fichier (.meta.json) : attente a separer du temps
+            try:
+                c["pauses_prevues"] = _pauses_fichier(svc.jobs_dir / str(c.get("job")) / f"{c.get('fichier')}.meta.json")
+            except Exception:
+                pass
         return H, H.construire(svc.journal.lire(2000), suivi._lire(), col.tout() if col else [], cartes, d, ateliers)
+
+    _cache_pauses: dict = {}
+
+    def _pauses_fichier(f):
+        try:
+            mt = f.stat().st_mtime_ns
+        except OSError:
+            return None
+        if _cache_pauses.get(f, (None,))[0] != mt:
+            try:
+                n = len([x for x in json.loads(f.read_text(encoding="utf8")).get("pauses") or [] if isinstance(x, dict)])
+            except (OSError, ValueError, AttributeError):
+                n = None
+            _cache_pauses[f] = (mt, n)
+        return _cache_pauses[f][1]
 
     @app.get("/api/impression/historique", dependencies=garde)
     def historique(n: int = 30, depuis: int = 0, machine: str | None = None, atelier: str | None = None,

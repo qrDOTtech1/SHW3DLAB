@@ -5,6 +5,14 @@
     collecte (data/bases/reglages_impression)   qualite, reglages, retour de l'utilisateur (reussie / ratee + raison / note)
     galerie  (cartes des fichiers tranches)      temps et grammes prevus, matiere, couleurs, produit
 
+TEMPS : temps_reel_s = debut -> fin (horloge murale), decoupe en
+    temps_machine_s   impression hors pauses et calibration : c'est LUI qui compare au temps prevu (ecart, Rentabilite)
+    temps_pause_s     attente humaine (pastille NFC, changement de fil) : mesuree par le suivi (phase lue a chaque etat),
+                      sinon deduite des pause -> reprise du journal ; None = inconnue (pause prevue mais non chronometree)
+    temps_calib_s     auto-test / nivellement vus pendant l'impression
+GRAMMES : grammes_reels = decompte des bobines a la fin ; sinon grammes_fin du suivi (prevu x part imprimee, source
+« prevu ») ; une impression sans fin vue n'a que ses grammes prevus.
+
 Rien n'est ecrit ici : lecture pure (le panneau de suivi de l'onglet Impression et ses tests). Le rapprochement se fait
 par (imprimante, fichier) et l'heure : un lancement du journal, la fiche du suivi qui a demarre dans les 2 min, le
 retour de la collecte lance dans les 2 min. Une impression vue seulement par le suivi (journal tronque) garde sa ligne.
@@ -127,8 +135,34 @@ def construire(journal: list, suivi: dict, collecte: list, cartes: list, etat: d
         prevu_g = sum(_num(x.get("grammes")) or 0 for x in f.get("besoins") or [] if isinstance(x, dict)) or \
             _num(carte.get("grammes"))
         reel_g = sum(_num(x.get("g")) or 0 for x in f.get("deduction") or [] if isinstance(x, dict)) or None
+        g_source = "deduction" if reel_g else None
+        if reel_g is None and _num(f.get("grammes_fin")):
+            reel_g, g_source = _num(f.get("grammes_fin")), "prevu"
         reel_s = (fin - _num(f.get("debut"))) if fin and _num(f.get("debut")) else \
             _num((retour or {}).get("temps_reel_s"))
+        # attente en pause : chronometree par le suivi, sinon pause -> reprise du journal, sinon inconnue si pause prevue
+        pause_s, calib_s, pause_source = None, _num(f.get("calib_s")) or 0.0, None
+        if "pause_s" in f:
+            pause_s, pause_source = _num(f.get("pause_s")) or 0.0, "suivi"
+            if f.get("phase") == "pause" and _num(f.get("phase_debut")) and not fin:
+                pause_s += max(0.0, now - _num(f["phase_debut"]))
+        if not pause_s:
+            ouv, tot, vu = None, 0.0, False
+            for x in evts:
+                if x.get("genre") == "pause" and (_ts(x) or 0) >= t:
+                    ouv = _ts(x)
+                elif x.get("genre") == "reprise" and ouv is not None:
+                    tot, ouv, vu = tot + max(0.0, (_ts(x) or ouv) - ouv), None, True
+            if vu:
+                pause_s, pause_source = tot, "journal"
+        n_pauses_prevues = _num(f.get("pauses_prevues")) or _num(carte.get("pauses_prevues"))   # fiche, sinon fichier
+        if pause_source is None and (pauses or n_pauses_prevues):
+            pause_s = None                              # il y a eu des pauses, mais leur duree n'a pas ete vue
+        elif pause_source is None:
+            pause_s, pause_source = 0.0, "aucune"
+        machine_s = None
+        if reel_s and pause_s is not None:
+            machine_s = max(0.0, reel_s - pause_s - calib_s)
         prevu_s = _num(carte.get("temps_s")) or _num(col.get("temps_tranche_s"))
         cout = None
         g_cout = reel_g if reel_g is not None else (prevu_g if resultat in ("reussie", "a_noter") else None)
@@ -140,7 +174,7 @@ def construire(journal: list, suivi: dict, collecte: list, cartes: list, etat: d
                     cf += (_num(x.get("g")) or 0) / 1000.0 * (_num(bobines.get(x.get("bobine"), {}).get("prix_kg")) or 20.0)
             elif g_cout:
                 cf = g_cout / 1000.0 * 20.0
-            cout = round(cf + ((reel_s or prevu_s or 0) / 3600.0) * cout_h, 2)
+            cout = round(cf + ((machine_s or reel_s or prevu_s or 0) / 3600.0) * cout_h, 2)
         m = _QUALITE.search(fichier or "")
         out.append({
             "id": f.get("id") or f"j{int(t * 1000):x}", "t": t, "date": datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
@@ -149,7 +183,9 @@ def construire(journal: list, suivi: dict, collecte: list, cartes: list, etat: d
             "produit": carte.get("projet_nom") or "", "reference": carte.get("reference") or "",
             "client": carte.get("client") or "", "entreprise": carte.get("entreprise") or "", "matiere": carte.get("matiere") or "", "couleurs": couleurs[:4],
             "qualite": col.get("qualite") if col.get("qualite") not in (None, "?") else (m["q"] if m else ""),
-            "temps_prevu_s": prevu_s, "temps_reel_s": reel_s, "grammes_prevus": round(prevu_g, 1) if prevu_g else None,
+            "temps_prevu_s": prevu_s, "temps_reel_s": reel_s, "temps_machine_s": machine_s, "temps_pause_s": pause_s,
+            "temps_calib_s": calib_s or None, "pause_source": pause_source,
+            "pauses_prevues": int(n_pauses_prevues) if n_pauses_prevues else None, "grammes_source": g_source, "grammes_prevus": round(prevu_g, 1) if prevu_g else None,
             "grammes_reels": round(reel_g, 1) if reel_g else None, "cout": cout, "resultat": resultat,
             "resultat_txt": RESULTATS[resultat], "statut_suivi": f.get("statut"), "progression": f.get("progression"),
             "raison": (retour or {}).get("raison"), "note": (retour or {}).get("note"), "collecte_id": col.get("id"),
@@ -195,13 +231,19 @@ def chiffres(lignes: list, maintenant: float | None = None) -> dict:
     L = filtrer(lignes, periode="semaine", maintenant=maintenant)
     jugees = [x for x in L if x["resultat"] in ("reussie", "ratee", "a_noter")]
     ok = sum(1 for x in jugees if x["resultat"] in ("reussie", "a_noter"))
-    h = sum(x["temps_reel_s"] or 0 for x in L) / 3600.0
-    g = sum(x["grammes_reels"] or 0 for x in L)
-    ecarts = [(x["temps_reel_s"] - x["temps_prevu_s"]) / x["temps_prevu_s"] for x in L
-              if x["resultat"] in ("reussie", "a_noter") and x["temps_reel_s"] and x["temps_prevu_s"]]
+    h = sum(x.get("temps_machine_s") or 0 for x in L) / 3600.0      # attente inconnue : hors heures machine
+    attente = sum(x.get("temps_pause_s") or 0 for x in L) / 3600.0
+    sans_attente = sum(1 for x in L if x["temps_reel_s"] and x.get("temps_pause_s") is None)
+    g_mes = sum(x["grammes_reels"] or 0 for x in L if x.get("grammes_source") == "deduction")
+    g_prevu = sum((x["grammes_reels"] if x.get("grammes_source") == "prevu" else x["grammes_prevus"]) or 0
+                  for x in L if x.get("grammes_source") != "deduction" and x["resultat"] != "annulee")
+    # ecart prevu / reel sur le temps MACHINE (hors attente en pause) : une pause non chronometree est ecartee
+    ecarts = [(x["temps_machine_s"] - x["temps_prevu_s"]) / x["temps_prevu_s"] for x in L
+              if x["resultat"] in ("reussie", "a_noter") and x.get("temps_machine_s") and x["temps_prevu_s"]]
     return {"impressions": len(L), "jugees": len(jugees), "reussite_pct": round(100 * ok / len(jugees)) if jugees else None,
-            "heures": round(h, 1), "grammes": round(g), "ecart_temps_pct": round(100 * sum(ecarts) / len(ecarts), 1)
-            if ecarts else None, "ecart_n": len(ecarts)}
+            "heures": round(h, 1), "heures_pause": round(attente, 1), "pause_inconnue_n": sans_attente,
+            "grammes": round(g_mes), "grammes_mesures": round(g_mes), "grammes_prevus": round(g_prevu),
+            "ecart_temps_pct": round(100 * sum(ecarts) / len(ecarts), 1) if ecarts else None, "ecart_n": len(ecarts)}
 
 
 ETAPES = {"preparation": "Préparation vérifiée", "televersement": "Fichier envoyé", "lancement": "Impression lancée",

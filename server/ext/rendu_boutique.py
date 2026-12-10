@@ -75,7 +75,7 @@ def monter(app, ctx):
     def objets_c3d(objets):
         import trimesh
         from atelier.noyau.c3d import transformer
-        ms, cols = [], []
+        ms, cols, objets_utiles = [], [], []
         for o in objets or []:
             if o.get("trou"):
                 continue
@@ -87,13 +87,43 @@ def monter(app, ctx):
             if not f.exists():
                 raise HTTPException(404, "objet introuvable")
             ms.append(transformer(trimesh.load(f, force="mesh", process=False), o.get("matrice")))
+            objets_utiles.append(o)
             c = o.get("couleur")
             cols.append(c if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) else RB._couleur_bobine(bobines(), o.get("bobine")))
         if ms:                                       # posee sur z = 0
             zmin = min(float(m.bounds[0][2]) for m in ms)
             for m in ms:
                 m.apply_translation([0, 0, -zmin])
-        return ms, cols
+        return couleurs_elements(objets_utiles, ms, cols)
+
+    def couleurs_elements(objs, ms, cols):
+        """Couleur de CHAQUE element : decor (role details) de la couleur du corps -> couleur 2 lisible ; objet a
+        changement de filament a la hauteur (generateur, mode « hauteur ») -> coupe, dessus en couleur 2."""
+        palette = [b.get("couleur") for b in bobines() if b.get("couleur")]
+        info = []
+        for o in objs:
+            pr = o.get("params") if isinstance(o.get("params"), dict) else {}
+            imp = pr.get("_impression") if isinstance(pr.get("_impression"), dict) else {}
+            info.append({"lot": o.get("lot") or pr.get("_lot"), "role": o.get("role") or pr.get("_role"),
+                         "z": o.get("changement_couleur_z") or imp.get("changement_couleur_z") or []})
+        corps = {x["lot"]: c for x, c in zip(info, cols) if x["lot"] and x["role"] != "details"}
+        deco = {x["lot"]: c for x, c in zip(info, cols) if x["lot"] and x["role"] == "details"}
+        out_m, out_c = [], []
+        for x, m, c in zip(info, ms, cols):
+            if x["role"] == "details" and x["lot"] in corps and c == corps[x["lot"]]:
+                c = RB.couleur_decor(corps[x["lot"]], palette)
+            zs = [float(z) for z in (x["z"] if isinstance(x["z"], list) else [x["z"]]) if isinstance(z, (int, float))]
+            if zs and x["role"] != "details":
+                c2 = deco.get(x["lot"])
+                c2 = c2 if c2 and c2 != c else RB.couleur_decor(c, palette)
+                base = float(m.bounds[0][2])
+                parts, pc = RB.decouper_couleurs(m, [(base + z, c2) for z in zs], c)
+                out_m += parts
+                out_c += pc
+                continue
+            out_m.append(m)
+            out_c.append(c)
+        return out_m, out_c
 
     def projet(pid):
         if not _ID.fullmatch(pid or ""):
@@ -109,7 +139,10 @@ def monter(app, ctx):
 
     def source_projet(pid):
         p, objs = projet(pid)
-        cle = hashlib.sha1(json.dumps([pid, [(o.get("fichier"), o.get("matrice"), o.get("bobine")) for o in objs],
+        cle = hashlib.sha1(json.dumps([pid, [(o.get("fichier"), o.get("matrice"), o.get("bobine"),
+                                              ((o.get("params") or {}) if isinstance(o.get("params"), dict) else {}).get("_role"),
+                                              ((((o.get("params") or {}) if isinstance(o.get("params"), dict) else {})
+                                                .get("_impression") or {}).get("changement_couleur_z"))) for o in objs],
                                        [(b.get("id"), b.get("couleur")) for b in bobines()], RB.VERSION]).encode()).hexdigest()[:20]
         return cle, (lambda: objets_c3d(objs))
 

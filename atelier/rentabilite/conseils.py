@@ -62,12 +62,19 @@ def impressions_suivies(suivi: dict | None, rent: dict, t: datetime) -> list:
         if not isinstance(f, dict) or f.get("statut") not in ("terminee", "arretee"):
             continue
         debut, fin = _num(f.get("debut")), _num(f.get("fin"))
-        duree = (fin - debut) if (debut and fin and fin > debut) else None
+        murale = (fin - debut) if (debut and fin and fin > debut) else None
+        # temps MACHINE : sans l'attente en pause (pastille, changement de fil) ni la calibration chronometrees par le
+        # suivi ; une pause prevue mais non chronometree (ancienne fiche) rend la duree inconnue plutot que fausse
+        duree = murale
+        if murale and "pause_s" in f:
+            duree = max(0.0, murale - (_num(f.get("pause_s")) or 0.0) - (_num(f.get("calib_s")) or 0.0))
+        elif murale and _num(f.get("pauses_prevues")):
+            duree = None
         g = sum(_num(x.get("g")) or 0.0 for x in f.get("deduction") or [] if isinstance(x, dict))
         cid = jobs.get(str(f.get("job") or ""))
         out.append({"imprimante": f.get("imprimante"), "imprimante_nom": f.get("imprimante_nom") or f.get("imprimante"),
                     "candidat": cid, "produit": noms.get(cid) or f.get("fichier") or "?", "fichier": f.get("fichier"),
-                    "ok": f.get("statut") == "terminee", "duree_s": duree, "grammes": g or None,
+                    "ok": f.get("statut") == "terminee", "duree_s": duree, "duree_murale_s": murale, "grammes": g or None,
                     "bobines": [x.get("bobine") for x in f.get("deduction") or [] if isinstance(x, dict)],
                     "date": datetime.fromtimestamp(fin) if fin else None})
     return out

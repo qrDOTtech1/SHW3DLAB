@@ -5,7 +5,9 @@ d'une imprimante est lu a la demande (Service.etat -> crochet apres_etat) : ongl
 lancement... Une impression dont personne ne regarde la fin est constatee a la lecture suivante.
 
     lancement (Service.apres_lancement)   -> une fiche « en_cours » avec les grammes prevus par bobine
-    etat lu : occupee                     -> progression retenue
+    etat lu : occupee                     -> progression retenue ; PHASE (impression / pause / calibration) chronometree
+                                             a chaque lecture : passage en pause -> reprise = temps d'ATTENTE humaine
+                                             (pastille NFC, changement de fil), separe du temps machine
     etat lu : libre / erreur apres occupee -> « terminee » (100 %) ou « arretee » (progression atteinte) :
                                              decompte des grammes (bobines.py, par le rappel `deduire`) puis, dans un fil
                                              unique et ponctuel, UNE image de la camera (pilote.photo(), lecture seule)
@@ -32,6 +34,7 @@ class Suivi:
         self.attacher = attacher            # f(fiche) : rattache la photo au retour qualite (collecte)
         self._verrou = threading.RLock()
         self._prevus: dict = {}             # (imprimante, job, fichier) -> besoins calcules a la preparation
+        self._pauses_prevues: dict = {}     # (imprimante, job, fichier) -> pauses programmees lues dans le fichier
         self.fils: list = []                # fils de photo lances (les tests les attendent)
 
     # ------------------------------------------------------------ stockage
@@ -54,17 +57,22 @@ class Suivi:
         tmp.replace(self.fichier)
 
     # ------------------------------------------------------------ cycle
-    def prevoir(self, iid: str, job: str, fichier: str, besoins: list):
+    def prevoir(self, iid: str, job: str, fichier: str, besoins: list, pauses: int | None = None):
         with self._verrou:
             self._prevus[(iid, job, fichier)] = besoins
+            if pauses is not None:
+                self._pauses_prevues[(iid, job, fichier)] = int(pauses)
 
     def lancement(self, imp: dict, job: str | None, fichier: str, besoins: list | None = None) -> dict:
         with self._verrou:
             b = self._prevus.pop((imp.get("id"), job, fichier), None)
+            pp = self._pauses_prevues.pop((imp.get("id"), job, fichier), None)
             fiche = {"id": uuid.uuid4().hex[:12], "imprimante": imp.get("id"), "imprimante_nom": imp.get("nom"),
                      "modele": imp.get("modele"), "job": job, "fichier": fichier, "debut": time.time(),
                      "besoins": besoins if besoins is not None else (b or []), "statut": "en_cours", "vu_occupee": False,
-                     "progression": None, "fin": None, "deduction": [], "photo": None, "photo_erreur": None}
+                     "progression": None, "fin": None, "deduction": [], "photo": None, "photo_erreur": None,
+                     "pauses_prevues": pp, "phase": None, "phase_debut": None, "pause_s": 0.0, "calib_s": 0.0,
+                     "pauses_vues": 0}
             d = self._lire()
             ancienne = d["en_cours"].pop(imp.get("id"), None)
             if ancienne:                                   # relancee sans que la fin ait ete vue : on la classe telle quelle
@@ -84,6 +92,32 @@ class Suivi:
             return "terminee"
         return None
 
+    @staticmethod
+    def _phase(e: dict) -> str:
+        txt = f"{e.get('phrase') or ''} {e.get('etat_brut') or ''} {e.get('etape') or ''}".lower()
+        if "pause" in txt:
+            return "pause"
+        if "auto-test" in txt or "nivellement" in txt or "calibr" in txt:
+            return "calibration"
+        return "impression"
+
+    @staticmethod
+    def _chrono(f: dict, phase: str | None, t: float) -> bool:
+        """Ferme la phase en cours (son temps va a pause_s / calib_s) et ouvre `phase`. Le temps entre deux lectures est
+        compte a la phase lue en premier : precision = intervalle des lectures (5 s onglet ouvert)."""
+        if f.get("phase") == phase:
+            return False
+        if f.get("phase") and f.get("phase_debut"):
+            dt = max(0.0, t - float(f["phase_debut"]))
+            if f["phase"] == "pause":
+                f["pause_s"] = round(float(f.get("pause_s") or 0) + dt, 1)
+            elif f["phase"] == "calibration":
+                f["calib_s"] = round(float(f.get("calib_s") or 0) + dt, 1)
+        if phase == "pause":
+            f["pauses_vues"] = int(f.get("pauses_vues") or 0) + 1
+        f["phase"], f["phase_debut"] = phase, (t if phase else None)
+        return True
+
     def observer(self, imp: dict, e: dict, pilote=None) -> dict | None:
         """Appele a chaque lecture d'etat. Renvoie la fiche si l'impression vient de finir."""
         iid = imp.get("id")
@@ -95,7 +129,8 @@ class Suivi:
             dispo = e.get("disponibilite")
             if dispo == "occupee":
                 p = e.get("progression_pct")
-                if not f["vu_occupee"] or (p is not None and p != f["progression"]):
+                change = "phase_debut" in f and self._chrono(f, self._phase(e), time.time())
+                if not f["vu_occupee"] or (p is not None and p != f["progression"]) or change:
                     f["vu_occupee"], f["progression"] = True, p if p is not None else f["progression"]
                     self._ecrire(d)
                 return None
@@ -106,7 +141,11 @@ class Suivi:
                 return None                               # pas encore demarree (etat libre lu juste apres le lancement)
             issue = issue or ("terminee" if (f["progression"] or 0) >= 99 else "arretee")
             facteur = 1.0 if issue == "terminee" else max(0.0, min(1.0, (f["progression"] or 0) / 100.0))
-            f.update(statut=issue, fin=time.time(), facteur=facteur)
+            if "phase_debut" in f:
+                self._chrono(f, None, time.time())
+            f.update(statut=issue, fin=time.time(), facteur=facteur,
+                     grammes_fin=round(sum(float(x.get("grammes") or 0) for x in f.get("besoins") or []
+                                           if isinstance(x, dict)) * facteur, 1) or None)
             d["en_cours"].pop(iid, None)
             d["fini"].append(f)
             self._ecrire(d)

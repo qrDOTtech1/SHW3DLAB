@@ -76,7 +76,9 @@ ok(len(H.filtrer(L, q="clé")) == 2, "recherche par nom")
 
 c = H.chiffres(L, NOW)
 ok(c["impressions"] == 4 and c["jugees"] == 2 and c["reussite_pct"] == 100, f"chiffres {c}")
-ok(c["grammes"] == 37 and c["ecart_temps_pct"] == 55.0, f"grammes / ecart {c}")
+# f1 : 3299 s murales - 100 s de pause (journal pause -> reprise) = 3199 s machine pour 3000 prevues ; f9 : +100 %
+ok(c["grammes"] == 37 and c["ecart_temps_pct"] == 53.3, f"grammes / ecart sur le temps machine {c}")
+ok(a["temps_pause_s"] == 100 and a["pause_source"] == "journal" and a["temps_machine_s"] == 3199, "pause du journal")
 
 d = H.detail(a)
 etapes = [x["etape"] for x in d["chronologie"]]
@@ -87,4 +89,52 @@ ok(not any(k.startswith("_") for k in d) and not any(x.get("fichier") == "boite_
    "journal brut propre a l'impression")
 ok(all(not k.startswith("_") for k in H.publique(a)), "publique sans champs internes")
 ok(H.construire([], {}, [], [], None, None, NOW) == [], "vide")
+
+# ---- temps machine / attente en pause / grammes : cas de la carte NFC Standard (21 min prevues, 1 h 15 murales)
+import tempfile  # noqa: E402
+B = NOW - 3 * 3600
+from atelier.impression.suivi import Suivi  # noqa: E402
+import atelier.impression.suivi as SM  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    horloge = [B + 1000.0]
+    _vrai_time = SM.time.time
+    SM.time.time = lambda: horloge[0]
+    su = Suivi(Path(tmp))
+    su.prevoir("k2", "jn", "carte_std.gcode", [{"bobine": None, "grammes": 9.0}], pauses=1)
+    imp = {"id": "k2", "nom": "K2"}
+    su.lancement(imp, "jn", "carte_std.gcode")
+    etats = [(1010, "occupee", "Impression en cours", 5), (1200, "occupee", "Auto-test en cours (40 %)", None),
+             (1260, "occupee", "Impression en cours", 10), (1500, "occupee", "En pause", 30),
+             (1500 + 3240, "occupee", "Impression en cours", 31), (1000 + 4500, "libre", "Prête (dernière impression terminée)", 100)]
+    for t, dispo, phrase, pct in etats:
+        horloge[0] = B + float(t)
+        su.observer(imp, {"disponibilite": dispo, "phrase": phrase, "progression_pct": pct,
+                          "etat_brut": "FINISH" if dispo == "libre" else None})
+    SM.time.time = _vrai_time
+    fi = su._lire()["fini"][-1]
+    ok(fi["pause_s"] == 3240 and fi["calib_s"] == 60 and fi["pauses_vues"] == 1 and fi["pauses_prevues"] == 1,
+       f"suivi : pause et calibration chronometrees {fi}")
+    ok(fi["grammes_fin"] == 9.0 and fi["deduction"] == [], "grammes de fin gardes meme sans bobine connue")
+    CN = [{"job": "jn", "fichier": "carte_std.gcode", "nom": "Carte NFC", "temps_s": 21 * 60, "grammes": 9}]
+    Ln = H.construire([], su._lire(), [], CN, {}, {}, B + 5600)
+    x = Ln[0]
+    ok(x["temps_reel_s"] == 4500 and x["temps_pause_s"] == 3240 and x["temps_machine_s"] == 4500 - 3240 - 60,
+       f"temps machine = mural - pause - calibration {x['temps_machine_s']}")
+    ok(x["grammes_reels"] == 9.0 and x["grammes_source"] == "prevu", "grammes de fin (source prevu) remontes")
+    cn = H.chiffres(Ln, B + 5600)
+    ok(cn["ecart_temps_pct"] == round(100 * (1200 - 1260) / 1260, 1) and cn["heures_pause"] == 0.9,
+       f"ecart sur le temps machine, attente a part {cn}")
+    ok(cn["grammes"] == 0 and cn["grammes_prevus"] == 9, "en-tete : 0 g mesure mais 9 g prevus (jamais 0 trompeur)")
+    # ancienne fiche : pause prevue mais non chronometree -> inconnue, hors ecart
+    vieux = {"fini": [{"id": "v1", "imprimante": "k2", "job": "jn", "fichier": "carte_std.gcode", "debut": B + 1000.0,
+                       "fin": B + 5500.0, "statut": "terminee", "pauses_prevues": 1, "besoins": []}], "en_cours": {}}
+    y = H.construire([], vieux, [], CN, {}, {}, B + 5600)[0]
+    ok(y["temps_pause_s"] is None and y["temps_machine_s"] is None, "pause non chronometree : inconnue")
+    cy = H.chiffres([y], B + 5600)
+    ok(cy["ecart_temps_pct"] is None and cy["pause_inconnue_n"] == 1, "hors ecart et signalee")
+    from atelier.rentabilite import conseils as CO  # noqa: E402
+    from datetime import datetime as _dt  # noqa: E402
+    ls = CO.impressions_suivies(su._lire(), {}, _dt.now())
+    ok(ls[0]["duree_s"] == 1200 and ls[0]["duree_murale_s"] == 4500, "Rentabilite : temps machine")
+    ok(CO.impressions_suivies(vieux, {}, _dt.now())[0]["duree_s"] is None, "Rentabilite : pause inconnue -> pas de duree")
 print(f"test_historique : {OK} verifications OK")

@@ -285,7 +285,7 @@ async function journal(plus) {
       <div class="imp-outils"><input id="hi-q" type="search" placeholder="Rechercher (nom, référence, client)…">
         <select data-hf="periode"><option value="">Toute période</option><option value="aujourdhui">Aujourd’hui</option><option value="semaine">7 derniers jours</option><option value="mois">30 derniers jours</option></select>
         <select data-hf="machine"></select><select data-hf="atelier"></select><select data-hf="produit"></select><select data-hf="client"></select><select data-hf="resultat"></select></div>
-      <table class="imp-tab hi-tab"><thead><tr><th></th><th>Fichier</th><th>Machine</th><th>Matière</th><th>Qualité</th><th>Temps prévu / réel</th><th>Grammes prévus / réels</th><th>Coût</th><th>Résultat</th><th>Note</th><th>Faits</th></tr></thead><tbody id="hi-liste"></tbody></table>
+      <table class="imp-tab hi-tab"><thead><tr><th></th><th>Fichier</th><th>Machine</th><th>Matière</th><th>Qualité</th><th>Temps prévu / machine</th><th>Grammes prévus / réels</th><th>Coût</th><th>Résultat</th><th>Note</th><th>Faits</th></tr></thead><tbody id="hi-liste"></tbody></table>
       <div id="hi-plus"></div><div id="hi-fiche"></div>`;
     let tq; $('#hi-q').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { H.f.q = e.target.value; journal(); }, 250); };
     z.querySelectorAll('[data-hf]').forEach(s => s.onchange = () => { H.f[s.dataset.hf] = s.value; journal(); });
@@ -300,7 +300,7 @@ async function journal(plus) {
   let r; try { r = await api('/api/impression/historique?' + p); } catch (e) { $('#hi-liste').innerHTML = `<tr><td colspan="11" class="mute">Suivi indisponible : ${esc(e.message)}</td></tr>`; return; }
   H.lignes = plus ? [...H.lignes, ...r.lignes] : r.lignes; H.total = r.total;
   const c = r.chiffres;
-  $('#hi-chiffres').innerHTML = `<span><b>${c.impressions}</b> impression(s) sur 7 jours</span><span>Réussite <b>${c.reussite_pct == null ? '–' : c.reussite_pct + ' %'}</b>${c.jugees ? ` <span class="mute">(${c.jugees} jugée(s))</span>` : ''}</span><span><b>${c.heures} h</b> machine</span><span><b>${c.grammes} g</b> de filament</span><span>Écart temps prévu/réel <b>${c.ecart_temps_pct == null ? '–' : (c.ecart_temps_pct > 0 ? '+' : '') + c.ecart_temps_pct + ' %'}</b></span>`;
+  $('#hi-chiffres').innerHTML = `<span><b>${c.impressions}</b> impression(s) sur 7 jours</span><span>Réussite <b>${c.reussite_pct == null ? '–' : c.reussite_pct + ' %'}</b>${c.jugees ? ` <span class="mute">(${c.jugees} jugée(s))</span>` : ''}</span><span><b>${c.heures} h</b> machine${c.heures_pause ? ` <span class="mute">+ ${c.heures_pause} h d’attente en pause</span>` : ''}${c.pause_inconnue_n ? ` <span class="mute" title="Pause prévue mais non chronométrée (impression d’avant le suivi des pauses)">(${c.pause_inconnue_n} attente(s) inconnue(s))</span>` : ''}</span><span>${c.grammes || !c.grammes_prevus ? `<b>${c.grammes} g</b> de filament${c.grammes_prevus ? ` <span class="mute">+ ${c.grammes_prevus} g prévus</span>` : ''}` : `<b>${c.grammes_prevus} g</b> de filament <span class="mute">(prévu, pas encore décompté)</span>`}</span><span title="Temps machine (hors attente en pause et calibration) comparé au temps prévu">Écart temps prévu/machine <b>${c.ecart_temps_pct == null ? '–' : (c.ecart_temps_pct > 0 ? '+' : '') + c.ecart_temps_pct + ' %'}</b></span>`;
   const opt = (k, tous, L) => { const s = $(`[data-hf="${k}"]`); s.innerHTML = `<option value="">${tous}</option>` + L.map(([v, t]) => `<option value="${esc(v)}" ${v === H.f[k] ? 'selected' : ''}>${esc(t)}</option>`).join(''); };
   opt('machine', 'Toutes machines', r.choix.machines); opt('atelier', 'Tous ateliers', r.choix.ateliers.map(a => [a, a]));
   opt('produit', 'Tous produits', r.choix.produits.map(a => [a, a])); opt('client', 'Tous clients', (r.choix.clients || []).map(a => [a, a])); opt('resultat', 'Tous résultats', Object.entries(r.choix.resultats));
@@ -313,6 +313,12 @@ function mini(x) {
   if (!x.job) return '';
   return `<img class="hi-mini" loading="lazy" alt="" src="/api/impression/vignette/${encodeURIComponent(x.job)}/${encodeURIComponent(x.fichier)}${x.couleurs[0] ? '?couleur=' + encodeURIComponent(x.couleurs[0]) : ''}" onerror="this.remove()">`;
 }
+function tps(x) {                               // temps prevu / temps MACHINE (hors attente en pause), attente a part
+  const m = x.temps_machine_s != null ? x.temps_machine_s : (x.temps_pause_s == null && x.temps_reel_s ? null : x.temps_reel_s);
+  const att = x.temps_pause_s ? `<br><span class="mute">+ ${hm(x.temps_pause_s)} en pause</span>` : x.temps_reel_s && x.temps_pause_s == null ? `<br><span class="mute" title="Pause prévue, durée non chronométrée">${hm(x.temps_reel_s)} au total, pause inconnue</span>` : '';
+  const cal = x.temps_calib_s ? `<br><span class="mute">+ ${hm(x.temps_calib_s)} calibration</span>` : '';
+  return `${hm(x.temps_prevu_s)} / <b>${hm(m)}</b>${att}${cal}`;
+}
 function ligne(x) {
   const res = x.resultat === 'en_cours' && x.progression != null ? `En cours ${x.progression} %` : x.resultat_txt + (x.raison ? ` : ${H.raisons?.[x.raison] || x.raison}` : '');
   const note = x.note ? '★'.repeat(x.note) + '☆'.repeat(5 - x.note) : x.a_noter ? `<span class="hi-noter" title="Noter en un clic (réussie)">${[1, 2, 3, 4, 5].map(n => `<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="${n}">${n}★</button>`).join('')}<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="ratee">Ratée</button></span>` : '–';
@@ -321,7 +327,7 @@ function ligne(x) {
     <td>${mini(x)}</td><td><b>${esc(x.nom)}</b><br><span class="mute">${esc(x.date || '')}${x.produit ? ' · ' + esc(x.produit) : ''}${x.reference ? ' · ' + esc(x.reference) : ''}</span></td>
     <td>${esc(x.imprimante_nom || '')}${x.atelier ? `<br><span class="mute">${esc(x.atelier)}</span>` : ''}</td>
     <td>${x.couleurs.map(c => `<i class="imp-pt" style="background:${esc(c)}"></i>`).join('')} ${esc(x.matiere || '')}</td><td>${esc(x.qualite || '–')}</td>
-    <td>${hm(x.temps_prevu_s)} / <b>${hm(x.temps_reel_s)}</b></td><td>${gr(x.grammes_prevus)} / <b>${gr(x.grammes_reels)}</b></td>
+    <td>${tps(x)}</td><td>${gr(x.grammes_prevus)} / <b>${x.grammes_source === 'prevu' ? `<span title="Aucune bobine décomptée : grammes prévus × part imprimée">≈${gr(x.grammes_reels)}</span>` : gr(x.grammes_reels)}</b></td>
     <td>${x.cout == null ? '–' : x.cout.toFixed(2) + ' €'}</td><td><span class="imp-pas ${RCLS[x.resultat] || ''}">${esc(res)}</span></td><td>${note}</td><td class="mute">${esc(faits)}</td></tr>`;
 }
 async function changerClient(job) {            // client / entreprise d'une piece (reference gardee) ; rend true si change
@@ -347,7 +353,7 @@ async function fiche(id) {
   const regl = Object.entries({ ...d.reglages, ...d.options }).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
   z.innerHTML = `<div class="imp-recap"><button class="imp2-x" style="float:right" id="hi-x">✕</button><h3>${esc(d.nom)} · ${esc(d.imprimante_nom || '')}</h3>
     ${d.reference ? `<p><b>${esc(d.reference)}</b> · Client : ${esc([d.client, d.entreprise].filter(Boolean).join(' · ') || '—')} ${d.job ? `<button class="rt-lien" id="hi-cli">Modifier le client</button>` : ''}</p>` : ''}
-    <p>${esc(d.resultat_txt)} · ${hm(d.temps_prevu_s)} prévu / ${hm(d.temps_reel_s)} réel · ${gr(d.grammes_prevus)} prévus / ${gr(d.grammes_reels)} réels${d.cout != null ? ` · ${d.cout.toFixed(2)} €` : ''}</p>
+    <p>${esc(d.resultat_txt)} · ${hm(d.temps_prevu_s)} prévu / ${hm(d.temps_machine_s)} d’impression machine · ${d.temps_pause_s == null ? (d.temps_reel_s ? 'attente en pause inconnue' : '') : hm(d.temps_pause_s) + ' en pause (attente)'}${d.temps_calib_s ? ' · ' + hm(d.temps_calib_s) + ' de calibration' : ''} · ${hm(d.temps_reel_s)} au total · ${gr(d.grammes_prevus)} prévus / ${gr(d.grammes_reels)} ${d.grammes_source === 'prevu' ? 'estimés (aucune bobine décomptée)' : 'réels'}${d.cout != null ? ` · ${d.cout.toFixed(2)} €` : ''}</p>
     <h4>Chronologie</h4><ol>${d.chronologie.map(c => `<li><span class="mute">${esc(h(c.t))}</span> <b>${esc(c.etape)}</b>${c.texte ? ' : ' + esc(c.texte) : ''}</li>`).join('') || '<li class="mute">rien au journal</li>'}</ol>
     ${regl.length ? `<h4>Réglages utilisés</h4><p>${regl.map(([k, v]) => `${esc(k)} = <b>${esc(v)}</b>`).join(' · ')}</p>` : ''}
     ${d.deduction.length ? `<p class="mute">${d.deduction.map(x => `−${x.g} g ${esc(x.nom)}`).join(' · ')}</p>` : ''}

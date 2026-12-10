@@ -89,3 +89,4 @@
 #tab-imprimante > * { width: 100%; box-sizing: border-box; }
 #plateaux-prepares { max-width: none; }
 #impression .imp-grille > .panel:has(#imp-fichiers) { grid-column: span 2; }
+#impression .imp-outils select{width:auto;flex:0 1 auto;min-width:0;max-width:200px;margin:0;padding:5px 6px;font-size:12.5px}#impression .imp-outils input{margin:0}
