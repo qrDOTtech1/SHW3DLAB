@@ -139,9 +139,67 @@
 "issue": "terminee",
 "date": 1796931451.1471307
 }
+},
+{
+"id": "a8f5a00ba8a3",
+"lance": 1796939191.7896333,
+"poste": "SUPER",
+"modele": "creality_k2se",
+"imprimante": "k2se",
+"qualite": "fine",
+"fonction": "deco",
+"source": "regles",
+"reglages": {
+"qualite": "fine",
+"couche_mm": 0.12,
+"parois": 3,
+"dessus": 7,
+"dessous": 7,
+"remplissage_pct": 100,
+"motif": "lignes",
+"supports": "aucun",
+"bordure_mm": 0.0,
+"vitesse_facteur": 0.7,
+"premiere_couche_lente": true,
+"lissage": false,
+"joint": "cache",
+"matiere": "PLA"
+},
+"traits": {
+"dimensions_mm": [
+85.0,
+55.0,
+2.36
+],
+"hauteur_mm": 2.36,
+"volume_cm3": 9.144,
+"surface_cm2": 119.98,
+"surface_plateau_cm2": 46.26,
+"contact_pct": 99.0,
+"elancement": 0.03,
+"surplombs_cm2": 8.64,
+"surplombs_pct": 7.2,
+"ponts_cm2": 8.64,
+"epaisseur_min_mm": 0.35,
+"parois_fines_pct": 26.0,
+"petits_details_pct": 69.0,
+"corps": 38,
+"etanche": true,
+"triangles": 17392
+},
+"estimation": {
+"temps_s": 1376,
+"grammes": 11.3,
+"cout_eur": 0.28,
+"couches": 19,
+"methode": "estimation"
+},
+"temps_tranche_s": 2729,
+"fichier": "piece_fine.gcode",
+"retour": null
 }
 ],
-"date": 1796934794.587808,
+"date": 1796939191.7896333,
 "poste": "SUPER",
 "version": 1
 }
