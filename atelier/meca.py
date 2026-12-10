@@ -1290,8 +1290,9 @@ CATALOGUE["turbine"] = {"nom": "Turbine à hélices", "cat": "Projets", "fn": _t
 
 
 # ================================================================== PROJET : Carénage K2 SE (plexi, charnière en place, GoPro, filtre)
-def _carenage_k2(p: dict):
-    from atelier.projets.carenage_k2.v1_0 import carenage_k2
+def _carenage_k2(p: dict, version="v1_1"):
+    import importlib
+    carenage_k2 = importlib.import_module("atelier.projets.carenage_k2." + version).carenage_k2
     from atelier.noyau.c3d import vers_trimesh
     pieces, info = carenage_k2(p)
     out = [vers_trimesh(s) for s in pieces.values()]       # deja dans le sens d'impression (sans support)
@@ -1300,9 +1301,10 @@ def _carenage_k2(p: dict):
 
 
 CATALOGUE["carenage_k2"] = {"nom": "Carénage K2 SE", "cat": "Projets", "fn": _carenage_k2,
-    "description": "Fermer la K2 SE avec des plaques de plexi : pattes pincées (ou M3), charnière imprimée en place pour la porte transparente, loquets à aimants, support GoPro inclinable, boîtier de filtration (microfibre / éponge) + ventilateur 40/60/80. PETG conseillé.",
+    "description": "v1.1 : + rehausse (top hat) pour la chaîne et le tube PTFE : 4 coins vissés sur les trous d'usine, éclisses, passe-tube. Fermer la K2 SE avec des plaques de plexi : pattes pincées (ou M3), charnière imprimée en place pour la porte transparente, loquets à aimants, support GoPro inclinable, boîtier de filtration (microfibre / éponge) + ventilateur 40/60/80. PETG conseillé.",
     "couleurs": {"patte_plexi": "#3a3f4b", "charniere": "#ff6a13", "loquet_aimant_porte": "#ff6a13", "loquet_aimant_cadre": "#3a3f4b",
-                 "gopro_base": "#3a3f4b", "gopro_bras": "#ff6a13", "filtre_boitier": "#3a3f4b", "filtre_cassette": "#c9ced6", "filtre_grille": "#c9ced6"},
+                 "gopro_base": "#3a3f4b", "gopro_bras": "#ff6a13", "filtre_boitier": "#3a3f4b", "filtre_cassette": "#c9ced6", "filtre_grille": "#c9ced6",
+                 "rehausse_coin": "#3a3f4b", "rehausse_eclisse": "#3a3f4b", "passe_tube": "#ff6a13"},
     "champs":
     _g("Plexi", _c("pl_e", "Épaisseur plexi opaque (A MESURER)", 1.0, 0.8, 6, 0.1), _c("pl_e_porte", "Épaisseur plexi transparent / porte (A MESURER)", 2.0, 0.8, 6, 0.1),
        _c("jeu_plexi", "Jeu dans les rainures", 0.25, 0.05, 0.6, 0.05), _c("prof_plexi", "Profondeur de prise du plexi", 10, 5, 20, 0.5),
@@ -1317,7 +1319,18 @@ CATALOGUE["carenage_k2"] = {"nom": "Carénage K2 SE", "cat": "Projets", "fn": _c
        _c("aimant_d", "Aimant : diamètre", 10, 4, 20, 0.5), _c("aimant_h", "Aimant : épaisseur", 3, 1, 6, 0.5)) +
     _g("GoPro", _c("gopro_bras", "Longueur du bras", 40, 30, 120, 1)) +
     _g("Filtration", _c("ventilateur", "Ventilateur PC (mm)", "60", type_="choix", options=["40", "60", "80"]),
-       _c("filtre_e", "Épaisseur du filtre (microfibre ~3, éponge ~10)", 8, 2, 20, 0.5))}
+       _c("filtre_e", "Épaisseur du filtre (microfibre ~3, éponge ~10)", 8, 2, 20, 0.5)) +
+    _g("Rehausse (top hat)", _c("rehausse_h", "Hauteur (dépassement chaîne/tube + 15, A MESURER)", 80, 30, 200, 1),
+       _c("pl_e_rehausse", "Épaisseur plexi des bandeaux", 1.0, 0.8, 6, 0.1), _c("coin_bras", "Longueur des bras d'un coin", 35, 20, 60, 1),
+       _c("ptfe_d", "Diamètre extérieur du tube PTFE", 4.0, 2, 8, 0.1))}
+
+
+def _carenage_k2_v10(p: dict):
+    return _carenage_k2(p, "v1_0")
+
+
+CATALOGUE["carenage_k2_v10"] = dict(CATALOGUE["carenage_k2"], nom="Carénage K2 SE v1.0 (archive)", fn=_carenage_k2_v10,
+    description="Archive v1.0 : sans rehausse (top hat).", champs=[c for c in CATALOGUE["carenage_k2"]["champs"] if c.get("groupe") != "Rehausse (top hat)"])
 
 
 # ================================================================== CLASSEMENT des projets (vue Projets : familles / versions)
@@ -1325,7 +1338,7 @@ _FAMILLES = {
     "servbuddy": ("ServBuddy", "2.7", False, "&#9711;"), "servbuddy_v26": ("ServBuddy", "2.6", True, "&#9711;"), "servbuddy_v25": ("ServBuddy", "2.5", True, "&#9711;"), "servbuddy_v24": ("ServBuddy", "2.4", True, "&#9711;"), "servbuddy_v23": ("ServBuddy", "2.3", True, "&#9711;"), "servbuddy_v16": ("ServBuddy", "2.2", True, "&#9711;"),
     "servbuddy_v1": ("ServBuddy", "1", True, "&#9711;"), "swork190": ("SHWork 190 SE", "1", False, "&#9951;"),
     "compresseur": ("Compresseur Wankel", "2", False, "&#10042;"), "vibedeck": ("Vibe Deck", "1", False, "&#9635;"), "figurine": ("Figurines", "1", False, "&#9786;"), "turbine": ("Turbine à hélices", "1", False, "&#10040;"), "davinbot_base": ("DaVinBot", "Base", False, "&#9881;"), "davinbot": ("DaVinBot", "2 - 3 NEMA", True, "&#9881;"), "davinbot_complet": ("DaVinBot", "2 - complet 8 NEMA", True, "&#9881;"),
-    "carenage_k2": ("Carénage K2 SE", "1.0", False, "&#9707;"),
+    "carenage_k2": ("Carénage K2 SE", "1.1", False, "&#9707;"), "carenage_k2_v10": ("Carénage K2 SE", "1.0", True, "&#9707;"),
 }
 for _k, (_f, _v, _a, _i) in _FAMILLES.items():
     if _k in CATALOGUE:
