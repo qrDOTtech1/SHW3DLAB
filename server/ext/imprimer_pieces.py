@@ -158,16 +158,23 @@ def monter(app, ctx):
             if m is None:
                 continue
             lo, hi = float(m.bounds[0][2]) - z0, float(m.bounds[1][2]) - z0
-            z = zones.setdefault(c, [lo, hi, []])
+            z = zones.setdefault(c, [lo, hi, [], []])
             z[0], z[1] = min(z[0], lo), max(z[1], hi)
             z[2].append(o.nom or "pièce")
+            z[3] += [float(k.bounds[1][2]) - z0 for k in (m.split(only_watertight=False) or [m])]   # sommet de chaque element
         ordre = sorted(zones.items(), key=lambda kv: kv[1][0])
         if ordre[0][1][0] > 0.05:
             return None
         out = []
         for (ca, za), (cb, zb) in zip(ordre, ordre[1:]):
-            if za[1] > zb[0] + 0.05:                         # chevauchement en hauteur : deux couleurs sur une couche
-                return None
+            if za[1] > zb[0] + 0.05:                         # chevauchement en hauteur
+                # decor ENFONCE de quelques dixiemes pour l'accroche (carte NFC : decor 2,0-2,4 sur corps 0-2,2) : on change
+                # de couleur au SOMMET du corps, la partie enfoncee sort dans la couleur du corps (invisible, dans la masse)
+                ancre = all(h > za[1] + 0.1 for h in zb[3])  # chaque element depasse le corps : aucun n'est noye
+                if za[1] - zb[0] <= 0.45 and ancre:
+                    out.append({"z_mm": round(za[1], 4), "de_id": ca, "vers_id": cb, "pieces": zb[2]})
+                    continue
+                return None                                  # deux couleurs sur une meme couche
             out.append({"z_mm": round(zb[0], 4), "de_id": ca, "vers_id": cb, "pieces": zb[2]})
         return out
 
@@ -659,6 +666,45 @@ def monter(app, ctx):
                         source=a.get("source", "regles"), temps_tranche_s=a.get("temps_tranche_s"))
 
     svc.apres_lancement.append(apres_lancement)
+
+    @app.post("/api/imprimer/depuis_job", dependencies=garde)
+    def depuis_job(d: dict):
+        """Plateaux d'un generateur (porte-cles prenom, jetons, keycaps, SHWork, projets) -> pieces pour LA fenetre
+        « Imprimer… » (qualites, couleurs, options). Chaque plateau assemble devient une piece, avec sa bobine, ses pauses
+        programmees et son changement de couleur a une hauteur. Remplace l'ancien bloc « Plateaux préparés »."""
+        import os as _os
+        import trimesh
+        job = str(d.get("job") or "")
+        if not re.fullmatch(r"[0-9a-f]{6,32}", job):
+            raise HTTPException(400, "travail invalide")
+        dj = ctx.JOBS_DIR / job
+        try:
+            plats = json.loads((dj / "plateaux.json").read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            raise HTTPException(404, "aucun plateau pour ce travail : régénère la pièce")
+        c3d_dir.mkdir(parents=True, exist_ok=True)
+        out = []
+        for p in plats:
+            f = dj / str(p.get("fichier") or "")
+            if not f.is_file():
+                continue
+            m = trimesh.load(f, force="mesh")
+            fid = _os.urandom(6).hex()
+            m.export(c3d_dir / f"{fid}.stl")
+            m.export(c3d_dir / f"{fid}.ply")
+            nom = f"Plateau {p['id']} · " + " + ".join(p.get("types") or [])
+            pz = [{"z_mm": float(x["z_mm"]), "type": x.get("type") or "insertion", "objet": x.get("objet") or "",
+                   "message": x.get("message") or ""} for x in (p.get("pauses") or []) if x.get("z_mm") is not None]
+            imp = {"pauses": pz}
+            ch2 = None
+            if (p.get("pause") or {}).get("z"):                # changement de couleur a une hauteur (jeton motif...)
+                imp["changement_couleur_z"] = [float(p["pause"]["z"])]
+                ch2 = p["pause"].get("bobine")
+            out.append({"objet": {"fichier": fid, "nom": nom, "bobine": p.get("bobine") or "", "impression": imp},
+                        "couleur2": ch2, "id": p["id"], "nb": p.get("nb"), "tient": p.get("tient", True)})
+        if not out:
+            raise HTTPException(404, "aucun plateau imprimable dans ce travail")
+        return {"job": job, "plateaux": out}
 
     @app.get("/api/imprimer/source", dependencies=garde)
     def source(job: str, fichier: str):

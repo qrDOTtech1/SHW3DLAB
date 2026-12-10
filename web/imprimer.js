@@ -218,7 +218,21 @@ export async function retours() {
   try { await rendre(); } catch (e) { z.innerHTML = `<div class="imp-pb">${esc(e.message)}</div>`; }
 }
 
-window.__IMPRIMER = { menuContextuel, imprimerPieces, imprimerFichiers, retours };
+// pieces d'un generateur (porte-cles prenom, jetons, keycaps, SHWork, projets) : chaque plateau prepare passe par
+// CETTE fenetre (qualites, couleurs, options), plus jamais par l'ancien bloc « Plateaux préparés »
+export async function imprimerJob(job, titre, e) {
+  let r;
+  try {
+    const rep = await fetch('/api/imprimer/depuis_job', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job }) });
+    r = await rep.json(); if (!rep.ok) throw new Error(r.detail || rep.statusText);
+  } catch (er) { (window.ATELIER?.toast || alert)(er.message); return; }
+  const ouvrir = p => imprimerPieces({ objets: [p.objet], ...(p.couleur2 ? { couleurs_hauteur: { [p.objet.nom]: p.couleur2 } } : {}) },
+    `${titre || 'Imprimer'} · plateau ${p.id}`);
+  if (r.plateaux.length === 1) return ouvrir(r.plateaux[0]);
+  const ev = e && e.clientX != null ? e : { preventDefault() { }, clientX: innerWidth / 2 - 120, clientY: innerHeight / 3 };
+  menuContextuel(ev, r.plateaux.map(p => ({ libelle: `Imprimer le plateau ${p.id} (${p.nb} élément(s))${p.tient ? '' : ' : déborde'}`, action: () => ouvrir(p) })));
+}
+window.__IMPRIMER = { menuContextuel, imprimerPieces, imprimerFichiers, retours, imprimerJob };
 
 // Projets : clic droit sur une carte de projet
 document.addEventListener('contextmenu', e => {

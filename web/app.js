@@ -424,6 +424,7 @@ function amsHtml(a) {
 
 // ------------------------------------------------------------------ imprimer
 async function initQualites() {
+  if (!$('#qualites')) return;                   // ancien bloc « Plateaux préparés » supprime : la fenetre Imprimer a les qualites
   const q = await api('/api/qualites');
   $('#qualites').innerHTML = Object.entries(q).map(([k, v]) => `<div class="qcard ${k === S.qualite ? 'on' : ''}" data-q="${k}">
      <h3>${v.label}</h3><div class="lh">couches ${v.couche_mm} mm</div><p>${v.desc}</p></div>`).join('');
@@ -435,7 +436,7 @@ function dlPlateaux(g) {
 }
 const escP = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function renderPlateauxImp() {
-  if (!S.gen) return;
+  if (!S.gen || !$('#plateaux-imp')) return;
   $('#plateaux-imp').innerHTML = S.gen.plateaux.map(p => {
     const k = p.id, t = S.tranches[k], b = bobine(p.bobine);
     const lab = `<i class="pastille" style="background:${b?.couleur || '#888'}"></i>Plateau ${k} : ${p.types.map(labT).join(' + ')}`;
@@ -486,9 +487,11 @@ function appliquerTheme(t) {      // n'eclaire QUE les scenes 3D (l'interface re
 }
 $('#theme-btn').onclick = () => appliquerTheme(document.documentElement.dataset.scene === 'light' ? 'dark' : 'light');
 // ex-onglet « Imprimer » : les plateaux prepares vivent dans l'onglet Impression (bloc « Plateaux préparés »)
+// « Envoyer en impression » des generateurs : LA fenetre Imprimer (qualites Brouillon…Vitrine, couleurs, options),
+// plus jamais l'ancien bloc Rapide / Normal / Art
 function allerPlateaux() {
-  $('#tabs [data-tab="imprimante"]')?.click();
-  const d = $('#plateaux-prepares'); if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
+  if (S.gen?.job && window.__IMPRIMER?.imprimerJob) return window.__IMPRIMER.imprimerJob(S.gen.job, S.gen.nom || 'Imprimer');
+  toast('Génère d’abord les pièces');
 }
 // anciens onglets retires : « Filaments » -> Atelier (section Bobines), « Coûts & prix » -> Rentabilité (fenêtre « Coûts de l’atelier »),
 // « Imprimer » -> Impression. Un lien ou un pair (equipe.js) qui demande un ancien nom arrive au bon endroit.
@@ -497,8 +500,7 @@ function allerOnglet(t) {
   const n = ONGLET_NOUVEAU[t] || t;
   $(`#tabs [data-tab="${n}"]`)?.click();
   if (t === 'couts') { window.RENTABILITE?.couts?.(); return; }
-  const d = t === 'imprimer' ? $('#plateaux-prepares') : null;
-  if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
 }
+$('#gen-imprimer') && ($('#gen-imprimer').onclick = () => allerPlateaux());
 window.ATELIER = { S, api, toast, bobine, suivre, renderPlateauxImp, majCoutPiece, chargerEtat, allerPlateaux, allerOnglet, ONGLET_NOUVEAU };
 window.__V = V; initViewer(); appliquerTheme((() => { try { return localStorage.getItem('scene') || 'dark'; } catch { return 'dark'; } })()); initPolices(); initQualites(); chargerEtat();

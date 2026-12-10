@@ -139,6 +139,7 @@ Noah</textarea></label>
         <button data-vue="assemble" class="on">Assemblé</button>
         <button data-vue="eclate">Éclaté</button>
         <button data-vue="plateaux">Plateaux d'impression</button>
+        <button class="primary" id="gen-imprimer" title="Ouvre la fenêtre Imprimer : 5 qualités, couleurs, machine, options">Envoyer en impression</button>
       </div>
       <div class="stage-empty" id="stage-empty">Tape des prénoms, choisis une police, et clique <b>Générer</b>.</div>
     </div>
@@ -462,14 +463,6 @@ Noah</textarea></label>
   <section id="tab-imprimante" class="tab">
     <!-- onglet IMPRESSION : construit par web/impression.js (routes : server/ext/impression.py) -->
     <div id="impression"></div>
-    <!-- plateaux prepares (Créer, Création 3D, Keycaps, SHWork, Projet) : ex-onglet « Imprimer », code dans app.js -->
-    <details class="col" id="plateaux-prepares" style="margin:12px 0"><summary><b>Plateaux préparés</b> <span class="mute">(porte-clés et pièces envoyés « en impression » : qualité, tranchage, G-code)</span></summary>
-      <h2>Qualité</h2>
-      <div id="qualites" class="cards3"></div>
-      <h2>Plateaux</h2>
-      <div id="plateaux-imp" class="plateaux"><p class="mute">Génère d'abord des pièces (onglet Créer, Création 3D…) puis « Envoyer en impression ».</p></div>
-      <p class="mute">Une fois tranché, le fichier apparaît aussi dans « Imprimer un fichier prêt » ci-dessus (clic droit : Imprimer…).</p>
-    </details>
     <div id="file-plateau"></div><!-- file partagee + plateau auto : web/file_plateau.js -->
   </section>
   <section id="tab-rentabilite" class="tab">

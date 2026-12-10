@@ -623,14 +623,9 @@ $('#c3-imprimer').onclick = async () => {
   if (!sol.length) return toast('Rien à imprimer');
   if (C.objets.some(o => o.trou) && !C._okTrous) return panneau('Perçages non groupes', [{ k: 'i', type: 'info', val: 'Des perçages ne sont pas groupes avec un solide : ils seront ignorés. Sélectionne le solide + le perçage puis Ctrl+G pour percer.' }],
     { libelle: 'Imprimer quand même', appliquer: () => { C._okTrous = true; $('#c3-imprimer').click(); C._okTrous = false; } });
-  try {
-    const { job } = await api('/api/c3d/imprimer', { outil: 'imprimer', objets: C.objets.map(pourServeur) });
-    await A().suivre(job, '#c3-prog', res => {
-      const S = A().S; S.gen = res; S.tranches = {};
-      A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts : onglet Impression`);
-      window.ATELIER.allerPlateaux();
-    });
-  } catch (e) { toast(e.message); }
+  // LA fenetre Imprimer (meme que le clic droit) : qualites, couleurs, pauses, machine, options de lancement
+  if (!window.__IMPRIMER) return toast('Fenêtre d’impression pas encore chargée');
+  window.__IMPRIMER.imprimerPieces({ objets: sol.map(pourServeur) }, sol.length > 1 ? `Imprimer ${sol.length} pièces` : `Imprimer « ${sol[0].nom || sol[0].type} »`);
 };
 
 
