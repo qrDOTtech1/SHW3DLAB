@@ -1,7 +1,7 @@
 {
  "atelier": "steven",
  "poste": "SUPER",
- "maj": 1796933983.9563255,
+ "maj": 1796934829.2094316,
  "bobines": [
   {
    "id": "b1",
@@ -12,8 +12,8 @@
    "restant_g": 700,
    "initial_g": 1000,
    "prix_kg": 20.0,
-   "imprimante": null,
-   "emplacement": null
+   "imprimante": "k2se",
+   "emplacement": "externe"
   },
   {
    "id": "b2",
