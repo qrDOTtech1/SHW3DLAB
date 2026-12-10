@@ -2,6 +2,7 @@
 // Machines compatibles + leur etat, 5 qualites (Brouillon, Standard, Fine, Boutique, Vitrine) cote a cote (reglages adaptes a la piece), couleurs du stock,
 // tranchage, puis le parcours de lancement EXISTANT (preparer -> jeton -> confirmation + plateau vide).
 // Apres coup : retour en un clic (reussie / ratee + raison / note). Routes : server/ext/imprimer_pieces.py
+import { htmlOptions, brancherOptions, carteQualiteFichier } from './options_lancement.js';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const api = async (u, body, method) => {
   const r = await fetch(u, body !== undefined ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: method || 'GET' });
@@ -141,31 +142,33 @@ async function trancher(z) {
 }
 
 // le parcours existant : preparer (controles + jeton) -> case "plateau vide" -> confirmation -> lancer
-async function preparer(z, iid, job, fichier) {
+async function preparer(z, iid, job, fichier, opts = {}) {
   z.innerHTML = '<p class="mute">Vérification (contrôle du fichier + état de l\'imprimante)…</p>';
   try {
-    const r = await api('/api/impression/preparer', { imprimante: iid, job, fichier, options: {} });
+    const r = await api('/api/impression/preparer', { imprimante: iid, job, fichier, options: opts });
     z.innerHTML = `${(r.problemes || []).map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
       ${(r.avertissements || []).map(p => `<div class="imp-av">⚠ ${esc(p)}</div>`).join('')}
+      ${htmlOptions(r)}
       ${r.ok ? `${(r.a_confirmer || []).map(x => `<div class="mute">• ${esc(x)}</div>`).join('')}
         <label class="coche"><input type="checkbox" id="imp2-vide"> J'ai vérifié : plateau vide et propre, bon filament chargé</label>
         <button class="primary" id="imp2-go" disabled>Lancer l'impression</button> <span class="mute">confirmation valable ${r.expire_dans_s} s</span>`
         : `<p class="mute">Le fichier reste disponible dans l'onglet Impression.</p><button id="imp2-re">Revérifier</button>`}`;
-    z.querySelector('#imp2-re')?.addEventListener('click', () => preparer(z, iid, job, fichier));
+    z.querySelector('#imp2-re')?.addEventListener('click', () => preparer(z, iid, job, fichier, opts));
+    brancherOptions(z, r, opts, o => preparer(z, iid, job, fichier, o));   // options de lancement (comme l'onglet Impression)
     if (r.ok) {
       z.querySelector('#imp2-vide').onchange = e => { z.querySelector('#imp2-go').disabled = !e.target.checked; };
       z.querySelector('#imp2-go').onclick = async () => {
         if (!confirm(`Lancer « ${r.fichier.nom} » sur ${r.imprimante.nom} ?`)) return;
         try { await api('/api/impression/lancer', { jeton: r.jeton, plateau_vide: true }); z.innerHTML = '<p>Envoyé. Quand l\'impression est finie, donne ton retour (bouton « Retours d\'impression » de l\'onglet Impression).</p>'; }
-        catch (e) { toast(e.message); preparer(z, iid, job, fichier); }
+        catch (e) { toast(e.message); preparer(z, iid, job, fichier, opts); }
       };
     }
   } catch (e) { z.innerHTML = `<div class="imp-pb">${esc(e.message)}</div>`; }
 }
 
 // ------------------------------------------------------------------ points d'entree
-export function imprimerPieces(demande, titre) {
-  Object.assign(F, { demande, analyse: null, qualite: 'standard', imprimante: null, bobines: {}, fonction: 'deco', tranche: null });
+export function imprimerPieces(demande, titre, qualite, imprimante) {
+  Object.assign(F, { demande, analyse: null, qualite: qualite || 'standard', imprimante: imprimante || demande?.imprimante || null, bobines: {}, fonction: 'deco', tranche: null });
   analyser(fenetre(titre || 'Imprimer'));
 }
 
@@ -179,7 +182,9 @@ export async function imprimerFichiers(fichiers) {
     z.innerHTML = `<p class="mute">Fichiers déjà tranchés : la qualité est celle du tranchage. Lancés un par un, chacun avec sa confirmation.</p>
       <div class="imp2-machs">${ok.length ? ok.map((x, k) => carteMachine(x, k === 0)).join('') : '<p class="imp-pb">Aucune machine compatible.</p>'}</div>
       ${ko.length ? `<details class="mute"><summary>${ko.length} machine(s) non compatible(s)</summary>${ko.map(x => carteMachine(x, false)).join('')}</details>` : ''}
+      <div id="imp2-qf"></div>
       <div class="imp2-pied"><button class="primary" id="imp2-v" ${ok.length ? '' : 'disabled'}>Vérifier ${esc(fichiers[0].fichier)}</button></div><div id="imp2-prep"></div>`;
+    if (fichiers.length === 1) carteQualiteFichier(z.querySelector('#imp2-qf'), fichiers[0].job, fichiers[0].fichier);
     z.querySelector('#imp2-v').onclick = () => {
       const iid = z.querySelector('[name=imp2-m]:checked')?.value; if (!iid) return;
       const f = fichiers[i]; preparer(z.querySelector('#imp2-prep'), iid, f.job, f.fichier);

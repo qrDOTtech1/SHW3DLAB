@@ -137,14 +137,17 @@ def test_routes():
     cl = TestClient(app)
     ext.TAILLE_VIGNETTE = (320, 240)
     r = cl.get("/api/rendu/boutique/vignette/abc123/essai.gcode")
-    assert r.status_code == 404, r.status_code                  # mise en file, pas bloquant
+    assert r.status_code == 202 and r.headers.get("x-rendu") == "attente", r.status_code   # mise en file, pas bloquant
+    r0 = cl.get("/api/rendu/boutique/vignette/zzz999/ancien.gcode")
+    assert r0.status_code == 204 and r0.headers.get("x-rendu") == "aucun", r0.status_code   # sans maillage : pas de 404
+    ok("vignette sans maillage source : 204 propre (plus de 404 en console)")
     for _ in range(120):
         r = cl.get("/api/rendu/boutique/vignette/abc123/essai.gcode")
         if r.status_code == 200:
             break
         time.sleep(0.5)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png", r.status_code
-    ok("vignette : 404 puis image boutique prete apres le rendu en tache de fond")
+    ok("vignette : 202 puis image boutique prete apres le rendu en tache de fond")
     assert cl.get("/api/rendu/boutique/vignette/..%2F/x").status_code in (400, 404)
     m = cl.get("/api/rendu/boutique/modele", params={"job": "abc123", "fichier": "essai.gcode"}).json()
     assert len(m["pieces"]) == 2 and {p["couleur"] for p in m["pieces"]} == {"#f4f4f2", "#d23a2a"}, m

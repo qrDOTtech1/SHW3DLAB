@@ -137,4 +137,14 @@ with tempfile.TemporaryDirectory() as tmp:
     ls = CO.impressions_suivies(su._lire(), {}, _dt.now())
     ok(ls[0]["duree_s"] == 1200 and ls[0]["duree_murale_s"] == 4500, "Rentabilite : temps machine")
     ok(CO.impressions_suivies(vieux, {}, _dt.now())[0]["duree_s"] is None, "Rentabilite : pause inconnue -> pas de duree")
+# nom lisible : jamais la qualite seule (« Standard ») dans le suivi, le meme que la galerie
+from atelier.impression import references as REFN  # noqa: E402
+cg = {"job": "jc", "fichier": "SHW-S-0001_p1_standard.gcode", "nom": "corps, decor ×1 · standard", "projet": None, "projet_nom": None}
+nm = REFN.nom_carte({"reference": "SHW-S-0001", "produit": "", "perso": "", "client": "", "entreprise": ""}, cg, "standard")
+ok(nm == "corps, decor ×1 · Standard", f"nom sans produit : description galerie + qualite ({nm})")
+ok(REFN.nom_carte({"produit": "carte_nfc", "client": "Hugo"}, cg, "boutique") == "Carte NFC · Hugo · Boutique", "nom avec produit/client")
+ok(REFN.nom_carte({"produit": ""}, dict(cg, projet_nom="Création 3D"), "standard").startswith("Création 3D · "), "projet de la galerie repris")
+Lg = H.construire([{"t": 1000.0, "genre": "lancement", "imprimante": "k2", "job": "jc", "fichier": cg["fichier"]}], {"fini": [], "en_cours": {}},
+                  [], [dict(cg, nom=nm)], {}, {}, 2000.0)
+ok(not Lg or Lg[0]["nom"] == nm, f"suivi : meme nom que la galerie {[x['nom'] for x in Lg]}")
 print(f"test_historique : {OK} verifications OK")

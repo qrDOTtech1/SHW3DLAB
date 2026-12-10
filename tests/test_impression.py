@@ -1061,6 +1061,7 @@ def routes():
         assert attendre(lambda: c.get(f"/api/impression/imprimantes/{aid}/etat").json()["disponibilite"] == "occupee")
         r = c.post("/api/impression/preparer", json={"imprimante": aid, "job": "essai1", "fichier": "jeton.gcode.3mf"}).json()
         assert r["ok"] is False and r["jeton"] is None and any("non disponible" in p for p in r["problemes"]), r["problemes"]
+        assert r["pilote"] == "bambu" and "textured_plate" in r["plateaux"] and "timelapse" in r["options"], r.get("plateaux")
         # annuler exige la confirmation
         def arrets():
             return sum(1 for x in sim.commandes if x.get("print", {}).get("command") == "stop")

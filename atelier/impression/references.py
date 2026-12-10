@@ -37,7 +37,8 @@ PRODUITS = {"porte_cle": "Porte-clés", "porte_jeton": "Porte-jeton", "porte_cle
             "carte_nfc": "Carte NFC", "cartes_nfc": "Carte NFC", "marque_page": "Marque-page",
             "marque_pages": "Marque-page", "jeton": "Jeton", "clip_papier": "Clip"}
 QUALITES = {"rapide": "Rapide", "brouillon": "Brouillon", "normal": "Normale", "standard": "Standard", "fin": "Fine",
-            "fine": "Fine", "art": "Art", "detail": "Détail", "solide": "Solide"}
+            "fine": "Fine", "art": "Art", "detail": "Détail", "solide": "Solide", "boutique": "Boutique",
+            "vitrine": "Vitrine"}
 _verrou = threading.RLock()
 
 
@@ -336,8 +337,25 @@ def completer_cartes(reg: Registre, jobs_dir: Path, cartes: list) -> list:
         q = c.get("qualite") or (m["q"] if m else "")
         c.update({"reference": i["reference"], "client": i.get("client", ""), "entreprise": i.get("entreprise", ""),
                   "perso": i.get("perso", ""), "nom_origine": c.get("nom"),
-                  "nom": nom_lisible(dict(i, produit=i.get("produit") or c.get("projet")), q) or c.get("nom")})
+                  "nom": nom_carte(i, c, q)})
     return cartes
+
+
+def nom_carte(info: dict, carte: dict, qualite: str | None) -> str:
+    """Nom lisible d'une carte de galerie, le MEME partout (galerie, suivi, historique) : jamais la qualite seule
+    (« Standard ») ; sans produit ni client connu, on garde la description de la galerie (« corps, decor ×1 ») + qualite."""
+    produit = info.get("produit") or carte.get("projet")
+    if produit or any(info.get(k) for k in ("perso", "client", "entreprise")):
+        n = nom_lisible(dict(info, produit=produit), qualite)
+        if n and n.lower() != libelle_qualite(qualite).lower():
+            return n
+    orig = _txt(carte.get("nom"), 120)
+    if orig and qualite:                          # « xxx · standard » -> « xxx · Standard »
+        orig = re.sub(r"(?i)(?:^|(?<= · ))" + re.escape(qualite) + r"$", libelle_qualite(qualite), orig)
+    morceaux = [m for m in (_txt(carte.get("projet_nom")), orig) if m]
+    if len(morceaux) == 2 and morceaux[0].lower() in morceaux[1].lower():
+        morceaux = morceaux[1:]
+    return " · ".join(morceaux) or nom_lisible(info, qualite) or str(carte.get("fichier") or "")
 
 
 def filtrer_cartes(cartes: list, q: str | None = None, client: str | None = None) -> list:

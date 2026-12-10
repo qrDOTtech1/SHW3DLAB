@@ -593,6 +593,7 @@ class Service:
             "a_confirmer": A_CONFIRMER, "jeton": None, "expire_dans_s": None,
         }
         recap["changement_couleur"] = self._changements(imp, m, chemin, detail)
+        recap["pilote"], recap["plateaux"] = m.get("pilote"), m.get("plateaux") or {}   # options machine (2 ecrans)
         if m["pilote"] == "bambu":
             # sans mode developpeur l'imprimante refuse nos commandes : Bambu Connect (logiciel officiel) peut alors
             # recevoir le fichier. Lien documente par le wiki Bambu, jamais essaye ici.

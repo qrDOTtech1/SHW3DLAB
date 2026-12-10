@@ -25,7 +25,13 @@ function cible(img) {
   for (const [re, f] of MOTIFS) { const m = (u.pathname + u.search).match(re); if (m) return f(m); }
   return null;
 }
-function essayer(img, c, n = 0) {
+// sonde d'abord (fetch) : 202 = rendu en file -> on reessaie, 204 = pas de maillage source -> on garde la vignette
+// d'origine sans redemander (plus aucune erreur 404 rouge dans la console pour les anciens fichiers)
+async function essayer(img, c, n = 0) {
+  let st = 0;
+  try { st = (await fetch(c.img, { method: 'GET' })).status; } catch { st = 0; }
+  if (!img.isConnected || st === 204) return;
+  if (st !== 200) { if (n < 8 && st !== 400 && st !== 404) setTimeout(() => essayer(img, c, n + 1), 4000 + n * 2000); return; }
   const t = new Image();
   t.onload = () => {
     if (!img.isConnected) return;

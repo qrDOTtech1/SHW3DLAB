@@ -1,6 +1,7 @@
 // ONGLET IMPRESSION : mes imprimantes (K2 SE, Bambu A1 + AMS lite...), fichiers prets, lancement en DEUX temps
 // (preparer -> recapitulatif + jeton -> confirmation explicite). Aucune communication tant que la connexion
 // d'une imprimante n'est pas activee par l'utilisateur. Routes : server/ext/impression.py
+import { htmlOptions, brancherOptions, carteQualiteFichier } from './options_lancement.js';
 const $ = s => document.querySelector(s);
 const racine = $('#impression');
 const api = async (u, body, method) => {
@@ -182,7 +183,9 @@ function fichiers() {
       <div id="imp-gal" class="imp-gal"></div>
       <div class="imp-selbar"><span id="imp-selinfo" class="mute"></span>
         <label>Imprimante <select id="imp-i"></select></label>
-        <button class="primary" id="imp-prep">Vérifier avant lancement</button></div>
+        <button class="primary" id="imp-prep">Vérifier avant lancement</button>
+        <button id="imp-qual" title="Qualité et réglages du fichier choisi ; retrancher dans une autre qualité">Qualité / retrancher…</button></div>
+      <div id="imp-qualz"></div>
       <p class="mute">Clic : choisir un fichier · Ctrl+clic : en ajouter plusieurs (vérifiés et lancés un par un, chacun avec sa confirmation). Bambu A1 : <code>.gcode.3mf</code> · K2 SE : <code>.gcode</code>.</p>
       <details id="imp-clients"><summary class="mute">Clients</summary><div class="mute">…</div></details>`;
     $('#imp-clients').ontoggle = async e => { if (!e.target.open) return; const z = e.target.querySelector('div'); try { const L = (await api('/api/references/clients')).clients; z.innerHTML = L.length ? `<table class="imp-tab"><thead><tr><th>Client</th><th>Entreprise</th><th>Pièces</th></tr></thead><tbody>${L.map(c => `<tr data-cl="${esc((c.client || '') + ' · ' + (c.entreprise || ''))}" style="cursor:pointer" title="Filtrer la galerie"><td>${esc(c.client || '—')}</td><td>${esc(c.entreprise || '—')}</td><td>${c.pieces}</td></tr>`).join('')}</tbody></table>` : 'Aucun client renseigné.'; z.onclick = ev => { const tr = ev.target.closest('[data-cl]'); if (tr) { G.client = tr.dataset.cl; fichiers(); } }; } catch (er) { z.textContent = er.message; } };
@@ -192,6 +195,7 @@ function fichiers() {
     $('#imp-fimp').onchange = e => { G.imp = e.target.value; galerie(); };
     $('#imp-client').onchange = e => { G.client = e.target.value; galerie(); };
     $('#imp-prep').onclick = () => preparer();
+    $('#imp-qual').onclick = () => { const f = S.fichiers.find(x => cle(x) === G.sel[0]); if (!f) { $('#imp-qualz').innerHTML = '<div class="mute">Choisis un fichier dans la galerie.</div>'; return; } carteQualiteFichier($('#imp-qualz'), f.job, f.fichier, f.nom); };
     PP()?.brancher($('#imp-gal'), (j, fi) => S.fichiers.find(x => x.job === j && x.fichier === fi)?.nom);
     $('#imp-gal').oncontextmenu = e => {                 // clic droit : "Imprimer..." la ou les cartes choisies
       const c = e.target.closest('.imp-fc'); if (!c || !window.__IMPRIMER) return;
@@ -256,10 +260,14 @@ async function preparer(opts = {}) {
         ${r.ejection.eligible ? `<div class="mute">⚠ ${esc(r.ejection.avertissement || '')}</div>` : ''}</div>` : ''}
       ${r.entretien ? `<details class="imp-entretien"${r.entretien.a_faire.length ? ' open' : ''}><summary>🔧 Entretien${r.entretien.a_faire.length ? ` : ${r.entretien.a_faire.length} rappel(s)` : ''} · ${r.entretien.impressions} impression(s) lancée(s) sur cette machine</summary>
         ${(r.entretien.a_faire.length ? r.entretien.a_faire : r.entretien.tutos).map(x => `<div class="imp-av"><b>${esc(x.titre)}</b> <span class="mute">(toutes les ${x.tous_les} impressions${x.dans ? `, dans ${x.dans}` : ', maintenant'})</span><br>${esc(x.texte)}</div>`).join('')}</details>` : ''}
+      ${htmlOptions(r, { calibration: false, ejection: false, couleur: false })}
+      <div id="imp-recap-q"></div>
       ${r.ok ? `<label class="coche"><input type="checkbox" id="imp-vide"> J'ai vérifié : plateau vide et propre, bon filament chargé</label>
         <button class="primary" id="imp-go" disabled>Lancer l'impression</button>
         <span class="mute">confirmation valable ${r.expire_dans_s} s</span>` : ''}
       ${r.repli?.bambu_connect ? `<p class="mute">Si l'A1 refuse (mode développeur coupé) : <a href="${esc(r.repli.bambu_connect)}">ouvrir dans Bambu Connect</a> (non essayé).</p>` : ''}</div>`;
+    brancherOptions(z, r, opts, o => preparer(o));        // options machine (comme la fenetre clic droit)
+    if (r.fichier?.job) carteQualiteFichier($('#imp-recap-q'), f.job, f.fichier, f.nom);   // qualite (comme la fenetre clic droit)
     if ($('#imp-eject')) $('#imp-eject').onchange = e => preparer({ ...opts, ejection: e.target.checked });
     if ($('#imp-calib')) $('#imp-calib').onchange = e => preparer({ ...opts, [cal.option]: e.target.checked });
     if (r.ok) {

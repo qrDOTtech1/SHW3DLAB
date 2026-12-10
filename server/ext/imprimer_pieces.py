@@ -601,7 +601,9 @@ def monter(app, ctx):
                                                      for bid, n in filaments.items()],
                                        "changements": [{"piece": x["piece"], "z_objet_mm": x["z_objet"],
                                                         "de": x["de"].get("nom"), "vers": x["vers"].get("nom")}
-                                                       for x in chg_couleur]}}
+                                                       for x in chg_couleur]},
+                # demande d'origine (pieces source) : l'onglet Impression peut proposer « Retrancher en <qualite> »
+                "demande": d.model_dump(exclude={"reglages"})}
         try:                       # reference de piece + client (atelier/impression/references.py) : meta, en-tete, nom
             from atelier.impression import references as REF
             g = next((o.gen for o in objs if o.gen), None)
@@ -657,6 +659,39 @@ def monter(app, ctx):
                         source=a.get("source", "regles"), temps_tranche_s=a.get("temps_tranche_s"))
 
     svc.apres_lancement.append(apres_lancement)
+
+    @app.get("/api/imprimer/source", dependencies=garde)
+    def source(job: str, fichier: str):
+        """Qualite + reglages d'un fichier deja tranche (lecture) et, s'il vient de pieces connues (demande d'origine
+        gardee au tranchage), la demande pour le retrancher dans une autre qualite."""
+        try:
+            f = svc.chemin_fichier(job, fichier)
+        except Refuse as e:
+            raise HTTPException(e.statut, e.message)
+        try:
+            meta = json.loads(f.with_name(f.name + ".meta.json").read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        q = meta.get("qualite")
+        if not q:
+            m = re.search(r"_([a-z]+)\.gcode(?:\.3mf)?$", fichier)
+            q = m.group(1) if m else None
+        dem = meta.get("demande") if isinstance(meta.get("demande"), dict) else None
+        if dem:                                           # les pieces source existent-elles encore ?
+            fids = [str((o or {}).get("fichier") or "") for o in dem.get("objets") or []]
+            if fids and not all((c3d_dir / f"{x}.ply").exists() or (c3d_dir / f"{x}.stl").exists() for x in fids):
+                dem = None
+            elif not fids and not (dem.get("projet") and (ctx.DATA / "projets" / f"{dem['projet']}.json").exists()):
+                dem = None
+        if dem:
+            dem = {k: v for k, v in dem.items() if k not in ("qualite", "imprimante")}
+        return {"job": job, "fichier": fichier, "qualite": q, "qualite_nom": (R.QUALITES.get(q) or {}).get("nom") if q else None,
+                "reglages": meta.get("reglages") or {}, "trancheur": meta.get("trancheur"), "nom": meta.get("nom"),
+                "reference": meta.get("reference"), "pauses": len(meta.get("pauses") or []),
+                "imprimante": (meta.get("demande") or {}).get("imprimante"), "demande": dem,
+                "retranchable": bool(dem)}
 
     @app.post("/api/imprimer/compatibles", dependencies=garde)
     def compatibles(d: dict):

@@ -273,6 +273,12 @@ def routes():
         res = r["resultat"]
         assert res["trancheur"] in ("curaengine", "orcaslicer") and res["stats"].get("temps_s"), res
         assert res["reglages"]["couche_mm"] == 0.28
+        # onglet Impression : qualite + reglages du fichier et demande d'origine pour « Retrancher en <qualite> »
+        so = c.get("/api/imprimer/source", params={"job": res["job"], "fichier": res["fichier"]}).json()
+        assert so["qualite"] == "brouillon" and so["reglages"]["couche_mm"] == 0.28 and so["retranchable"], so
+        assert len(so["demande"]["objets"]) == len(objs) and "qualite" not in so["demande"] and so["imprimante"] == k["id"], so
+        assert c.get("/api/imprimer/source", params={"job": res["job"], "fichier": "absent.gcode"}).status_code == 404
+        print("   OK source du fichier : qualite, reglages, demande d'origine (retrancher)")
         # tranchage des couleurs empilees : un seul filament + un changement de couleur manuel guide dans le G-code
         je = c.post("/api/imprimer/trancher", json={"objets": EMPILE, "imprimante": k["id"], "qualite": "standard"}).json()["job"]
         for _ in range(600):

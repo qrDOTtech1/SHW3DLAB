@@ -22,7 +22,7 @@ import threading
 from pathlib import Path
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from atelier import rendu_boutique as RB
 
@@ -179,7 +179,17 @@ def monter(app, ctx):
         if f.exists():
             return FileResponse(f, media_type="image/png", headers={"Cache-Control": "max-age=300", "X-Source-Vignette": "boutique"})
         planifier(cle, charger)
-        raise HTTPException(404, "image boutique en préparation")
+        # 202 (et non 404) : rendu en file, le client reessaie sans erreur rouge dans la console
+        return Response(status_code=202, headers={"X-Rendu": "attente", "Cache-Control": "no-store"})
+
+    def sans_maillage(source):
+        """Ancien fichier / projet sans maillage source : 204 propre (pas d'image boutique, la vignette d'origine reste)."""
+        try:
+            return servir_ou_planifier(*source())
+        except HTTPException as e:
+            if e.status_code == 404:
+                return Response(status_code=204, headers={"X-Rendu": "aucun", "Cache-Control": "max-age=300"})
+            raise
 
     ctx.rendu_boutique_planifier = lambda job, fichier="": planifier(*source_job(job, fichier))
 
@@ -189,11 +199,11 @@ def monter(app, ctx):
             couleur = None
         if couleur and not couleur.startswith("#"):
             couleur = "#" + couleur
-        return servir_ou_planifier(*source_job(job, fichier, couleur))
+        return sans_maillage(lambda: source_job(job, fichier, couleur))
 
     @app.get("/api/rendu/boutique/projet/{pid}")
     def rb_projet(pid: str):
-        return servir_ou_planifier(*source_projet(pid))
+        return sans_maillage(lambda: source_projet(pid))
 
     @app.get("/api/rendu/boutique/etat")
     def rb_etat():
