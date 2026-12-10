@@ -305,7 +305,7 @@ class Service:
         eff: dict = {}
         detail: list = []
         if m["pilote"] == "creality_k2":
-            eff["auto_test"] = bool(options.get("auto_test", False))
+            eff["auto_test"] = bool(options.get("auto_test", True))
             return eff, pb, av, detail
         # ---- Bambu
         plateau_type = options.get("plateau_type") or imp.get("plateau") or "auto"

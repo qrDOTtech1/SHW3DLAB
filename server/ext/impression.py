@@ -118,6 +118,29 @@ def monter(app, ctx):
     def imp_etat(iid: str):
         return appel(svc.etat, iid)
 
+    @app.get("/api/impression/imprimantes/{iid}/camera", dependencies=garde)
+    def imp_camera(iid: str):
+        """Image de la camera pour le panneau « En cours » : LECTURE seule, et seulement si la connexion est activee."""
+        from fastapi.responses import Response
+        from atelier.impression import imprimantes as reg
+
+        def lire():
+            try:
+                imp = reg.trouver(svc._etat(), iid)
+            except LookupError:
+                raise Refuse(404, "imprimante inconnue")
+            if not imp.get("connexion_active"):
+                raise Refuse(409, "connexion non activée")
+            try:
+                return svc._pilote(imp).photo()
+            except Exception as e:
+                raise Refuse(404, str(e))
+        try:
+            img = lire()
+        except Refuse as e:
+            raise HTTPException(e.statut, e.message)
+        return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/impression/imprimantes/{iid}/bobines", dependencies=garde)
     def imp_bobines(iid: str):
         return appel(svc.bobines, iid)

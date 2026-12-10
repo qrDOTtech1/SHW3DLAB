@@ -334,7 +334,10 @@ class PiloteCrealityK2(Pilote):
             "age_s": round(age, 1), "firmware": str((self._info or {}).get("version") or "") or None,
             "modele_annonce": annonce, "modele_conforme": conforme,
             "filament_detecte": None if brut.get("materialStatus") is None else entier(brut.get("materialStatus")) != 1,
-            "incertitudes": list(INCERTITUDES), "lu_a": time.time()})
+            "incertitudes": list(INCERTITUDES), "lu_a": time.time(),
+            # champs BRUTS d'avancement tels que la K2 les envoie (diagnostic : leurs noms varient selon les firmwares)
+            "brut_suivi": {k: v for k, v in brut.items() if isinstance(v, (int, float, str)) and any(
+                m in k.lower() for m in ("progress", "layer", "time", "left", "state", "pause", "job", "file"))}})
         return out
 
     def bobines(self) -> dict:

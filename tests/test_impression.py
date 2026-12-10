@@ -1000,7 +1000,7 @@ def routes():
         routes_imp = sorted((list(r.methods)[0], r.path) for r in appli.app.routes
                             if getattr(r, "path", "").startswith("/api/impression"))
         ecrivent = [p for mth, p in routes_imp if mth != "GET"]
-        assert ecrivent.count("/api/impression/lancer") == 1 and len(routes_imp) == 20, routes_imp   # 20 : + GET fichiers, GET vignette (galerie), GET suivi, GET photo de fin, GET photos (lecture seule)
+        assert ecrivent.count("/api/impression/lancer") == 1 and len(routes_imp) == 21, routes_imp   # 21 : + GET camera (panneau En cours), GET fichiers, GET vignette (galerie), GET suivi, GET photo de fin, GET photos (lecture seule)
         r = c.post("/api/impression/lancer", json={"jeton": "", "plateau_vide": True})
         assert r.status_code == 403
         r = c.post("/api/impression/lancer", json={"jeton": "jeton-invente-0123456789", "plateau_vide": True})
@@ -1221,8 +1221,9 @@ def routes():
         env = _suivre(c, c.post("/api/impression/lancer", json={"jeton": r["jeton"], "plateau_vide": True}).json()["envoi"])
         assert env["etape"] == "termine" and env["resultat"]["lancement"]["demarre"] is True, env
         assert k2.fichiers[nom_k2]["octets"] == (J / "plateau.gcode").read_bytes()
+        # calibration du plateau SYSTEMATIQUE par defaut (demande de Steven du 10/12) : enableSelfTest = 1
         assert k2.lancements == [{"params": {"opGcodeFile": f"printprt:/usr/data/printer_data/gcodes/{nom_k2}",
-                                             "enableSelfTest": 0}, "accepte": True,
+                                             "enableSelfTest": 1}, "accepte": True,
                                   "octets": (J / "plateau.gcode").stat().st_size}]
         # une K2 Plus a la place de la K2 SE : refus (protocole sans authentification, le modele doit etre prouve)
         assert c.post(f"/api/impression/imprimantes/{kid}/annuler", json={"confirme": True}).status_code == 200

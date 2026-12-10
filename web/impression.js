@@ -26,6 +26,7 @@ const AIDE = {
 function rendre() {
   racine.innerHTML = `
   <div class="imp-grille">
+    <div class="panel imp-large"><h2>En cours</h2><div id="imp-encours" class="mute">…</div></div>
     <div class="panel"><h2>Mes imprimantes</h2><div id="imp-liste"></div>
       <details class="imp-ajout" open><summary class="primary">+ Ajouter une imprimante (K2 SE, Bambu A1 + AMS lite…)</summary><div id="imp-form"></div></details></div>
     <div class="panel"><h2>Imprimer un fichier prêt</h2>
@@ -35,7 +36,7 @@ function rendre() {
     <div class="panel"><h2>Impressions suivies</h2><div id="imp-suivi" class="mute">…</div></div>
     <div class="panel imp-large"><h2>Journal des envois <button id="imp-retours" style="float:right">Retours d'impression</button></h2><div id="imp-journal" class="mute">…</div></div>
   </div>`;
-  formulaire(); liste(); fichiers(); journal();
+  formulaire(); liste(); fichiers(); journal(); enCours();
   PP()?.panneauBobines($('#imp-bobines')); PP()?.panneauSuivi($('#imp-suivi'));
   $('#imp-retours').onclick = () => window.__IMPRIMER?.retours();
 }
@@ -116,7 +117,7 @@ async function tester(id) {
     try { const b = await api(`/api/impression/imprimantes/${id}/bobines`); e.bobines = b.emplacements || b.bobines || []; } catch { }
     S.etats[id] = e;
   } catch (er) { S.etats[id] = { erreur: er.message }; }
-  liste();
+  liste(); enCours();
 }
 
 // ------------------------------------------------------------------ galerie des fichiers prets
@@ -250,4 +251,46 @@ async function charger() {
 // chargement quand on ouvre l'onglet (rien n'est contacte : seules les imprimantes ACTIVEES sont interrogees, a la demande)
 document.addEventListener('pieces-prix-maj', () => { if ($('#imp-gal') && PP()) PP().chiffrer(S.fichiers.map(f => ({ job: f.job, fichier: f.fichier }))).then(() => galerie()); });
 document.querySelector('[data-tab="imprimante"]')?.addEventListener('click', () => charger().catch(e => toast(e.message)));
-setInterval(() => { if (document.getElementById('tab-imprimante')?.classList.contains('on')) S.imprimantes.filter(i => i.connexion_active && S.etats[i.id]?.disponibilite === 'occupee').forEach(i => tester(i.id)); }, 10000);
+// panneau « En cours » : on RELIT l'etat des imprimantes activees (lecture seule) toutes les 5 s quand l'onglet est ouvert
+setInterval(() => { if (document.getElementById('tab-imprimante')?.classList.contains('on')) S.imprimantes.filter(i => i.connexion_active).forEach(i => tester(i.id)); }, 5000);
+
+const CAM = {};                                   // id -> false si pas de camera (on ne reessaie qu'au rechargement)
+const hm = s => { if (s == null) return '–'; s = Math.max(0, +s); const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; };
+const temp = (v, c) => v == null ? '–' : `${Math.round(v)}°${c ? ` <span class="mute">/ ${Math.round(c)}°</span>` : ''}`;
+function enCours() {
+  const z = $('#imp-encours'); if (!z) return;
+  const act = S.imprimantes.filter(i => i.connexion_active);
+  if (!act.length) { z.innerHTML = 'Aucune imprimante connectée : active la connexion d\'une imprimante ci-dessous pour suivre ses impressions ici.'; return; }
+  z.classList.remove('mute');
+  z.innerHTML = '<div class="ec-grille">' + act.map(i => {
+    const e = S.etats[i.id];
+    if (!e) return `<div class="ec-carte"><b>${esc(i.nom)}</b><p class="mute">Lecture de l'état…</p></div>`;
+    const ko = e.erreur || (e.liaison && !e.liaison.ok);
+    const pause = /pause/i.test(e.phrase || ''), occ = e.disponibilite === 'occupee';
+    const pct = e.progression_pct, fin = e.reste_s != null ? new Date(Date.now() + e.reste_s * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
+    const etiq = ko ? ['bad', 'Injoignable'] : pause ? ['warn', 'En pause'] : occ ? ['ok', 'Impression'] : e.disponibilite === 'libre' ? ['', 'Libre'] : ['warn', e.phrase || 'Inconnu'];
+    const cam = CAM[i.id] === false ? '' : `<img class="ec-cam" alt="caméra" src="/api/impression/imprimantes/${i.id}/camera?t=${Date.now()}" onerror="this.remove();window.__IMPCAM&&window.__IMPCAM('${i.id}')">`;
+    return `<div class="ec-carte${pause ? ' ec-pause' : ''}">
+      <div class="ec-tete"><b>${esc(i.nom)}</b> <span class="badge ${etiq[0]}">${esc(etiq[1])}</span></div>
+      ${ko ? `<p class="mute">${esc(e.erreur || e.liaison?.message || '')}</p>` : `
+      <p>${esc(e.phrase || '')}${e.fichier ? ` · <b>${esc(e.fichier)}</b>` : ''}</p>
+      ${occ && pct ? `<div class="ec-barre"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i><span>${pct} %</span></div>` : ''}
+      <div class="ec-chiffres">
+        ${occ ? `${e.couches ? `<span>Couche <b>${e.couche ?? '–'}</b> / ${e.couches}</span>` : ''}${e.reste_s ? `<span>Reste <b>${hm(e.reste_s)}</b>${fin ? ` (fin ≈ ${fin})` : ''}</span>` : ''}${!pct && !e.couches && !e.reste_s ? '<span class="mute">avancement non transmis par l’imprimante</span>' : ''}` : ''}
+        <span>Buse ${temp(e.buse_c, e.buse_cible_c)}</span><span>Plateau ${temp(e.plateau_c, e.plateau_cible_c)}</span>
+        ${e.filament_detecte === false ? '<span class="badge bad">filament non détecté</span>' : ''}
+      </div>
+      ${(e.alertes || []).map(a => `<p class="badge warn">${esc(a.texte)}</p>`).join('')}
+      ${e.erreur?.texte ? `<p class="badge bad">${esc(e.erreur.code)} : ${esc(e.erreur.texte)}</p>` : ''}
+      ${pause ? `<div class="ec-bandeau">Pause prévue : pose la pastille NFC ou change le filament comme indiqué, puis reprends (ici ou sur l'écran de l'imprimante).</div>` : ''}
+      ${cam}
+      <div class="ec-actions">
+        ${pause ? `<button class="primary" data-ec="reprendre" data-id="${i.id}">J'ai fini, reprendre</button>` : ''}
+        ${occ && !pause ? `<button data-ec="pause" data-id="${i.id}">Pause</button>` : ''}
+        ${occ ? `<button class="danger" data-ec="annuler" data-id="${i.id}">Annuler</button>` : ''}
+      </div>`}
+    </div>`;
+  }).join('') + '</div>';
+  z.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => action(b.dataset.id, b.dataset.ec));
+}
+window.__IMPCAM = id => { CAM[id] = false; };
