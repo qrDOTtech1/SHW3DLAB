@@ -224,8 +224,17 @@ def _sans_variables(t: str) -> str:
 def _bloc_present(lignes, i: int, commande: str) -> bool:
     """Une pause juste avant ce changement de couche ? On remonte jusqu'au dernier depot de matiere (ou au marqueur
     de la couche precedente) : une pause d'une autre couche n'est jamais comptee."""
-    for l in reversed(lignes[max(0, i - 40):i]):
+    dans_nettoyage = False
+    for l in reversed(lignes[max(0, i - 120):i]):
         s = l.strip()
+        if s.startswith(";ATELIER-3D NETTOYAGE fin"):       # le nettoyage insere apres la pause est saute en entier
+            dans_nettoyage = True
+            continue
+        if dans_nettoyage:
+            dans_nettoyage = not s.startswith(";ATELIER-3D NETTOYAGE debut")
+            continue
+        if s.startswith(";ATELIER-3D NETTOYAGE"):
+            continue
         if s == commande or s.startswith(commande + " ") or s.startswith("; PAUSE_PRINT"):
             return True
         if _MARQUE.match(s) or (re.match(r"^G[0-3]\b", s) and re.search(r"\bE[0-9.]", s.split(";", 1)[0])):
@@ -233,9 +242,11 @@ def _bloc_present(lignes, i: int, commande: str) -> bool:
     return False
 
 
-def inserer(texte: str, pauses: list, commande: str = "PAUSE") -> tuple[str, list]:
+def inserer(texte: str, pauses: list, commande: str = "PAUSE", nettoyer: bool = True) -> tuple[str, list]:
     """Insere les pauses (z dans le repere du plateau) -> (nouveau texte, rapport). Une pause par couche ; ValueError
-    si une pause n'a aucune couche au-dessus ou si le G-code n'a pas de marqueurs de couches."""
+    si une pause n'a aucune couche au-dessus ou si le G-code n'a pas de marqueurs de couches.
+    nettoyer : apres chaque pause, purge courte + essuyage de la buse adaptes a la machine (nettoyage.py), avant la
+    reprise ; le compte rendu est dans rapport[n]["nettoyage"]."""
     if not pauses:
         return texte, []
     lignes = texte.splitlines()
@@ -253,6 +264,9 @@ def inserer(texte: str, pauses: list, commande: str = "PAUSE") -> tuple[str, lis
         if j is None:
             raise ValueError(f"pause à z = {p['z_mm']:.2f} mm : aucune couche au-dessus (pièce trop basse ?)")
         cibles.setdefault(j, []).append(p)
+    from atelier.impression import nettoyage as NT
+    machine = NT.MACHINES.get(commande) if nettoyer else None
+    etats, emprise = NT.etats(lignes, [infos[j][1] for j in cibles]) if machine else ({}, None)
     rapport = []
     for j in sorted(cibles, reverse=True):          # du haut vers le bas : les numeros de ligne restent justes
         num, i, z, ep = infos[j]
@@ -264,8 +278,12 @@ def inserer(texte: str, pauses: list, commande: str = "PAUSE") -> tuple[str, lis
             if any(p.get("pieces") for p in ps) else []
         if not deja:
             bloc += [commande] if commande.startswith("M400") else ["M400", commande]
+        net = None
+        if machine and not NT.present(lignes, i):
+            seq, net = NT.sequence(machine, etats[i], emprise)
+            bloc += seq
         lignes[i:i] = bloc
-        rapport.append({"couche": num, "z_couche_mm": round(z, 3), "z_mm": ps[0]["z_mm"], "commande": commande,
+        rapport.append({"nettoyage": net, "couche": num, "z_couche_mm": round(z, 3), "z_mm": ps[0]["z_mm"], "commande": commande,
                         "deja_mise_par_le_trancheur": deja, "types": sorted({p["type"] for p in ps}),
                         "message": " / ".join(dict.fromkeys(p["message"] for p in ps)),
                         "pieces": [n for p in ps for n in p.get("pieces", [])]})

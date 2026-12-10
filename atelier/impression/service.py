@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from atelier.impression import controle, imprimantes as reg, pilotes
+from atelier.impression import calibration as CAL, controle, imprimantes as reg, pilotes
 from atelier.impression.journal import Journal
 from atelier.impression.pilotes import reseau
 from atelier.impression.pilotes.base import LIBRE, ConnexionInactive, ErreurPilote, nom_distant
@@ -295,7 +295,7 @@ class Service:
         return f
 
     # ------------------------------------------------------------ options et correspondance des filaments
-    def _options(self, imp: dict, m: dict, resume: dict, bobines: dict, options: dict):
+    def _options(self, imp: dict, m: dict, resume: dict, bobines: dict, options: dict, calibrer: bool = True):
         """-> (options effectives, problemes, avertissements, correspondance detaillee pour l'affichage)."""
         pb, av = [], []
         permises = OPTIONS["commun"] + OPTIONS[m["pilote"]]
@@ -305,7 +305,9 @@ class Service:
         eff: dict = {}
         detail: list = []
         if m["pilote"] == "creality_k2":
-            eff["auto_test"] = bool(options.get("auto_test", True))
+            if not isinstance(options.get("auto_test", calibrer), bool):
+                raise Refuse(400, "option auto_test : vrai ou faux attendu")
+            eff["auto_test"] = options.get("auto_test", calibrer)
             return eff, pb, av, detail
         # ---- Bambu
         plateau_type = options.get("plateau_type") or imp.get("plateau") or "auto"
@@ -313,7 +315,7 @@ class Service:
             raise Refuse(400, f"plateau inconnu : {plateau_type!r} ; connus : {sorted(m['plateaux'])}")
         eff.update({"plateau": int(resume.get("plateau") or 1), "plateau_type": plateau_type,
                     "url_fichier": imp.get("url_fichier") or "sdcard"})
-        for k, defaut in (("timelapse", False), ("nivellement", True), ("calibrage_debit", True),
+        for k, defaut in (("timelapse", False), ("nivellement", calibrer), ("calibrage_debit", True),
                           ("compensation_vibrations", True), ("inspection_couche", False)):
             if not isinstance(options.get(k, defaut), bool):
                 raise Refuse(400, f"option {k} : vrai ou faux attendu")
@@ -400,6 +402,37 @@ class Service:
         eff["correspondance"] = corr
         return eff, pb, sorted(set(av)), detail
 
+    # ------------------------------------------------------------ calibration du plateau « au mieux »
+    def _calibration(self, imp: dict, m: dict, chemin: Path, resume: dict, options: dict) -> dict:
+        """Decision par machine (calibration.py) + choix force par l'utilisateur dans le recapitulatif."""
+        opt = CAL.option_de(m["pilote"])
+        try:
+            mes = CAL.mesures_fichier(chemin, resume or {}, m.get("volume_mm"))
+            d = CAL.decider(self.journal, imp, self.data, mes)
+        except Exception as ex:                       # jamais bloquant : en cas de doute, on calibre
+            mes, d = {}, {"calibrer": True, "raisons": [f"décision impossible ({type(ex).__name__})"],
+                          "raison": "Calibration par prudence (décision impossible)", "compte": None,
+                          "derniere": None, "depuis": None}
+        forcee = opt is not None and isinstance(options.get(opt), bool)
+        out = {**d, "option": opt, "conseil": d["calibrer"], "forcee": forcee, "mesures": mes}
+        if forcee:
+            out["calibrer"] = options[opt]
+            out["raison"] = (("Calibration demandée" if options[opt] else "Calibration refusée")
+                             + " par l'utilisateur (conseil : " + ("calibrer" if d["calibrer"] else "ne pas calibrer")
+                             + ")")
+        return out
+
+    def _entretien(self, imp: dict, m: dict):
+        try:
+            from atelier.impression import entretien
+            return entretien.rappels(self.journal, imp, m["pilote"])
+        except Exception:
+            return None
+
+    @staticmethod
+    def _cal_journal(cal: dict) -> dict:
+        return {k: cal.get(k) for k in ("calibrer", "conseil", "forcee", "raisons", "compte", "depuis")}
+
     # ------------------------------------------------------------ lancement en deux temps
     def _oublier_jetons(self, iid: str | None = None):
         with self._verrou:
@@ -449,7 +482,9 @@ class Service:
             if (e.get("autorisation") or {}).get("signature_exigee"):
                 avertissements.append(e["autorisation"].get("message") or "Commande signée exigée par l'imprimante.")
         b = self.bobines(iid) if (e.get("liaison") or {}).get("ok") else {}
-        eff, pb, av, detail = self._options(imp, m, ctrl["resume"], b, {k: v for k, v in options.items()})
+        cal = self._calibration(imp, m, chemin, ctrl["resume"], options)
+        eff, pb, av, detail = self._options(imp, m, ctrl["resume"], b, {k: v for k, v in options.items()},
+                                            calibrer=cal["calibrer"])
         problemes += pb
         avertissements += av
         for f in list(self.controles_preparation):     # ex. le poids restant des bobines : avertit, ne bloque pas
@@ -465,7 +500,7 @@ class Service:
             "ok": not problemes, "imprimante": reg.publique(imp),
             "fichier": {"job": job, "nom": chemin.name, "type": ctrl["type"], "taille": ctrl["taille"],
                         "sha256": ctrl["sha256"], "nom_sur_imprimante": distant},
-            "controle": ctrl["resume"], "etat": e, "bobines": b, "correspondance": detail, "options": eff,
+            "controle": ctrl["resume"], "calibration": cal, "entretien": self._entretien(imp, m), "etat": e, "bobines": b, "correspondance": detail, "options": eff,
             "problemes": problemes, "avertissements": avertissements, "incertitudes": m.get("incertitudes", []),
             "a_confirmer": A_CONFIRMER, "jeton": None, "expire_dans_s": None,
         }
@@ -477,18 +512,19 @@ class Service:
                               "note": "À ouvrir seulement si l'imprimante refuse le lancement (mode développeur coupé). "
                                       "Lien jamais essayé ; Bambu Connect doit être installé."}
         if problemes:
-            self.journal.ecrire("preparation_refusee", imp, fichier=chemin.name, problemes=problemes)
+            self.journal.ecrire("preparation_refusee", imp, fichier=chemin.name, problemes=problemes,
+                                calibration=self._cal_journal(cal))
             return recap
         jeton = _secrets.token_urlsafe(24)
         with self._verrou:
             self._oublier_jetons(iid)                 # un seul jeton en attente par imprimante
-            self._jetons[jeton] = {"imprimante": iid, "revision": imp.get("revision"), "chemin": str(chemin),
+            self._jetons[jeton] = {"imprimante": iid, "revision": imp.get("revision"), "calibration": cal, "chemin": str(chemin),
                                    "sha256": ctrl["sha256"], "taille": ctrl["taille"], "options": eff,
                                    "distant": distant, "expire": time.time() + DUREE_JETON_S, "job": job,
                                    "fichier": chemin.name, "resume": ctrl["resume"]}
         recap.update({"jeton": jeton, "expire_dans_s": int(DUREE_JETON_S)})
         self.journal.ecrire("preparation", imp, fichier=chemin.name, sha256=ctrl["sha256"][:12], options=eff,
-                            avertissements=avertissements)
+                            avertissements=avertissements, calibration=self._cal_journal(cal))
         return recap
 
     def lancer(self, jeton: str, plateau_vide: bool = False) -> dict:
@@ -570,6 +606,9 @@ class Service:
             r = pilote.lancer(t["nom"], v["options"])
             self.journal.ecrire("lancement", imp, fichier=v["fichier"], job=v.get("job"), nom_sur_imprimante=t["nom"],
                                 sha256=v["sha256"][:12], options=v["options"], accepte=r.get("accepte"),
+                                calibration=bool(v["options"].get("auto_test") or v["options"].get("nivellement")),
+                                calibration_raison=(v.get("calibration") or {}).get("raison"),
+                                revision=imp.get("revision"),
                                 demarre=r.get("demarre"), commande=r.get("commande"))
             for f in list(self.apres_lancement):         # jamais bloquant : la collecte ne gene pas l'envoi
                 try:

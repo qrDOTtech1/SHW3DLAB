@@ -208,23 +208,28 @@ function galerie() {
   $('#imp-prep').textContent = choisis.length > 1 ? `Vérifier le 1er des ${choisis.length}` : 'Vérifier avant lancement';
 }
 
-async function preparer() {
+async function preparer(opts = {}) {
   const f = S.fichiers.find(x => cle(x) === G.sel[0]), iid = $('#imp-i').value, z = $('#imp-recap');
   if (!f) { z.innerHTML = '<div class="imp-recap ko">Choisis un fichier dans la galerie.</div>'; return; }
   const suite = G.sel.length - 1;
   z.innerHTML = '<p class="mute">Vérification (contrôle du fichier + état de l\'imprimante)…</p>';
   try {
-    const r = await api('/api/impression/preparer', { imprimante: iid, job: f.job, fichier: f.fichier, options: {} });
-    const c = r.controle || {};
+    const r = await api('/api/impression/preparer', { imprimante: iid, job: f.job, fichier: f.fichier, options: opts });
+    const c = r.controle || {}, cal = r.calibration;
     z.innerHTML = `<div class="imp-recap ${r.ok ? 'ok' : 'ko'}">
       <h3>${r.ok ? 'Prêt à lancer' : 'Lancement impossible'}</h3>
       <p><b>${esc(r.imprimante?.nom)}</b> · ${esc(r.fichier?.nom)}${c.duree_h ? ` · ${c.duree_h} h` : ''}${c.grammes ? ` · ${c.grammes} g` : ''}</p>
       ${(r.problemes || []).map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
       ${(r.avertissements || []).map(p => `<div class="imp-av">⚠ ${esc(p)}</div>`).join('')}
+      ${cal && cal.option ? `<div class="imp-calib"><label class="coche"><input type="checkbox" id="imp-calib"${cal.calibrer ? ' checked' : ''}> Calibrer le plateau avant l’impression (${cal.option === 'auto_test' ? 'auto-test K2' : 'nivellement A1'})</label>
+        <div class="mute">${esc(cal.raison || '')}${cal.compte != null ? ` · ${cal.compte} calibration(s) au journal${cal.derniere ? `, dernière ${esc(cal.derniere)}` : ''}` : ''}</div></div>` : ''}
+      ${r.entretien ? `<details class="imp-entretien"${r.entretien.a_faire.length ? ' open' : ''}><summary>🔧 Entretien${r.entretien.a_faire.length ? ` : ${r.entretien.a_faire.length} rappel(s)` : ''} · ${r.entretien.impressions} impression(s) lancée(s) sur cette machine</summary>
+        ${(r.entretien.a_faire.length ? r.entretien.a_faire : r.entretien.tutos).map(x => `<div class="imp-av"><b>${esc(x.titre)}</b> <span class="mute">(toutes les ${x.tous_les} impressions${x.dans ? `, dans ${x.dans}` : ', maintenant'})</span><br>${esc(x.texte)}</div>`).join('')}</details>` : ''}
       ${r.ok ? `<label class="coche"><input type="checkbox" id="imp-vide"> J'ai vérifié : plateau vide et propre, bon filament chargé</label>
         <button class="primary" id="imp-go" disabled>Lancer l'impression</button>
         <span class="mute">confirmation valable ${r.expire_dans_s} s</span>` : ''}
       ${r.repli?.bambu_connect ? `<p class="mute">Si l'A1 refuse (mode développeur coupé) : <a href="${esc(r.repli.bambu_connect)}">ouvrir dans Bambu Connect</a> (non essayé).</p>` : ''}</div>`;
+    if ($('#imp-calib')) $('#imp-calib').onchange = e => preparer({ ...opts, [cal.option]: e.target.checked });
     if (r.ok) {
       $('#imp-vide').onchange = e => { $('#imp-go').disabled = !e.target.checked; };
       $('#imp-go').onclick = async () => {

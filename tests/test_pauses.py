@@ -69,8 +69,10 @@ def test_gcode():
     avant, apres = [z for li, z in cs if li < i][-1], [z for li, z in cs if li > i][0]
     check("Cura : PAUSE apres la couche z 1,2 (haut du logement), avant z 1,4", (round(avant, 2), round(apres, 2)) == (1.2, 1.4),
           (avant, apres))
-    check("Cura : rapport couche 7, M400 puis PAUSE juste avant ;LAYER:6", r[0]["couche"] == 7 and l[i - 1] == "M400"
-          and l[i + 1] == ";LAYER:6", r)
+    fin = next(k for k in range(i, len(l)) if l[k].startswith(";ATELIER-3D NETTOYAGE fin"))
+    check("Cura : rapport couche 7, M400 puis PAUSE, nettoyage de buse, puis ;LAYER:6", r[0]["couche"] == 7
+          and l[i - 1] == "M400" and l[i + 1].startswith(";ATELIER-3D NETTOYAGE debut") and l[fin + 1] == ";LAYER:6"
+          and r[0]["nettoyage"]["fait"], r)
     check("message sans { ni [ (le controle G-code les prendrait pour des variables)",
           all("{" not in x and "[" not in x for x in l if x.startswith(";ATELIER-3D")))
     t2, r2 = PZ.inserer(_cura(), [P(1.2), P(1.2, pieces=("Porte-clé",)), P(1.8, "couleur")])
