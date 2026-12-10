@@ -1,0 +1,55 @@
+{
+ "atelier": "steven",
+ "compteur": 4,
+ "refs": {
+  "SHW-S-0001": {
+   "reference": "SHW-S-0001",
+   "produit": "porte_cle",
+   "perso": "Steven, Jean Paul",
+   "client": "",
+   "entreprise": "",
+   "source": "job:76a10071bf",
+   "job": "76a10071bf",
+   "date": 1796944206.2643263,
+   "maj": 1796944206.2643263,
+   "atelier": "steven"
+  },
+  "SHW-S-0002": {
+   "reference": "SHW-S-0002",
+   "produit": "porte_cle",
+   "perso": "Lea",
+   "client": "Lea",
+   "entreprise": "",
+   "source": "job:8c2d97562a",
+   "job": "8c2d97562a",
+   "date": 1796944211.182132,
+   "maj": 1796944211.182132,
+   "atelier": "steven"
+  },
+  "SHW-S-0003": {
+   "reference": "SHW-S-0003",
+   "produit": "porte_cle",
+   "perso": "Tom",
+   "client": "Tom",
+   "entreprise": "",
+   "source": "job:e80e34082a",
+   "job": "e80e34082a",
+   "date": 1796944214.0984938,
+   "maj": 1796944214.0984938,
+   "atelier": "steven"
+  },
+  "SHW-S-0004": {
+   "reference": "SHW-S-0004",
+   "produit": "porte_jeton",
+   "perso": "x",
+   "client": "x",
+   "entreprise": "",
+   "source": "job:ad85c1c435",
+   "job": "ad85c1c435",
+   "date": 1796944216.5759177,
+   "maj": 1796944216.5759177,
+   "atelier": "steven"
+  }
+ },
+ "corrections": {}
+}
