@@ -196,10 +196,16 @@
 },
 "temps_tranche_s": 2729,
 "fichier": "piece_fine.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "3a5c1148623a",
+"photo": null,
+"issue": "terminee",
+"date": 1796942467.5701225
+}
 }
 ],
-"date": 1796939191.7896333,
+"date": 1796942467.5701225,
 "poste": "SUPER",
 "version": 1
 }
