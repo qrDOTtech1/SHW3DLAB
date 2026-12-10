@@ -102,8 +102,12 @@ COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Stand
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
-CAP_MIN = 3.0                # capitales des lignes secondaires (et de la phrase sous l'icone) : jamais moins (lisible)
-CAP_NOM_MIN = 4.0            # capitales du nom : jamais moins
+CAP_MIN = 3.6                # capitales des lignes secondaires : jamais moins (retour d'impression : 3 mm pas assez net)
+CAP_NOM_MIN = 5.0            # capitales du nom : jamais moins
+CAP_VERSO_MIN = 4.5          # tout texte du verso (grave contre le plateau, moins net) : jamais moins
+EP_VERSO = 0.6               # profondeur mini d'une gravure du verso (lisible au doigt et a l'oeil)
+ICONE_MIN = 16.0             # symbole « sans contact » : jamais plus petit
+LOGO_MIN = {"picto": 12.0, "monogramme": 16.0, "shwork": 36.0, "shw3dlab": 44.0, "shw3dlab_v": 28.0, "image": 14.0}
 POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5, "constantia_gras": 6.0,
               "cambria_gras": 5.0, "lobster": 4.5, "gabriola": 6.0, "script": 5.0, "manuscrite": 5.0}
 # polices a traits fins (empattements, calligraphie) : capitales mini pour qu'aucun trait ne disparaisse (mesure)
@@ -125,18 +129,18 @@ _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
 }
 DEFAUTS = {
     "carte": {**_ELEMENTS, "format": "eu", "orientation": "paysage", "largeur": 85.0, "hauteur": 55.0, "coins": 3.0,
-              "epaisseur": 1.8, "bord": "chanfrein", "trou": "aucun", "marge": 3.5,
+              "epaisseur": 2.0, "bord": "chanfrein", "trou": "aucun", "marge": 3.5,
               "logo_face": "recto", "logo_pos": "g", "logo_taille": 26.0, "logo_rendu": "relief",
               "texte_lignes": 3, "texte_face": "recto", "texte_pos": "d", "texte_taille": 5.0, "texte_align": "gauche",
               "texte_rendu": "relief", "qr_face": "verso", "qr_pos": "d", "qr_taille": 24.0,
-              "icone": "verso", "icone_pos": "pastille", "icone_taille": 13.0, "appel": "Approchez votre téléphone",
+              "icone": "verso", "icone_pos": "pastille", "icone_taille": 20.0, "appel": "Approchez votre téléphone",
               "motif_face": "recto", "relief": 0.4, "gravure": 0.4},
     "porte_cle": {**_ELEMENTS, "forme": "capsule", "largeur": 66.0, "hauteur": 34.0, "epaisseur": 3.0,
                   "bord": "arrondi", "anneau": "gauche", "anneau_type": "patte", "anneau_d": 5.0, "marge": 2.5,
                   "logo_face": "verso", "logo_pos": "h", "logo_taille": 22.0, "logo_rendu": "grave",
                   "texte_lignes": 1, "texte_face": "recto", "texte_pos": "c", "texte_taille": 6.0,
                   "texte_align": "centre", "texte_rendu": "relief", "qr_face": "verso", "qr_pos": "c",
-                  "qr_taille": 22.0, "icone": "verso", "icone_pos": "pastille", "icone_taille": 14.0, "appel": "",
+                  "qr_taille": 22.0, "icone": "verso", "icone_pos": "pastille", "icone_taille": 18.0, "appel": "",
                   "motif_face": "verso", "relief": 0.6, "gravure": 0.6},
     "support": {**_ELEMENTS, "style": "bloc", "format": "eu", "orientation": "paysage", "largeur": 85.0,
                 "hauteur": 55.0, "capacite": 8.0, "angle": 15.0, "tablette": 40.0, "epaisseur": 4.0, "encoche": 1,
@@ -144,7 +148,7 @@ DEFAUTS = {
                 "logo_face": "recto", "logo_pos": "hg", "logo_taille": 26.0, "logo_rendu": "relief",
                 "texte_lignes": 2, "texte_face": "recto", "texte_pos": "bg", "texte_taille": 5.0,
                 "texte_align": "gauche", "texte_rendu": "relief", "qr_face": "recto", "qr_pos": "c",
-                "qr_taille": 22.0, "icone": "recto", "icone_pos": "pastille", "icone_taille": 14.0, "icone_rendu": "relief",
+                "qr_taille": 22.0, "icone": "recto", "icone_pos": "pastille", "icone_taille": 18.0, "icone_rendu": "relief",
                 "appel": "Approchez votre téléphone", "motif_face": "recto", "relief": 0.6, "gravure": 0.6},
 }
 
@@ -285,6 +289,7 @@ def reglages(p: dict) -> dict:
         q[f"{el}_dy"] = _f(p, f"{el}_dy", d[f"{el}_dy"], -80, 80)
         q[f"{el}_rendu"] = _c(p, f"{el}_rendu", d[f"{el}_rendu"], RENDUS)
     q["logo_taille"] = _f(p, "logo_taille", d["logo_taille"], 6.0, 120.0)
+    q["logo_taille"] = max(q["logo_taille"], LOGO_MIN.get(q["logo"], 0.0))   # details du logo imprimables proprement
     q["texte_lignes"] = int(_f(p, "texte_lignes", d["texte_lignes"], 0, 3))
     q["texte_taille"] = _f(p, "texte_taille", d["texte_taille"], 1.5, 25.0)
     q["texte_ratio"] = _f(p, "texte_ratio", d["texte_ratio"], 0.3, 1.0)
@@ -305,7 +310,7 @@ def reglages(p: dict) -> dict:
     q["icone_pos"] = _c(p, "icone_pos", d["icone_pos"], ANCRES)
     q["icone_dx"] = _f(p, "icone_dx", d["icone_dx"], -80, 80)
     q["icone_dy"] = _f(p, "icone_dy", d["icone_dy"], -80, 80)
-    q["icone_taille"] = _f(p, "icone_taille", d["icone_taille"], 5.0, 40.0)
+    q["icone_taille"] = _f(p, "icone_taille", d["icone_taille"], ICONE_MIN, 40.0)
     q["icone_rendu"] = _c(p, "icone_rendu", d["icone_rendu"], RENDUS)
     q["motif"] = _c(p, "motif", d["motif"], ("aucun", *_motifs()))
     q["motif_face"] = _c(p, "motif_face", d["motif_face"], FACES) if objet != "support" else "recto"
@@ -483,6 +488,7 @@ def _bloc_texte(q):
             continue
         pol = q["police"] if i == 0 else q["police2"]
         h = max(CAP_NOM_MIN if i == 0 else CAP_MIN, POLICE_MIN.get(pol, 0.0),
+                CAP_VERSO_MIN if q.get("texte_face") == "verso" else 0.0,
                 q["texte_taille"] * (1.0 if i == 0 else q["texte_ratio"]))
         if h_prec is not None:
             y -= h + q["interligne"] * h_prec + 0.35 * h_prec          # jambages de la ligne du dessus
@@ -633,8 +639,8 @@ def _qr(texte, cote):
 
 
 @lru_cache(maxsize=32)
-def _icone_net(s, appel, police):
-    w = max(0.9, s * 0.09)
+def _icone_net(s, appel, police, verso=False):
+    w = max(1.3, s * 0.1)                                 # ondes epaisses : nettes meme gravees contre le plateau
     ondes = []
     for k in range(4):
         r = s * (0.16 + 0.27 * k)
@@ -646,14 +652,14 @@ def _icone_net(s, appel, police):
     ic = affinity.scale(_centrer(ic), k, k, origin=(0, 0))
     out, info = [ic], {"taille_mm": round(s, 1)}
     if appel:
-        h = max(CAP_MIN, s * 0.17)
+        h = max(CAP_VERSO_MIN if verso else CAP_MIN, s * 0.2)
         mots = appel.split()
         lignes = [appel]
         t = _ligne(appel, police, round(h, 3))
-        if len(mots) > 1 and t.bounds[2] - t.bounds[0] > 2.6 * s:        # trop large : 2 lignes equilibrees
+        if len(mots) > 1 and t.bounds[2] - t.bounds[0] > 2.0 * s:        # trop large : 2 lignes equilibrees
             coupe = min(range(1, len(mots)), key=lambda i: abs(len(" ".join(mots[:i])) - len(" ".join(mots[i:]))))
             lignes = [" ".join(mots[:coupe]), " ".join(mots[coupe:])]
-        y = -s / 2 - 1.3
+        y = -s / 2 - 2.0
         for ln in lignes:
             t = _ligne(ln, police, round(h, 3))
             if t.is_empty:
@@ -668,7 +674,8 @@ def _icone_net(s, appel, police):
 
 def _icone(q):
     """Symbole « sans contact » (4 ondes) + phrase d'appel dessous -> (polygone centre sur l'ICONE, bilan)."""
-    g, info = _icone_net(round(q["icone_taille"], 2), q["appel"], q["police2"])
+    pol = q["police2"] if q["police2"] not in POLICE_MIN else "verdana_gras"   # phrase en sans-serif grasse
+    g, info = _icone_net(round(max(ICONE_MIN, q["icone_taille"]), 2), q["appel"], pol, q["icone"] == "verso")
     return g, dict(info)
 
 
@@ -996,8 +1003,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 rem.append(f"Taille {_DU[nom]} réduite à {round(echelle * 100)} % pour tenir sur le {face}.")
             else:
                 if echelle_min > 0.5:
-                    rem.append(f"{_NOMS_EL[nom].capitalize()} trop long pour rester lisible ({face}) : raccourcis-le, "
-                               "enlève une ligne, ou agrandis l'objet (les lettres ne descendent pas sous 3 mm).")
+                    rem.append(f"{_NOMS_EL[nom].capitalize()} : trop grand pour tenir en restant lisible ({face}) : "
+                               "raccourcis le texte, enlève une ligne, ou agrandis l'objet.")
                 else:
                     rem.append(f"{_NOMS_EL[nom].capitalize()} dépasse de la zone utile ({face}) : réduis ou déplace l'élément.")
                 if emin < 1.0:
@@ -1008,6 +1015,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             return 1.0
         if not f.haut and rendu == "relief":
             rendu = "grave"
+        if not f.haut:
+            h = max(h, EP_VERSO)
         els.append(Element(nom, face, _miroir(p) if f.miroir else p, rendu, det, h))
         return echelle
 
@@ -1033,8 +1042,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                        "(agrandis le texte ou change de police).")
     if tx is not None:
         s = poser("texte", tx, q["texte_face"], q["texte_pos"], q["texte_dx"], q["texte_dy"], q["texte_rendu"],
-                  hauteur(q["texte_rendu"]), echelle_min=max(CAP_MIN / min(x["capitales_mm"] for x in ti),
-                                                             CAP_NOM_MIN / ti[0]["capitales_mm"]))
+                  hauteur(q["texte_rendu"]), echelle_min=max(
+                      (CAP_VERSO_MIN if q["texte_face"] == "verso" else CAP_MIN) / min(x["capitales_mm"] for x in ti),
+                      CAP_NOM_MIN / ti[0]["capitales_mm"]))
         info["texte"] = [{**x, "capitales_mm": round(x["capitales_mm"] * s, 2)} for x in ti]
         petit = min(x["capitales_mm"] for x in info["texte"])
         if petit < CAP_MIN - 0.05:
@@ -1065,8 +1075,12 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         if face_ic == "verso" and q["nfc_mode"] == "dessous" and q["icone_pos"] == "pastille":
             face_ic = "recto"
             rem.append("Icône passée au recto : au verso, le logement de la pastille est ouvert.")
-        s = poser("icone", g, face_ic, q["icone_pos"], q["icone_dx"], q["icone_dy"], q["icone_rendu"],
-                  hauteur(q["icone_rendu"]), echelle_min=CAP_MIN / ii["appel_capitales_mm"] if "appel_capitales_mm" in ii else 0.5)
+        pos_ic = q["icone_pos"]
+        if pos_ic == "pastille" and q["appel"] and face_ic == "verso":   # icone + phrase : le bloc entier au centre
+            pos_ic = "c"
+        s = poser("icone", g, face_ic, pos_ic, q["icone_dx"], q["icone_dy"], q["icone_rendu"],
+                  hauteur(q["icone_rendu"]), echelle_min=((CAP_VERSO_MIN if face_ic == "verso" else CAP_MIN) / ii["appel_capitales_mm"]
+                               if "appel_capitales_mm" in ii else ICONE_MIN / ii["taille_mm"]))
         if s and s < 1.0:                                  # bilan aux tailles reellement imprimees
             ii["taille_mm"] = round(ii["taille_mm"] * s, 1)
             if "appel_capitales_mm" in ii:

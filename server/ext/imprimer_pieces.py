@@ -37,6 +37,7 @@ class Objet(BaseModel):
     impression: dict | None = None          # indices d'impression du generateur (params._impression), pauses comprises
     lot: str | None = None                  # corps + decor couleur 2 d'un meme objet genere
     role: str | None = None                 # "corps" | "details"
+    gen: dict | None = None                 # {"nom": "carte_nfc", "params": {...}} : piece regenerable a une autre couche
 
 
 class Demande(BaseModel):
@@ -109,14 +110,39 @@ def monter(app, ctx):
                 raise HTTPException(409, f"le projet « {p.get('nom')} » ({p.get('type')}) n'a pas de pièces 3D "
                                          "enregistrées : ouvre-le et imprime depuis son onglet")
             return [Objet(**{k: x.get(k) for k in ("fichier", "matrice", "trou", "bobine", "nom") if x.get(k) is not None},
-                          **_genere(x.get("params")))
+                          **_genere(x.get("params"), x.get("type")))
                     for x in objs if x.get("fichier")]
         return list(d.objets)
 
-    def _genere(params) -> dict:
+    def _genere(params, type_=None) -> dict:
         p = params if isinstance(params, dict) else {}
+        gen = {"nom": "carte_nfc", "params": {k: v for k, v in p.items() if not k.startswith("_")}}             if type_ == "gen_carte_nfc" and p else None
         return {"impression": p.get("_impression") if isinstance(p.get("_impression"), dict) else None,
-                "lot": p.get("_lot"), "role": p.get("_role")}
+                "lot": p.get("_lot"), "role": p.get("_role"), "gen": gen}
+
+    def regenerer(objs, ms, couche: float):
+        """Cartes NFC generees a une autre hauteur de couche que la qualite choisie : on les REGENERE sur la grille de
+        cette qualite (logement et pause calés dessus), meme place, meme orientation. -> (objs, ms, nb regenerees)."""
+        from atelier.noyau.c3d import transformer
+        from atelier.produits import cartes_nfc as cn
+        cache, objs2, ms2, n = {}, [], [], 0
+        for o, m in zip(objs, ms):
+            g = o.gen or {}
+            p = g.get("params") if g.get("nom") == "carte_nfc" else None
+            if not isinstance(p, dict) or abs(float(p.get("couche", 0.2)) - couche) < 1e-6:
+                objs2.append(o); ms2.append(m)
+                continue
+            cle = json.dumps(p, sort_keys=True, default=str)
+            if cle not in cache:
+                cache[cle] = cn.generer({**p, "couche": couche, "apercu": False})
+            nouv = cache[cle]
+            k = 1 if (o.role == "details" and len(nouv) > 1) else 0
+            imp = nouv[0].metadata["infos"]["impression"]
+            objs2.append(o.model_copy(update={"impression": imp, "gen": {"nom": "carte_nfc",
+                                                                         "params": {**p, "couche": couche}}}))
+            ms2.append(transformer(nouv[k].copy(), o.matrice))
+            n += 1
+        return objs2, ms2, n
 
     def pauses_de(objs, ms, z0: float):
         """Pauses des pieces generees, ramenees au plateau (z0 = bas de l'ensemble) et regroupees par couche."""
@@ -314,7 +340,14 @@ def monter(app, ctx):
             if pauses:                                       # couche de chaque pause et logement assez profond, par qualite
                 for k, x in q.items():
                     x["reglages"] = proteger_logements(pauses, x["reglages"])
-                    pl = plan_pauses(pauses, x["reglages"], mid)
+                    pz = pauses
+                    if any(o.gen for o in objs):             # cartes NFC : regenerees sur la grille de CETTE qualite
+                        with ctx.cao:
+                            o2, m2, n = regenerer(objs, ms, float(x["reglages"]["couche_mm"]))
+                        if n:
+                            pz = pauses_de(o2, m2, float(tout.bounds[0][2]))
+                            x["regeneree"] = True
+                    pl = plan_pauses(pz, x["reglages"], mid)
                     x["pauses"], x["pause_problemes"] = pl["pauses"], pl["problemes"]
             if mid:                                          # vrais chiffres : un tranchage par qualite (< 1 s pour une
                 reel_qualites(q, mid, tout, mats[0], float(b0.get("prix_kg", 20.0)), couts)   # petite piece), pas a priori
@@ -330,6 +363,13 @@ def monter(app, ctx):
     def _trancher(j, d: Demande):
         imp = reg.trouver(svc._etat(), d.imprimante)
         objs, ms, tout = pieces(d)
+        if d.qualite in R.QUALITES and any(o.gen for o in objs):    # cartes NFC : regenerees a la couche de la qualite
+            import trimesh
+            couche = float(R.QUALITES[d.qualite]["couche_mm"])
+            objs, ms, n = regenerer(objs, ms, couche)
+            if n:
+                tout = trimesh.util.concatenate(ms)
+                j["log"].append(f"{n} pièce(s) NFC régénérée(s) en couches de {couche:.2f} mm (logement et pause calés)")
         traits = R.mesurer(tout)
         pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
         d.indices = indices_de(d, objs)

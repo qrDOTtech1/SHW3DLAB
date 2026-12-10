@@ -127,7 +127,8 @@ async function ajouterObjet(o, opts = {}) {
 function retirer(o) { scene.remove(o.mesh); o.mesh.geometry.dispose(); C.objets = C.objets.filter(x => x !== o); }
 const serial = o => { o.mesh.updateMatrixWorld(); return { id: o.id, nom: o.nom, type: o.type, params: o.params, fichier: o.fichier, trou: !!o.trou, bobine: o.bobine, matrice: o.mesh.matrixWorld.toArray(), enfants: o.enfants || null }; };
 const pourServeur = o => { o.mesh.updateMatrixWorld(); return { fichier: o.fichier, matrice: o.mesh.matrixWorld.toArray(), trou: !!o.trou, bobine: o.bobine, nom: o.nom || o.type,
-  ...(o.params?._impression ? { impression: o.params._impression, lot: o.params._lot || null, role: o.params._role || null } : {}) }; };   // pauses programmees (pastille NFC...)
+  ...(o.params?._impression ? { impression: o.params._impression, lot: o.params._lot || null, role: o.params._role || null } : {}),
+  ...(o.type === 'gen_carte_nfc' && o.params ? { gen: { nom: 'carte_nfc', params: Object.fromEntries(Object.entries(o.params).filter(([k]) => k[0] !== '_')) } } : {}) }; };   // regenerable a la couche de la qualite   // pauses programmees (pastille NFC...)
 
 // ------------------------------------------------------------------ historique
 function memo() { C.hist.push(JSON.stringify(C.objets.map(serial))); if (C.hist.length > 80) C.hist.shift(); C.futur = []; sauverLocal(); }

@@ -129,11 +129,11 @@ def test_objets():
     import numpy as np
     from atelier.impression import pauses as PZ
     from atelier.produits import cartes_nfc as cn
-    imp = cn.infos({"objet": "carte"})["impression"]
+    imp = cn.infos({"objet": "carte", "epaisseur": 1.8})["impression"]
     ps = PZ.de_l_objet(imp)
     check("carte NFC : 1 pause d'insertion a z 1,2 avec son logement", len(ps) == 1 and ps[0]["z_mm"] == 1.2
           and ps[0]["logement"]["epaisseur"] == 0.35, ps)
-    h2 = cn.infos({"objet": "carte", "couleurs": "hauteur"})["impression"]
+    h2 = cn.infos({"objet": "carte", "epaisseur": 1.8, "couleurs": "hauteur"})["impression"]
     check("carte bicolore « hauteur » : pastille + changement de filament", sorted(p["type"] for p in PZ.de_l_objet(h2))
           == ["couleur", "insertion"])
     vieux = {"remarques": "À plat. PAUSE à z = 1,20 mm pour poser la pastille NFC."}
@@ -159,7 +159,7 @@ def test_objets():
         plan, pbs = PZ.planifier(g, h0, h)
         check(f"grille {h0}/{h} : logement {'assez' if ok else 'trop peu'} profond pour 0,35 mm", (not pbs) == ok, pbs)
     check("Standard : pause avant la couche 7", PZ.planifier(g, 0.2, 0.2)[0][0]["couche"] == 7)
-    imp12 = cn.infos({"objet": "carte", "couche": 0.12})["impression"]
+    imp12 = cn.infos({"objet": "carte", "epaisseur": 1.8, "couche": 0.12})["impression"]
     p12 = PZ.regrouper(PZ.placer(PZ.de_l_objet(imp12), "Carte", None, 0.0))
     check("carte regeneree en couches de 0,12 : compatible avec la qualite Fine (1re couche 0,2)", not PZ.planifier(p12, 0.2, 0.12)[1])
 
@@ -214,7 +214,7 @@ def test_cura():
     try:
         (tmp / "defs").mkdir()
         slicer.DEFS = tmp / "defs"                                         # jamais data/cura_defs du depot
-        m = cn.generer({"objet": "carte"})[0]
+        m = cn.generer({"objet": "carte", "epaisseur": 1.8})[0]
         ps = PZ.regrouper(PZ.placer(PZ.de_l_objet(m.metadata["infos"]["impression"]), "Carte NFC", None, 0.0))
         stl = tmp / "carte.stl"
         m.export(stl)
@@ -267,7 +267,7 @@ def test_api():
     try:
         ext = c.get("/api/extensions").json()
         check("extensions imprimer_pieces + cartes_nfc chargees", {"imprimer_pieces", "cartes_nfc"} <= set(ext["chargees"]), ext)
-        p = {"objet": "carte"}
+        p = {"objet": "carte", "epaisseur": 1.8}
         g = c.post("/api/c3d/generer", json={"nom": "carte_nfc", "params": p}).json()
         crees += [o["fichier"] for o in g["objets"]]
         imp = c.post("/api/cartes_nfc/infos", json={"params": p}).json()["impression"]
@@ -303,6 +303,19 @@ def test_api():
         jobs.append(((rb.get("resultat") or {}).get("job")))
         check("Imprimer... en Brouillon : refuse avec l'explication", rb["etat"] == "erreur" and "Standard" in (rb.get("log") or [""])[-1],
               (rb.get("log") or [""])[-1])
+        # carte NFC envoyee avec ses reglages (gen) : regeneree sur la grille de CHAQUE qualite -> Vitrine imprimable
+        objg = {**obj, "gen": {"nom": "carte_nfc", "params": {**p, "couche": 0.2}}}
+        ag = c.post("/api/imprimer/analyser", json={"objets": [objg], "imprimante": k["id"]}).json()["qualites"]
+        check("carte NFC regenerable : les 4 qualites acceptees (Vitrine, Fine, Standard, Brouillon)",
+              all(not x["pause_problemes"] for x in ag.values()) and ag["vitrine"].get("regeneree"),
+              {kk: x["pause_problemes"] for kk, x in ag.items()})
+        rv = attendre(c.post("/api/imprimer/trancher", json={"objets": [objg], "imprimante": k["id"], "qualite": "vitrine"}).json()["job"])
+        resv = rv.get("resultat") or {}
+        jobs.append(resv.get("job"))
+        check("carte NFC tranchee en Vitrine (0,08) : regeneree, pause posee la ou prevue", rv["etat"] == "termine"
+              and any("régénérée" in l for l in rv.get("log", [])) and len((resv.get("stats") or {}).get("pauses") or []) == 1
+              and [x["couche"] for x in resv["stats"]["pauses"]] == [x["couche"] for x in ag["vitrine"]["pauses"]],
+              (rv.get("log") or [""])[-2:])
         retourne = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 3, 1]
         rr = c.post("/api/imprimer/analyser", json={"objets": [{**obj, "matrice": retourne}], "imprimante": k["id"]})
         check("Imprimer... : carte retournee dans la scene -> refus clair", rr.status_code == 400 and "retourné" in rr.json()["detail"])

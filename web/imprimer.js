@@ -63,6 +63,7 @@ function carteQualite(k, q) {
     <div class="imp2-chiffres"><span title="${e.methode === 'tranchage' ? 'temps du vrai tranchage' : 'estimation a priori'}">⏱ ${duree(e.temps_s)}${e.methode === 'tranchage' ? '' : ' ≈'}</span><span>${e.grammes} g</span><span>${e.cout_eur.toFixed(2)} €</span></div>
     ${pb.map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
     ${!pb.length && q.pauses?.length ? `<div class="imp-av">⏸ ${q.pauses.map(p => `pause avant la couche ${p.couche}`).join(', ')}</div>` : ''}
+    ${q.regeneree ? `<div class="mute">↻ carte NFC refaite en couches de ${fr(r.couche_mm)} mm au tranchage (logement et pause calés)</div>` : ''}
     <ul>${q.points_forts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
     <p class="mute">${esc(q.limites)}</p>
     <details><summary>Réglages (${q.source === 'modele' ? 'modèle appris' : 'règles'})</summary>
