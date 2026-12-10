@@ -56,10 +56,16 @@
 },
 "temps_tranche_s": 2364,
 "fichier": "piece_standard.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "abbfa990599b",
+"photo": null,
+"issue": "arretee",
+"date": 1796926091.0341609
+}
 }
 ],
-"date": 1796925015.1093662,
+"date": 1796926091.0341609,
 "poste": "SUPER",
 "version": 1
 }
