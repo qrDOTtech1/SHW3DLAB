@@ -120,7 +120,13 @@
 },
 "temps_tranche_s": 1268,
 "fichier": "piece_standard.gcode",
-"retour": null,
+"retour": {
+"reussie": true,
+"raison": null,
+"note": null,
+"temps_reel_s": null,
+"date": 1796934783.4209
+},
 "fin": {
 "suivi": "1814fc5b1233",
 "photo": null,
@@ -129,7 +135,7 @@
 }
 }
 ],
-"date": 1796931451.1471307,
+"date": 1796934783.4209,
 "poste": "SUPER",
 "version": 1
 }
