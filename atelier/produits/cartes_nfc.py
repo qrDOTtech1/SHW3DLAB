@@ -98,6 +98,8 @@ MOTIFS = {"alveoles": "Nid d'abeille", "hexa_bombe": "Hexagones", "gaufre": "Gri
 CADRES = {"aucun": "Aucun", "filet": "Filet fin", "double": "Double filet", "bord": "Bord relevé",
           "coins": "Coins Art déco"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
+FINITIONS = {"modele": "Celle du modèle (relief et gravure)", "grave": "Tout gravé : carte plate, rien ne dépasse",
+             "relief": "Tout en relief"}
 COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Standard, -, Brouillon
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
@@ -118,7 +120,7 @@ COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
     "police": "bebas", "police2": "verdana_gras",
     "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0,
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
-    "nfc_plafond": 0.6, "couche": 0.2, "couleurs": "une",
+    "nfc_plafond": 0.6, "couche": 0.2, "couleurs": "une", "finition": "modele",
 }
 _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
     "logo_dx": 0.0, "logo_dy": 0.0, "texte_dx": 0.0, "texte_dy": 0.0, "qr": 0, "qr_dx": 0.0, "qr_dy": 0.0,
@@ -180,7 +182,7 @@ def catalogue() -> dict:
             "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
-            "bandes": BANDES, "logos": LOGOS,
+            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS,
             "modeles": _modeles(),
             "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
             "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
@@ -326,6 +328,13 @@ def reglages(p: dict) -> dict:
     q["cadre_largeur"] = _f(p, "cadre_largeur", d["cadre_largeur"], 0.6, 4.0)
     q["relief"] = _f(p, "relief", d["relief"], 0.2, 2.0)
     q["gravure"] = _f(p, "gravure", d["gravure"], 0.2, 1.5)
+    q["finition"] = _c(p, "finition", "modele", FINITIONS)
+    if q["finition"] != "modele":                   # finition globale : tout le decor du dessus grave (ou en relief)
+        for k in ("logo_rendu", "texte_rendu", "qr_rendu", "icone_rendu", "motif_rendu", "bande_rendu"):
+            q[k] = q["finition"]
+    if q["finition"] == "grave":                    # une seule profondeur, assez franche pour la lecture et la couleur
+        q["gravure"] = max(q["gravure"], 0.6)
+        q["motif_profondeur"] = q["gravure"]
     q["marge"] = _f(p, "marge", d["marge"], 1.0, 12.0)
     # --- forme de l'objet
     if objet in ("carte", "support"):
@@ -336,6 +345,8 @@ def reglages(p: dict) -> dict:
     if objet == "carte":
         q["coins"] = _f(p, "coins", d["coins"], 0.0, 15.0)
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 0.8, 6.0)
+        if q["finition"] == "grave":                # graver 0,6 au recto ET au verso au-dessus de la pastille
+            q["epaisseur"] = max(q["epaisseur"], 2.4)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
     elif objet == "porte_cle":
@@ -1093,7 +1104,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         g = _cadre(q, faces["recto"])
         g = _propre(g.difference(exclu_monde.buffer(0.6)), 0.25, 0.3)
         if not g.is_empty:
-            els.append(Element("cadre", "recto", g, "relief", det, q["relief"]))
+            gr = q["finition"] == "grave"
+            els.append(Element("cadre", "recto", g, "grave" if gr else "relief", det, q["gravure"] if gr else q["relief"]))
     # bande decorative (dessus) : ce qui la survole est pose dessus (relief) ou la traverse (gravure, texte en negatif)
     bande = _bande(q, faces["recto"], exclu_monde)
     if bande is not None:
@@ -1315,6 +1327,9 @@ def _bander(els, q):
         else:
             if e.rendu == "relief":
                 n.base = 0.0 if bd.couleur2 else -hb
+            elif q.get("finition") == "grave":             # carte plate : texte EN RESERVE dans la bande creusee
+                bd.poly = _poly(bd.poly.difference(dans.buffer(0.05)))   # (lettres au niveau du dessus, couleur 2)
+                continue
             else:
                 n.h, n.incruste, n.perce_decor = e.h + hb, False, True
         out.append(n)
@@ -1736,7 +1751,15 @@ def _indices(q, pl, els, details):
                         "logement": {"z_bas": round(z_b, 3), "z_haut": round(z_h, 3),
                                      "epaisseur": round(q["nfc_epaisseur"], 3)}}]
         rem.append(f"PAUSE à z = {_fr(z_h)} mm pour poser la pastille NFC (ajoutée automatiquement au tranchage).")
-    if q["couleurs"] == "hauteur":
+    if q["couleurs"] == "hauteur" and q["finition"] == "grave":
+        # carte plate en 2 couleurs SANS AMS : changement au fond des gravures -> le dessus sort en couleur 2,
+        # les lettres et motifs graves montrent la couleur 1 au fond
+        zc = round(e - _sur_couches(q["gravure"], h, True), 2)
+        k["changement_couleur_z"] = [zc]
+        k["couleurs"] = [{"element": "fond des gravures", "role": "corps"}, {"element": "dessus", "role": "detail"}]
+        rem.append(f"Changement de filament à z = {_fr(zc)} mm (fond des gravures) : le dessus sort en couleur 2 et "
+                   "tout ce qui est gravé montre la couleur 1. Mets la couleur la plus claire en 2e.")
+    elif q["couleurs"] == "hauteur":
         k["changement_couleur_z"] = [round(e, 2)]
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "relief", "role": "detail"}]
         rem.append(f"Changement de filament à z = {_fr(e)} mm : tout ce qui dépasse sort en couleur 2"

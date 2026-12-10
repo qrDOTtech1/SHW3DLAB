@@ -7,7 +7,7 @@ Une demo regle aussi l'identite (cartes de prospection de Steven et Hugo).
 from __future__ import annotations
 
 IDENTITE = ("nom", "ligne2", "ligne3", "lien", "appel", "nfc_forme", "nfc_taille", "nfc_epaisseur", "nfc_jeu", "nfc_mode",
-            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser")
+            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition")
 
 _PC = {"carte": {}, "porte_cle": {}, "support": {}}
 

@@ -846,7 +846,7 @@ async function ouvrirMarquePage(cible = null) {
 // décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
 let _nfcCat = null;
 const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
-  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'nfc_modele'];
+  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'nfc_modele', 'finition'];
 // réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
 // + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
 function _nfcModele(cat, v, cle, nouveau) {
@@ -938,7 +938,7 @@ async function ouvrirCartesNfc(cible = null) {
     S('bande', 'Bande décorative', ent(cat.bandes || { aucune: 'Aucune' })), R('bande_taille', 'Largeur de la bande', 3, 40, 0.5),
     S('bande_rendu', 'Bande', rendus),
     G('rendu', 'Rendu et couleurs'),
-    S('couleurs', 'Couleurs', ent(cat.couleurs)), R('relief', 'Hauteur des reliefs', 0.2, 2, 0.05), R('gravure', 'Profondeur des gravures', 0.2, 1.5, 0.05),
+    S('finition', 'Finition', ent(cat.finitions || { modele: 'Celle du modèle' })), S('couleurs', 'Couleurs', ent(cat.couleurs)), R('relief', 'Hauteur des reliefs', 0.2, 2, 0.05), R('gravure', 'Profondeur des gravures', 0.2, 1.5, 0.05),
     R('marge', 'Marge au bord', 1, 12, 0.5),
     G('bilan', 'Bilan, pause et étapes'),
     { k: 'i_bilan', type: 'info', val: 'Calcul du bilan...' },

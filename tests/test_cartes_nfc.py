@@ -854,6 +854,16 @@ def test_modeles():
                            "couleurs": "details", "nom": "", "ligne2": "", "ligne3": "", "logo": "aucun", "icone": "aucune"})
         check(f"effet {k} : present et imprimable", "motif" in inf and inf["motif"]["aire_mm2"] > 50
               and not any("trop fin" in r for r in inf["remarques"]), str(inf.get("motif")))
+    # finition « tout grave » : carte plate (rien au-dessus du dessus) sur tous les modeles, 2 couleurs au fond
+    for cle in MO.tous():
+        p = MO.appliquer({"objet": "carte", "finition": "grave"}, cle, cn.defauts("carte"), exemple=True)
+        ms, inf, _ = _gen({**p, "couleurs": "hauteur"})
+        e = float(inf["reglages"]["epaisseur"])
+        zc = inf["impression"]["changement_couleur_z"][0]
+        zmax = max(float(m.bounds[1][2]) for m in ms)
+        court = [r for r in inf["remarques"] if "ramenée" in r or "survole" in r]
+        check(f"finition gravee {cle} : plate, changement au fond des gravures, gravures pleines",
+              zmax <= e + 1e-3 and abs(e - zc - 0.6) < 1e-3 and not court, f"zmax {zmax:.2f} e {e} z {zc} {court[:1]}")
     # bande en relief + nom grave : le nom traverse la bande (texte en negatif)
     ms, inf, _ = _gen({"objet": "carte", "bande": "bas", "bande_taille": 14, "texte_pos": "b", "texte_lignes": 1,
                        "texte_rendu": "grave", "nom": "NEGATIF", "logo": "aucun", "icone": "aucune", "couleurs": "details"})
