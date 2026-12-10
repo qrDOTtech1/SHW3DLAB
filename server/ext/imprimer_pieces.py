@@ -152,7 +152,11 @@ def monter(app, ctx):
         if len(set(cols)) < 2:
             return []
         zones = {}
+        if len({c for m, c in zip(ms, cols) if m is not None}) < 2:
+            return []
         for o, m, c in zip(objs, ms, cols):
+            if m is None:
+                continue
             lo, hi = float(m.bounds[0][2]) - z0, float(m.bounds[1][2]) - z0
             z = zones.setdefault(c, [lo, hi, []])
             z[0], z[1] = min(z[0], lo), max(z[1], hi)
@@ -166,6 +170,40 @@ def monter(app, ctx):
                 return None
             out.append({"z_mm": round(zb[0], 4), "de_id": ca, "vers_id": cb, "pieces": zb[2]})
         return out
+
+    def adapter_sans_ams(objs, ms, cols, z0: float):
+        """Version SANS AMS d'une piece dont la couleur 2 est en partie INCRUSTEE (gravure remplie, verso) : seuls les
+        elements de couleur 2 poses AU-DESSUS du corps (relief) restent en couleur 2 (changement manuel) ; les elements
+        incrustes sont retires, la gravure reste en creux dans la couleur du corps. Rend (ms2, notes) ; ms2[i] = None si
+        l'objet entier disparait."""
+        import trimesh
+        if len(set(cols)) < 2:
+            return list(ms), []
+        bas = {}
+        for m, c in zip(ms, cols):
+            bas[c] = min(bas.get(c, 9e9), float(m.bounds[0][2]) - z0)
+        corps = min(bas, key=bas.get)
+        top = max(float(m.bounds[1][2]) - z0 for m, c in zip(ms, cols) if c == corps)
+        bx = [m.bounds for m, c in zip(ms, cols) if c == corps]
+        bxy = (min(b[0][0] for b in bx), min(b[0][1] for b in bx), max(b[1][0] for b in bx), max(b[1][1] for b in bx))
+
+        def noye(k):                                      # dans l'emprise du corps, sans toucher le plateau, sous son dessus
+            (x0, y0, zb), (x1, y1, zh) = k.bounds
+            return (float(zb) - z0 > 0.05 and float(zh) - z0 <= top + 0.05 and x0 >= bxy[0] - 0.05
+                    and y0 >= bxy[1] - 0.05 and x1 <= bxy[2] + 0.05 and y1 <= bxy[3] + 0.05)
+        ms2, notes = [], []
+        for o, m, c in zip(objs, ms, cols):
+            if c == corps:
+                ms2.append(m)
+                continue
+            comps = m.split(only_watertight=False) or [m]
+            relief = [k for k in comps if not noye(k)]      # reliefs ET pieces separees restent (sinon refus)
+            n_inc = len(comps) - len(relief)
+            if n_inc:
+                notes.append(f"« {o.nom or 'pièce'} » : {n_inc} élément(s) incrusté(s) (gravure remplie, verso) imprimé(s) "
+                             "en simple gravure creuse, couleur de la carte (une incrustation exige un AMS)")
+            ms2.append(trimesh.util.concatenate(relief) if relief else None)
+        return ms2, notes
 
     def pauses_de(objs, ms, z0: float):
         """Pauses des pieces generees, ramenees au plateau (z0 = bas de l'ensemble) et regroupees par couche."""
@@ -364,7 +402,15 @@ def monter(app, ctx):
             mats, cols = matieres_de(objs, bob, d.bobines)
             n_coul = len(set(cols))
             emp = empilement(objs, ms, cols, float(tout.bounds[0][2]))
+            notes_k2 = []
+            if emp is None:                                  # incrustations : version sans AMS (reliefs seulement)
+                ms_k2, notes_k2 = adapter_sans_ams(objs, ms, cols, float(tout.bounds[0][2]))
+                emp = empilement(objs, ms_k2, cols, float(tout.bounds[0][2]))
             mach = machines(traits["dimensions_mm"], mats, n_coul, empile=emp)
+            if emp is not None and notes_k2:
+                for x in mach:
+                    if not x.get("ams") and x["compatible"]:
+                        x["avertissements"] += notes_k2
             choisie = next((x for x in mach if x["imprimante"]["id"] == d.imprimante), None) \
                 or next((x for x in mach if x["compatible"]), None)
             mid = choisie["imprimante"]["modele"] if choisie else None
@@ -462,6 +508,22 @@ def monter(app, ctx):
         chg_couleur, outils = [], []
         if cyc["mode"] != CC.AUTO and len(filaments) > 1:     # K2 SE : couleurs empilees -> 1 filament + pauses guidees
             emp = empilement(objs, ms, cols, float(tout.bounds[0][2]))
+            if emp is None:                                  # incrustations retirees, reliefs gardes en couleur 2
+                ms_k2, notes_k2 = adapter_sans_ams(objs, ms, cols, float(tout.bounds[0][2]))
+                emp = empilement(objs, ms_k2, cols, float(tout.bounds[0][2]))
+                if emp is not None:
+                    nouv = []
+                    for (_m, f, n), mk in zip(places, ms_k2):
+                        if mk is None:
+                            continue
+                        mk = mk.copy()
+                        mk.apply_translation([dx, dy, -lo[2]])
+                        nouv.append((mk, f, n))
+                    places = nouv
+                    keep = [i for i, mk in enumerate(ms_k2) if mk is not None]
+                    objs, ms, cols = [objs[i] for i in keep], [ms_k2[i] for i in keep], [cols[i] for i in keep]
+                    for n_ in notes_k2:
+                        j["log"].append("Adaptation sans AMS : " + n_)
             if emp is None:
                 raise ValueError("deux couleurs sur une même couche : impossible sans changeur de filament (AMS). "
                                  "Choisis une seule couleur ou une machine avec AMS.")
@@ -480,7 +542,7 @@ def monter(app, ctx):
             pl = plan_pauses(pauses, r, imp["modele"])
             if pl["problemes"]:
                 raise ValueError(f"{choix['nom']} : " + " ; ".join(pl["problemes"]))
-            filaments = {cols[0]: 1}
+            filaments = {(emp[0]["de_id"] if emp else cols[0]): 1}   # filament de depart = couleur du corps
         if any(p["type"] == "couleur" and not p.get("vers") for p in pauses):
             nouv = []
             for i, (o, c) in enumerate(zip(objs, cols)):
@@ -520,7 +582,7 @@ def monter(app, ctx):
                             j["log"].append(f"Changement de couleur MANUEL guidé : {p['de']['nom']} → {p['vers']['nom']}")
         j["log"].append(f"{len(places)} pièce(s), qualité {choix['nom']}, {len(filaments)} filament(s)")
         dossier = ctx.JOBS_DIR / j["id"]
-        b0 = bob.get(cols[0], {})
+        b0 = bob.get(next(iter(filaments), cols[0]), {})          # bobine du 1er filament (corps)
         res = T.trancher(imp["modele"], r, places, dossier, [bob.get(c, {}).get("matiere", "PLA") for c in filaments],
                          tuple(b0.get("temp", ())) or None, pauses=pauses or None,
                          outils_attendus=sorted(set(outils)) or None)

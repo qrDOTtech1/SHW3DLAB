@@ -238,6 +238,16 @@ def routes():
         assert any("MANUEL" in w for w in mach(a4)["avertissements"]), mach(a4)
         assert any(p_["type"] == "couleur" and abs(p_["z_mm"] - 2.0) < 0.05 for p_ in a4["pauses"]), a4["pauses"]
         EMPILE = emp_objs
+        # decor avec une partie INCRUSTEE (gravure remplie) + une partie en RELIEF : version sans AMS automatique
+        inc_id = os.urandom(6).hex()
+        i1 = trimesh.creation.box([8, 8, 0.4]); i1.apply_translation([-12, 0, 1.8])      # incruste (1,6 -> 2,0)
+        i2 = trimesh.creation.box([10, 6, 0.6]); i2.apply_translation([10, 0, 2.3])      # relief (2,0 -> 2,6)
+        trimesh.util.concatenate([i1, i2]).export(c3d / f"{inc_id}.stl")
+        inc_objs = [{"fichier": base_id, "nom": "carte", "bobine": "b1"}, {"fichier": inc_id, "nom": "decor", "bobine": "b2"}]
+        a5 = c.post("/api/imprimer/analyser", json={"objets": inc_objs}).json()
+        assert mach(a5)["compatible"], mach(a5)
+        assert any("incrust" in w for w in mach(a5)["avertissements"]), mach(a5)
+        INCRUSTE = inc_objs
         # trop grand
         big = os.urandom(6).hex()
         trimesh.creation.box([300, 20, 20]).export(c3d / f"{big}.stl")
@@ -275,6 +285,15 @@ def routes():
         g_ = (ICI / "sortie" / "jobs" / re_["resultat"]["job"] / re_["resultat"]["fichier"]).read_text(encoding="utf8", errors="ignore")
         assert sum(1 for l_ in g_.splitlines() if l_.strip() == "PAUSE") >= 1, "pause de changement de couleur absente"
         print("   couleurs empilees sur K2 : compatible, 1 filament, changement manuel guide dans le G-code")
+        ji = c.post("/api/imprimer/trancher", json={"objets": INCRUSTE, "imprimante": k["id"], "qualite": "standard"}).json()["job"]
+        for _ in range(600):
+            ri_ = c.get(f"/api/job/{ji}").json()
+            if ri_["etat"] in ("termine", "erreur"):
+                break
+            time.sleep(0.3)
+        assert ri_["etat"] == "termine", ri_.get("log")
+        assert any("Adaptation sans AMS" in l_ for l_ in ri_["log"]) and any("MANUEL" in l_ for l_ in ri_["log"]), ri_["log"]
+        print("   decor incruste + relief sur K2 : incrustation en gravure creuse, relief en couleur 2 (changement manuel)")
         p = c.post("/api/impression/preparer", json={"imprimante": k["id"], "job": res["job"], "fichier": res["fichier"]}).json()
         assert p["ok"], p["problemes"]
         l = c.post("/api/impression/lancer", json={"jeton": p["jeton"], "plateau_vide": True}).json()
