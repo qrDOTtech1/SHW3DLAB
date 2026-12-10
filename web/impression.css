@@ -43,7 +43,7 @@
 .imp2-mach { display: block; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 8px; cursor: pointer; }
 .imp2-mach.on { border-color: var(--acc); }
 .imp2-mach.ko { opacity: .6; cursor: default; }
-.imp2-qs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.imp2-qs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }   /* 5 qualites : passe a la ligne si la fenetre est etroite */
 @media (max-width: 900px) { .imp2-qs { grid-template-columns: repeat(2, 1fr); } }
 .imp2-q { border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
 .imp2-q.on { border-color: var(--acc); background: rgba(255,122,47,.08); }

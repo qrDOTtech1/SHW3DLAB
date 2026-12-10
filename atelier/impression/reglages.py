@@ -18,29 +18,48 @@ from atelier.impression import profils_officiels
 DENSITE = {"PLA": 1.24, "PLA+": 1.24, "PETG": 1.27, "TPU": 1.21, "ABS": 1.04, "ASA": 1.07}
 FONCTIONS = ("deco", "fonctionnelle", "mecanique", "flexible", "jouet")
 
+# Peau (dessus / dessous) exprimee en MM, pas en nombre de couches : a 0,12 mm, 6 couches = 0,72 mm seulement, et le
+# remplissage transparait en creux sur le dessus (retour d'impression reelle du 10/12 : carte NFC en Fine « moche »).
+# dessus_mm / dessous_mm = epaisseurs minimales ; vitesse_peau_mm_s = vitesse de la derniere peau visible (roofing) ;
+# lissage : "non" | "dessus" (toutes les faces du dessus : sur une carte en relief, « le plus haut seulement » ne lisserait
+# QUE le decor et laisserait la face de la carte brute, mesure sur G-code reel) | "toutes" (idem, passe plus serree et lente).
 QUALITES = {
     "brouillon": {"nom": "Brouillon", "couche_mm": 0.28, "parois": 2, "dessus": 4, "dessous": 3, "remplissage_pct": 15,
                   "motif": "grille", "vitesse_mm_s": 350, "debit_mm3_s": 26.0, "acc": 12000,
+                  "dessus_mm": 0.8, "dessous_mm": 0.6, "vitesse_peau_mm_s": 200, "peau_soignee": False, "lissage": "non",
                   "points_forts": ["Le plus rapide", "Prototype, essai d'emboitement", "Le moins cher"],
                   "limites": "couches visibles, petits details empâtés"},
     "standard": {"nom": "Standard", "couche_mm": 0.20, "parois": 2, "dessus": 5, "dessous": 3, "remplissage_pct": 15,
                  "motif": "grille", "vitesse_mm_s": 300, "debit_mm3_s": 20.0, "acc": 10000,
+                 "dessus_mm": 1.0, "dessous_mm": 0.6, "vitesse_peau_mm_s": 120, "peau_soignee": True, "lissage": "non",
                  "points_forts": ["Bon compromis temps / rendu", "Pièces du quotidien", "Réglage officiel par défaut"],
                  "limites": "couches légèrement visibles de près"},
-    "fine": {"nom": "Fine", "couche_mm": 0.12, "parois": 3, "dessus": 6, "dessous": 5, "remplissage_pct": 15,
+    "fine": {"nom": "Fine", "couche_mm": 0.12, "parois": 3, "dessus": 9, "dessous": 7, "remplissage_pct": 15,
              "motif": "gyroide", "vitesse_mm_s": 200, "debit_mm3_s": 12.0, "acc": 7000,
-             "points_forts": ["Courbes et textes nets", "Petits détails lisibles", "Objets à offrir"],
-             "limites": "environ 1,6 fois plus long que Standard"},
-    "vitrine": {"nom": "Vitrine", "couche_mm": 0.08, "parois": 4, "dessus": 9, "dessous": 7, "remplissage_pct": 20,
-                "motif": "gyroide", "vitesse_mm_s": 120, "debit_mm3_s": 6.5, "acc": 4000, "lissage": True,
-                "points_forts": ["Rendu le plus lisse, couches quasi invisibles", "Dessus lissé (ironing)",
-                                 "Pièce d'exposition, photo boutique"],
-                 "limites": "le plus long ; inutile sur une pièce cachée"},
+             "dessus_mm": 1.0, "dessous_mm": 0.8, "vitesse_peau_mm_s": 60, "peau_soignee": True, "lissage": "non",
+             "points_forts": ["Courbes et textes nets", "Dessus plein ≥ 1 mm, peau monotone lente",
+                              "Petits détails lisibles"],
+             "limites": "environ 1,6 fois plus long que Standard ; dessus non lissé"},
+    "boutique": {"nom": "Boutique", "couche_mm": 0.12, "parois": 3, "dessus": 10, "dessous": 7, "remplissage_pct": 15,
+                 "motif": "gyroide", "vitesse_mm_s": 170, "debit_mm3_s": 10.0, "acc": 6000,
+                 "dessus_mm": 1.2, "dessous_mm": 0.84, "vitesse_peau_mm_s": 45, "peau_soignee": True,
+                 "lissage": "dessus", "dessous_soigne": True,
+                 "points_forts": ["Dessus lissé (ironing), sans creux", "Dessous soigné : 1re couche lente, monotone",
+                                  "Objets à vendre ou à offrir"],
+                 "limites": "plus long que Fine (lissage) ; flancs pas lissés"},
+    "vitrine": {"nom": "Vitrine", "couche_mm": 0.08, "parois": 5, "dessus": 13, "dessous": 10, "remplissage_pct": 20,
+                "motif": "gyroide", "vitesse_mm_s": 120, "debit_mm3_s": 6.5, "acc": 4000,
+                "dessus_mm": 1.0, "dessous_mm": 0.8, "vitesse_peau_mm_s": 35, "peau_soignee": True,
+                "lissage": "toutes", "dessous_soigne": True,
+                "points_forts": ["Rendu le plus lisse, couches quasi invisibles",
+                                 "TOUTES les surfaces pleines lissées (ironing)",
+                                 "Paroi extérieure lente, joint caché : pièce d'exposition"],
+                "limites": "le plus long ; inutile sur une pièce cachée"},
 }
 ORDRE = list(QUALITES)
 
 # bornes SURES : rien ne sort d'ici, ni les regles ni le modele appris
-BORNES = {"parois": (2, 6), "dessus": (3, 12), "dessous": (3, 10), "remplissage_pct": (5, 100),
+BORNES = {"parois": (2, 6), "dessus": (3, 16), "dessous": (3, 14), "remplissage_pct": (5, 100),
           "vitesse_facteur": (0.4, 1.0), "bordure_mm": (0.0, 10.0), "supports": ("aucun", "arbre", "normal"),
           "motif": ("grille", "gyroide", "lignes", "nid_abeille", "concentrique")}
 
@@ -123,7 +142,8 @@ def adapter(traits: dict, qualite: str, indices: dict | None = None, fonction: s
          "dessus": max(q["dessus"], int(off.get("top_shell_layers", 0))),
          "dessous": max(q["dessous"], int(off.get("bottom_shell_layers", 0))),
          "remplissage_pct": q["remplissage_pct"], "motif": q["motif"], "supports": "aucun", "bordure_mm": 0.0,
-         "vitesse_facteur": 1.0, "premiere_couche_lente": False, "lissage": bool(q.get("lissage")),
+         "vitesse_facteur": 1.0, "premiere_couche_lente": bool(q.get("dessous_soigne")),
+         "lissage": q.get("lissage", "non") != "non", "lissage_toutes": q.get("lissage") == "toutes",
          "joint": "aligne" if qualite in ("brouillon", "standard") else "cache", "matiere": matiere}
     raisons = []
     ind = dict(indices or {})
@@ -194,10 +214,20 @@ def adapter(traits: dict, qualite: str, indices: dict | None = None, fonction: s
         if ind.get("vitesse") == "lente":       # « lente » = soigne, pas escargot : la K2 / l'A1 restent rapides
             r["vitesse_facteur"] = min(r["vitesse_facteur"], 0.8)
         if ind.get("joint") in ("cache", "aligne", "aleatoire"): r["joint"] = ind["joint"]
+        if qualite in ("fine", "boutique", "vitrine") and r["joint"] == "aligne":
+            r["joint"] = "cache"
         if "couche_mm" in ind and float(ind["couche_mm"]) < r["couche_mm"] and qualite != "brouillon":
             raisons.append(f"le générateur conseille {ind['couche_mm']} mm : couche gardée à {r['couche_mm']} pour "
-                           "cette qualité (choisis Fine ou Vitrine pour la suivre)")
+                           "cette qualité (choisis Fine, Boutique ou Vitrine pour la suivre)")
         raisons.append("indices du générateur appliqués" + (f" : {ind['remarques']}" if ind.get("remarques") else ""))
+    # peau en MM (jamais moins, quelle que soit la source) : c'est elle qui empeche le remplissage de creuser le dessus
+    h = float(r["couche_mm"])
+    n_dessus = math.ceil(round(float(q.get("dessus_mm", 0)) / h, 3))
+    n_dessous = math.ceil(round(float(q.get("dessous_mm", 0)) / h, 3))
+    if n_dessus > r["dessus"] or n_dessous > r["dessous"]:
+        r["dessus"], r["dessous"] = max(r["dessus"], n_dessus), max(r["dessous"], n_dessous)
+    r["dessus_mm"] = round(r["dessus"] * h, 2)
+    r["dessous_mm"] = round(r["dessous"] * h, 2)
     return borner(r), raisons
 
 
@@ -222,7 +252,7 @@ def estimer(traits: dict, r: dict, matiere: str = "PLA", prix_kg: float = 20.0, 
     if r["premiere_couche_lente"]:
         t += 60
     if r["lissage"]:
-        t += traits.get("surface_cm2", 0) * 0.3 * 6
+        t += traits.get("surface_cm2", 0) * (0.5 if r.get("lissage_toutes") else 0.3) * 6
     c = couts or {}
     h = t / 3600
     cout = g / 1000 * prix_kg + h * float(c.get("puissance_w", 120)) / 1000 * float(c.get("electricite_kwh", 0.25)) \
@@ -233,7 +263,7 @@ def estimer(traits: dict, r: dict, matiere: str = "PLA", prix_kg: float = 20.0, 
 
 def quatre_qualites(traits, indices=None, fonction="deco", matiere="PLA", machine=None, prix_kg=20.0, couts=None,
                     modele=None) -> dict:
-    """Les 4 qualites cote a cote. `modele` (modele_reglages.Modele actif) peut remplacer les regles."""
+    """Les qualites (5 : Brouillon, Standard, Fine, Boutique, Vitrine) cote a cote ; nom historique garde. `modele` (modele_reglages.Modele actif) peut remplacer les regles."""
     out = {}
     for q in ORDRE:
         r, raisons = adapter(traits, q, indices, fonction, matiere, machine)
@@ -278,7 +308,45 @@ def vers_cura(r: dict) -> dict:
            "adhesion_type": "brim" if r["bordure_mm"] > 0 else "skirt", "brim_width": r["bordure_mm"] or 0,
            "ironing_enabled": bool(r["lissage"]),
            "z_seam_type": {"aligne": "back", "cache": "sharpest_corner", "aleatoire": "random"}[r["joint"]]}
+    out.update(_peau_cura(r, v, a))
     return out
+
+
+def _peau_cura(r: dict, v: float, a: float) -> dict:
+    """Dessus / dessous propres (CuraEngine) : epaisseurs en mm, peau monotone, dessus visible lent et ventile, aucune
+    petite zone de peau supprimee (sinon trous autour des reliefs), recouvrement peau-paroi, lissage."""
+    q = QUALITES[r["qualite"]]
+    h = float(r["couche_mm"])
+    vp = min(float(q.get("vitesse_peau_mm_s", v)), v * 0.8)
+    o = {"top_thickness": round(r["dessus"] * h, 3), "bottom_thickness": round(r["dessous"] * h, 3),
+         "cool_fan_enabled": True, "cool_fan_speed": 100, "cool_fan_speed_max": 100,
+         "cool_fan_full_layer": 3}
+    if r.get("matiere") in ("PETG", "ABS", "ASA"):
+        o.update({"cool_fan_speed": 40, "cool_fan_speed_max": 60})
+    if not q.get("peau_soignee"):
+        return o
+    o.update({"roofing_layer_count": 3 if h <= 0.12 else 2, "roofing_monotonic": True, "skin_monotonic": True,
+              "roofing_pattern": "lines", "top_bottom_pattern": "lines",
+              "speed_roofing": round(vp), "acceleration_roofing": round(min(a * 0.5, 3000)),
+              "speed_wall_0_roofing": round(min(vp, v * 0.5)), "acceleration_wall_0_roofing": round(min(a * 0.4, 2500)),
+              "skin_preshrink": 0, "top_skin_preshrink": 0, "bottom_skin_preshrink": 0,
+              "min_skin_width_for_expansion": 0, "skin_overlap": 15, "skin_outline_count": 1,
+              "small_skin_width": 0.4, "infill_overlap": 15, "connect_skin_polygons": True,
+              "z_seam_corner": "z_seam_corner_inner", "cool_min_layer_time": 8})
+    if q.get("dessous_soigne"):
+        o.update({"flooring_layer_count": 1, "flooring_monotonic": True, "speed_layer_0": 30,
+                  "acceleration_layer_0": 1500, "top_bottom_pattern_0": "lines", "skin_monotonic": True})
+    if r["lissage"]:
+        fin = bool(r.get("lissage_toutes"))
+        o.update({"ironing_enabled": True, "ironing_only_highest_layer": False,
+                  "ironing_pattern": "zigzag", "ironing_line_spacing": 0.08 if fin else 0.1,
+                  "ironing_flow": 12 if fin else 10, "ironing_inset": 0.3, "speed_ironing": 22 if fin else 30,
+                  "acceleration_ironing": 1000 if fin else 1500})
+    if r["qualite"] == "vitrine":
+        o.update({"speed_wall_0": round(min(v * 0.5, 40)), "acceleration_wall_0": 1500, "outer_inset_first": True,
+                  "wall_0_wipe_dist": 0.2, "z_seam_type": "sharpest_corner", "z_seam_corner": "z_seam_corner_inner",
+                  "travel_avoid_other_parts": True, "retraction_combing": "noskin"})
+    return o
 
 
 def vers_orca(r: dict) -> dict:
@@ -297,4 +365,29 @@ def vers_orca(r: dict) -> dict:
             "support_on_build_plate_only": "1" if r.get("supports_plateau") else "0",
             "brim_type": "outer_only" if r["bordure_mm"] > 0 else "no_brim", "brim_width": str(r["bordure_mm"]),
             "ironing_type": "top" if r["lissage"] else "no ironing",
-            "seam_position": {"aligne": "aligned", "cache": "back", "aleatoire": "random"}[r["joint"]]}
+            "seam_position": {"aligne": "aligned", "cache": "back", "aleatoire": "random"}[r["joint"]],
+            **_peau_orca(r, v)}
+
+
+def _peau_orca(r: dict, v: float) -> dict:
+    """Meme soin de peau pour Bambu Studio / OrcaSlicer (A1) : epaisseurs en mm, monotone, dessus lent, lissage."""
+    q = QUALITES[r["qualite"]]
+    h = float(r["couche_mm"])
+    o = {"top_shell_thickness": str(round(r["dessus"] * h, 2)), "bottom_shell_thickness": str(round(r["dessous"] * h, 2))}
+    if not q.get("peau_soignee"):
+        return o
+    vp = min(float(q.get("vitesse_peau_mm_s", v)), v * 0.8)
+    o.update({"top_surface_pattern": "monotonicline", "bottom_surface_pattern": "monotonic",
+              "internal_solid_infill_pattern": "monotonic", "top_surface_speed": str(round(vp)),
+              "top_surface_acceleration": str(round(min(QUALITES[r["qualite"]].get("acc", 8000) * 0.5, 3000))),
+              "infill_wall_overlap": "15%", "top_bottom_infill_wall_overlap": "25%"})
+    if r["lissage"]:
+        fin = bool(r.get("lissage_toutes"))
+        o.update({"ironing_flow": "12%" if fin else "10%", "ironing_spacing": "0.08" if fin else "0.1",
+                  "ironing_speed": "22" if fin else "30", "ironing_inset": "0.3"})
+    if q.get("dessous_soigne"):
+        o.update({"initial_layer_speed": "30", "initial_layer_infill_speed": "40"})
+    if r["qualite"] == "vitrine":
+        o.update({"outer_wall_speed": str(round(min(v * 0.5, 40))), "outer_wall_acceleration": "1500",
+                  "wall_sequence": "outer wall/inner wall", "seam_gap": "10%", "wipe_on_loops": "1"})
+    return o

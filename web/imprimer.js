@@ -1,5 +1,5 @@
 // CLIC DROIT "Imprimer..." : Creation 3D, Projets et galerie Impression ouvrent cette fenetre.
-// Machines compatibles + leur etat, 4 qualites cote a cote (reglages adaptes a la piece), couleurs du stock,
+// Machines compatibles + leur etat, 5 qualites (Brouillon, Standard, Fine, Boutique, Vitrine) cote a cote (reglages adaptes a la piece), couleurs du stock,
 // tranchage, puis le parcours de lancement EXISTANT (preparer -> jeton -> confirmation + plateau vide).
 // Apres coup : retour en un clic (reussie / ratee + raison / note). Routes : server/ext/imprimer_pieces.py
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

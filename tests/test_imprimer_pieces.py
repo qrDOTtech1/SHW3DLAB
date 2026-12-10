@@ -71,10 +71,10 @@ def unites():
     print("   mesure : cube, champignon (surplombs %.1f cm², contact %.0f %%), lame %.2f mm"
           % (tm["surplombs_cm2"], tm["contact_pct"], tl["epaisseur_min_mm"]))
 
-    # ---- 4 qualites, regles
+    # ---- 5 qualites, regles
     q = R.quatre_qualites(tc)
-    assert list(q) == ["brouillon", "standard", "fine", "vitrine"]
-    assert [q[k]["reglages"]["couche_mm"] for k in q] == [0.28, 0.20, 0.12, 0.08]
+    assert list(q) == ["brouillon", "standard", "fine", "boutique", "vitrine"]
+    assert [q[k]["reglages"]["couche_mm"] for k in q] == [0.28, 0.20, 0.12, 0.12, 0.08]
     t = [q[k]["estimation"]["temps_s"] for k in q]
     assert t == sorted(t) and t[0] < t[-1], f"temps croissants attendus : {t}"
     assert all(q[k]["estimation"]["grammes"] > 0 and q[k]["estimation"]["cout_eur"] > 0 and q[k]["points_forts"] for k in q)
@@ -93,7 +93,7 @@ def unites():
     for f in (R.vers_cura(rm), R.vers_orca(rm)):
         assert f
     assert R.vers_cura(rm)["support_enable"] is True and R.vers_orca(rm)["enable_support"] == "1"
-    print("   4 qualites 0.28/0.20/0.12/0.08, temps", [round(x / 60) for x in t], "min ; regles + bornes OK")
+    print("   5 qualites 0.28/0.20/0.12/0.12/0.08, temps", [round(x / 60) for x in t], "min ; regles + bornes OK")
 
     # ---- modele appris (donnees synthetiques) : verite cachee = supports indispensables au-dela de 3 cm² de surplomb,
     # parois >= 3 donnent une meilleure note ; temps reel = 1.3 x estimation
@@ -205,7 +205,7 @@ def routes():
     sim = SimulateurK2(vitesse=50.0).demarrer()
     try:
         info = c.get("/api/imprimer/infos").json()
-        assert list(info["qualites"]) == ["brouillon", "standard", "fine", "vitrine"]
+        assert list(info["qualites"]) == ["brouillon", "standard", "fine", "boutique", "vitrine"]
         # pieces Creation 3D (fichiers c3d)
         c3d = ICI / "sortie" / "c3d"
         c3d.mkdir(parents=True, exist_ok=True)
@@ -217,7 +217,7 @@ def routes():
         objs = [{"fichier": ids[0], "nom": "cube", "bobine": "b1"}]
         # seule l'imprimante heritee (adresse de la K2 de Steven) : connexion coupee, jamais contactee
         a = c.post("/api/imprimer/analyser", json={"objets": objs}).json()
-        assert [x["etat"]["disponibilite"] for x in a["machines"]] == ["connexion coupée"] and len(a["qualites"]) == 4
+        assert [x["etat"]["disponibilite"] for x in a["machines"]] == ["connexion coupée"] and len(a["qualites"]) == 5
         mach = lambda a: next(x for x in a["machines"] if x["imprimante"]["id"] == k["id"])
         k = c.post("/api/impression/imprimantes", json={"modele": "creality_k2se", "nom": "K2 simulée", "adresse": "127.0.0.1",
                                                          "ports": {"http": sim.port_http, "ws": sim.port_ws}}).json()

@@ -28,7 +28,7 @@ CANDIDATS = {
                                               "Creality/Creality Print 7.2/CrealityPrint.exe",
                                               "Creality/Creality Print 6.1/CrealityPrint.exe"]),
 }
-QUALITE_CURA = {"brouillon": "rapide", "standard": "normal", "fine": "art", "vitrine": "art"}
+QUALITE_CURA = {"brouillon": "rapide", "standard": "normal", "fine": "art", "boutique": "art", "vitrine": "art"}
 
 
 def detecter() -> dict:

@@ -87,7 +87,7 @@ export async function plateau(demande, nom, imprimante, pieceFile) {
       <label>Espacement <input id="pl-e" type="number" min="0" max="50" step="0.5" value="3" style="width:60px"> mm</label>
       <label>Bordure <input id="pl-b" type="number" min="0" max="50" step="0.5" value="5" style="width:60px"> mm</label>
       <label class="chk"><input id="pl-r" type="checkbox" checked> Rotations 90°</label>
-      <label>Qualité <select id="pl-ql"><option value="brouillon">Brouillon</option><option value="standard" selected>Standard</option><option value="fine">Fine</option><option value="vitrine">Vitrine</option></select></label>
+      <label>Qualité <select id="pl-ql"><option value="brouillon">Brouillon</option><option value="standard" selected>Standard</option><option value="fine">Fine</option><option value="boutique">Boutique</option><option value="vitrine">Vitrine</option></select></label>
       <button class="primary" id="pl-go">Calculer</button></div><div id="pl-res" class="mute">…</div>`;
   const corps = () => {
     const m = z.querySelector('#pl-m').value, q = +z.querySelector('#pl-q').value || 1;
