@@ -203,9 +203,25 @@
 "issue": "terminee",
 "date": 1796942467.5701225
 }
+},
+{
+"id": "25788538a704",
+"lance": 1796946045.646604,
+"poste": "SUPER",
+"modele": "creality_k2se",
+"imprimante": "k2se",
+"qualite": "?",
+"fonction": "deco",
+"source": "fichier",
+"reglages": {},
+"traits": {},
+"estimation": {},
+"temps_tranche_s": null,
+"fichier": "Carte-NFC-Steven-Franco_SHW-S-0006_piece_standard_ejection.gcode",
+"retour": null
 }
 ],
-"date": 1796942467.5701225,
+"date": 1796946045.6476116,
 "poste": "SUPER",
 "version": 1
 }
