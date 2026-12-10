@@ -245,6 +245,36 @@ def monter(app, ctx):
         return q, ({"actif": mdl.actif, "raison": mdl.raison, "n": mdl.n, "seuil": mdl.seuil, "moteur": MR.MOTEUR}
                    if mdl else None)
 
+    def reel_qualites(q, modele_id, tout, matiere, prix_kg=20.0, couts=None):
+        """Remplace l'estimation a priori par le temps et les grammes du VRAI tranchage de chaque qualite (l'estimation
+        par debit sous-estimait d'un facteur 3 a 5 les pieces plates : 20 min annoncees, 1 h 50 reelles le 10/12).
+        En cas d'echec (pas de trancheur, piece multi-couleur hors Orca...), l'estimation reste, marquee comme telle."""
+        import tempfile
+        from pathlib import Path
+        m = tout.copy()
+        lo, hi = m.bounds
+        vol = reg.MODELES[modele_id]["volume_mm"]
+        m.apply_translation([vol[0] / 2 - (lo[0] + hi[0]) / 2, vol[1] / 2 - (lo[1] + hi[1]) / 2, -lo[2]])
+        with tempfile.TemporaryDirectory(prefix="shw_est_") as tmp:
+            for k, x in q.items():
+                try:
+                    res = T.trancher(modele_id, x["reglages"], [(m, 1, "piece")], Path(tmp) / k, [matiere], timeout=120)
+                    st = res.get("stats") or {}
+                    t = st.get("temps_s")
+                    if t:
+                        e = x["estimation"]
+                        e["temps_s"] = int(t)
+                        if st.get("filament_g"):
+                            e["grammes"] = round(float(st["filament_g"]), 1)
+                        c, h = couts or {}, int(t) / 3600              # meme formule que reglages.estimer, vrais chiffres
+                        e["cout_eur"] = round(e["grammes"] / 1000 * prix_kg
+                                              + h * float(c.get("puissance_w", 120)) / 1000 * float(c.get("electricite_kwh", 0.25))
+                                              + h * (float(c.get("machine_prix", 289)) / float(c.get("machine_vie_h", 3000))
+                                                     + float(c.get("buse_eur_h", 0.02))), 2)
+                        e["methode"] = "tranchage"
+                except Exception as err:
+                    x["estimation"]["methode_note"] = f"estimation a priori (tranchage d'essai impossible : {err})"
+
     def appel(fn):
         try:
             return ctx.pur(fn())
@@ -286,6 +316,8 @@ def monter(app, ctx):
                     x["reglages"] = proteger_logements(pauses, x["reglages"])
                     pl = plan_pauses(pauses, x["reglages"], mid)
                     x["pauses"], x["pause_problemes"] = pl["pauses"], pl["problemes"]
+            if mid:                                          # vrais chiffres : un tranchage par qualite (< 1 s pour une
+                reel_qualites(q, mid, tout, mats[0], float(b0.get("prix_kg", 20.0)), couts)   # petite piece), pas a priori
             stock_l = [{"id": b["id"], "nom": b.get("nom"), "matiere": b.get("matiere"), "couleur": b.get("couleur"),
                         "restant_g": b.get("restant_g")} for b in bob.values()]
             return {"pieces": [{"index": i, "nom": o.nom or f"pièce {i + 1}", "bobine": cols[i]} for i, o in enumerate(objs)],

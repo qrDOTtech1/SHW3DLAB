@@ -20,19 +20,19 @@ FONCTIONS = ("deco", "fonctionnelle", "mecanique", "flexible", "jouet")
 
 QUALITES = {
     "brouillon": {"nom": "Brouillon", "couche_mm": 0.28, "parois": 2, "dessus": 4, "dessous": 3, "remplissage_pct": 15,
-                  "motif": "grille", "vitesse_mm_s": 200, "debit_mm3_s": 18.0,
+                  "motif": "grille", "vitesse_mm_s": 350, "debit_mm3_s": 26.0, "acc": 12000,
                   "points_forts": ["Le plus rapide", "Prototype, essai d'emboitement", "Le moins cher"],
                   "limites": "couches visibles, petits details empâtés"},
     "standard": {"nom": "Standard", "couche_mm": 0.20, "parois": 2, "dessus": 5, "dessous": 3, "remplissage_pct": 15,
-                 "motif": "grille", "vitesse_mm_s": 200, "debit_mm3_s": 14.0,
+                 "motif": "grille", "vitesse_mm_s": 300, "debit_mm3_s": 20.0, "acc": 10000,
                  "points_forts": ["Bon compromis temps / rendu", "Pièces du quotidien", "Réglage officiel par défaut"],
                  "limites": "couches légèrement visibles de près"},
     "fine": {"nom": "Fine", "couche_mm": 0.12, "parois": 3, "dessus": 6, "dessous": 5, "remplissage_pct": 15,
-             "motif": "gyroide", "vitesse_mm_s": 150, "debit_mm3_s": 9.0,
+             "motif": "gyroide", "vitesse_mm_s": 200, "debit_mm3_s": 12.0, "acc": 7000,
              "points_forts": ["Courbes et textes nets", "Petits détails lisibles", "Objets à offrir"],
              "limites": "environ 1,6 fois plus long que Standard"},
     "vitrine": {"nom": "Vitrine", "couche_mm": 0.08, "parois": 4, "dessus": 9, "dessous": 7, "remplissage_pct": 20,
-                "motif": "gyroide", "vitesse_mm_s": 100, "debit_mm3_s": 5.5, "lissage": True,
+                "motif": "gyroide", "vitesse_mm_s": 120, "debit_mm3_s": 6.5, "acc": 4000, "lissage": True,
                 "points_forts": ["Rendu le plus lisse, couches quasi invisibles", "Dessus lissé (ironing)",
                                  "Pièce d'exposition, photo boutique"],
                  "limites": "le plus long ; inutile sur une pièce cachée"},
@@ -191,7 +191,8 @@ def adapter(traits: dict, qualite: str, indices: dict | None = None, fonction: s
         if "bordure_mm" in ind: r["bordure_mm"] = max(r["bordure_mm"], float(ind["bordure_mm"]))
         if ind.get("premiere_couche_soignee"): r["premiere_couche_lente"] = True
         if ind.get("lissage_dessus"): r["lissage"] = True
-        if ind.get("vitesse") == "lente": r["vitesse_facteur"] = min(r["vitesse_facteur"], 0.6)
+        if ind.get("vitesse") == "lente":       # « lente » = soigne, pas escargot : la K2 / l'A1 restent rapides
+            r["vitesse_facteur"] = min(r["vitesse_facteur"], 0.8)
         if ind.get("joint") in ("cache", "aligne", "aleatoire"): r["joint"] = ind["joint"]
         if "couche_mm" in ind and float(ind["couche_mm"]) < r["couche_mm"] and qualite != "brouillon":
             raisons.append(f"le générateur conseille {ind['couche_mm']} mm : couche gardée à {r['couche_mm']} pour "
@@ -259,11 +260,19 @@ _MOTIF_ORCA = {"grille": "grid", "gyroide": "gyroid", "lignes": "line", "nid_abe
 def vers_cura(r: dict) -> dict:
     f = r["vitesse_facteur"]
     v = QUALITES[r["qualite"]]["vitesse_mm_s"] * f
+    a = QUALITES[r["qualite"]].get("acc", 8000)
     out = {"layer_height": r["couche_mm"], "layer_height_0": max(r["couche_mm"], 0.2), "wall_line_count": r["parois"],
            "top_layers": r["dessus"], "bottom_layers": r["dessous"], "infill_sparse_density": r["remplissage_pct"],
-           "infill_pattern": _MOTIF_CURA[r["motif"]], "speed_print": round(v), "speed_wall_0": round(v * 0.6),
+           "infill_pattern": _MOTIF_CURA[r["motif"]], "speed_print": round(v), "speed_wall_0": round(v * 0.7),
            "speed_wall_x": round(v), "speed_infill": round(v * 1.2), "speed_topbottom": round(v * 0.8),
-           "speed_layer_0": 20 if r["premiere_couche_lente"] else 45,
+           "speed_layer_0": 35 if r["premiere_couche_lente"] else 60, "speed_travel": 500,
+           # accelerations EXPLICITES (sinon Cura garde ses 500 mm/s2 par defaut sur une partie des mouvements :
+           # carte NFC du 10/12 = 1 h 51 au lieu de ~40 min) ; K2 SE et A1 encaissent 10 000 a 20 000 mm/s2
+           "acceleration_enabled": True, "acceleration_print": a, "acceleration_infill": a,
+           "acceleration_wall": round(a * 0.7), "acceleration_wall_0": round(a * 0.5), "acceleration_wall_x": round(a * 0.7),
+           "acceleration_topbottom": round(a * 0.7), "acceleration_travel": max(a, 10000),
+           "acceleration_layer_0": 3000 if r["premiere_couche_lente"] else 5000, "acceleration_support": a,
+           "jerk_enabled": False, "machine_acceleration": a,   # base de l'estimation ;TIME de Cura (lue par la K2)
            "support_enable": r["supports"] != "aucun", "support_structure": "tree" if r["supports"] == "arbre" else "normal",
            "support_type": "buildplate" if r.get("supports_plateau") else "everywhere",   # jamais dans un logement noye
            "adhesion_type": "brim" if r["bordure_mm"] > 0 else "skirt", "brim_width": r["bordure_mm"] or 0,
@@ -280,7 +289,9 @@ def vers_orca(r: dict) -> dict:
             "bottom_shell_layers": str(r["dessous"]), "sparse_infill_density": f"{r['remplissage_pct']}%",
             "sparse_infill_pattern": _MOTIF_ORCA[r["motif"]], "outer_wall_speed": str(round(v * 0.75)),
             "inner_wall_speed": str(round(v)), "sparse_infill_speed": str(round(v * 1.3)),
-            "initial_layer_speed": "20" if r["premiere_couche_lente"] else "50",
+            "initial_layer_speed": "35" if r["premiere_couche_lente"] else "60",
+            "default_acceleration": str(QUALITES[r["qualite"]].get("acc", 8000)),
+            "outer_wall_acceleration": str(round(QUALITES[r["qualite"]].get("acc", 8000) * 0.5)),
             "enable_support": "1" if r["supports"] != "aucun" else "0",
             "support_type": "tree(auto)" if r["supports"] == "arbre" else "normal(auto)",
             "support_on_build_plate_only": "1" if r.get("supports_plateau") else "0",

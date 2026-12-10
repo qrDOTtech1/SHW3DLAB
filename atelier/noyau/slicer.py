@@ -118,6 +118,21 @@ def ecrire_definitions():
     (DEFS / "atelier_k2se_extruder_0.def.json").write_text(json.dumps(e, indent=1), encoding="utf8")
 
 
+def corriger_entete_temps(gcode: Path) -> int | None:
+    """CuraEngine en ligne de commande ecrit ;TIME:6666 (valeur BIDON, toujours 1 h 51) dans l'en-tete : la K2 l'affiche
+    comme temps restant. On le remplace par la vraie estimation de Cura (dernier ;TIME_ELAPSED). Rend les secondes."""
+    gcode = Path(gcode)
+    txt = gcode.read_text(encoding="utf8", errors="ignore")
+    el = re.findall(r"^;TIME_ELAPSED:([\d.]+)", txt, re.M)
+    if not el:
+        return None
+    t = int(float(el[-1]))
+    if re.search(r"^;TIME:\d+", txt, re.M):
+        txt = re.sub(r"^;TIME:\d+", f";TIME:{t}", txt, count=1, flags=re.M)
+        gcode.write_text(txt, encoding="utf8", newline="")
+    return t
+
+
 def _stats(gcode: Path, matiere="PLA"):
     txt = gcode.read_text(encoding="utf8", errors="ignore")
     t = re.search(r";TIME:(\d+)", txt)
@@ -150,6 +165,7 @@ def trancher(stl: Path, sortie: Path, qualite="normal", matiere="PLA", temp=None
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0 or not sortie.exists():
         raise RuntimeError(f"CuraEngine a echoue ({r.returncode}) : {r.stderr[-1500:]}")
+    corriger_entete_temps(sortie)
     st = _stats(sortie, matiere)
     st.update({"qualite": qualite, "gcode": sortie.name})
     return st
@@ -284,6 +300,9 @@ def trancher_plat(stl, sortie, qualite="normal", matiere="PLA", temp=None, extra
         raise RuntimeError(f"CuraEngine a echoue ({r.returncode}) : {(r.stdout + r.stderr)[-1500:]}")
     rapport = inserer_pause(Path(sortie), pause_z, pause_commande) if pause_z not in (None, []) else []
     st = stats_gcode(Path(sortie), matiere, accel=float(vals.get("acceleration_print", 5000)))
+    t_cura = corriger_entete_temps(Path(sortie))             # en-tete juste pour l'ecran de la K2
+    if t_cura:
+        st["temps_s"], st["temps_methode"] = t_cura, "cura"   # estimation de Cura (planificateur complet)
     if rapport:
         st["pause"] = {"couche": rapport[0]["couche"] - 1, "z_mm": rapport[0]["z_couche_mm"], "commande": pause_commande}
         st["pauses"] = rapport

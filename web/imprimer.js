@@ -60,7 +60,7 @@ function carteQualite(k, q) {
   const e = q.estimation, r = q.reglages, pb = q.pause_problemes || [];
   return `<div class="imp2-q ${k === F.qualite ? 'on' : ''}" data-q="${k}">
     <h3>${esc(q.nom)} <span class="mute">${r.couche_mm} mm</span></h3>
-    <div class="imp2-chiffres"><span>⏱ ${duree(e.temps_s)}</span><span>${e.grammes} g</span><span>${e.cout_eur.toFixed(2)} €</span></div>
+    <div class="imp2-chiffres"><span title="${e.methode === 'tranchage' ? 'temps du vrai tranchage' : 'estimation a priori'}">⏱ ${duree(e.temps_s)}${e.methode === 'tranchage' ? '' : ' ≈'}</span><span>${e.grammes} g</span><span>${e.cout_eur.toFixed(2)} €</span></div>
     ${pb.map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
     ${!pb.length && q.pauses?.length ? `<div class="imp-av">⏸ ${q.pauses.map(p => `pause avant la couche ${p.couche}`).join(', ')}</div>` : ''}
     <ul>${q.points_forts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
