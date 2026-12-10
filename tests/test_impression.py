@@ -1000,7 +1000,7 @@ def routes():
         routes_imp = sorted((list(r.methods)[0], r.path) for r in appli.app.routes
                             if getattr(r, "path", "").startswith("/api/impression"))
         ecrivent = [p for mth, p in routes_imp if mth != "GET"]
-        assert ecrivent.count("/api/impression/lancer") == 1 and len(routes_imp) == 21, routes_imp   # 21 : + GET camera (panneau En cours), GET fichiers, GET vignette (galerie), GET suivi, GET photo de fin, GET photos (lecture seule)
+        assert ecrivent.count("/api/impression/lancer") == 1 and len(routes_imp) == 22, routes_imp   # 22 : + GET changement_couleur (bandeau de pause, lecture seule), + GET camera (panneau En cours), GET fichiers, GET vignette (galerie), GET suivi, GET photo de fin, GET photos (lecture seule)
         r = c.post("/api/impression/lancer", json={"jeton": "", "plateau_vide": True})
         assert r.status_code == 403
         r = c.post("/api/impression/lancer", json={"jeton": "jeton-invente-0123456789", "plateau_vide": True})

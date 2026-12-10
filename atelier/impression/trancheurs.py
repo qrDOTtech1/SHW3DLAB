@@ -77,21 +77,42 @@ def choisir(modele: str, det: dict | None = None) -> dict:
 
 # ------------------------------------------------------------------ 3MF multi-objets (une matiere par objet, AMS)
 def ecrire_3mf(objets: list, sortie: Path) -> Path:
-    """objets : [(trimesh, numero_filament 1..4, nom)]. 3MF lisible par Bambu Studio / OrcaSlicer : un objet par piece,
-    filament attribue par Metadata/model_settings.config (cle "extruder")."""
+    """objets : [(trimesh, numero_filament 1..4, nom)] ou [(trimesh, filament, nom, groupe)]. 3MF lisible par Bambu
+    Studio / OrcaSlicer : un objet par piece, filament attribue par Metadata/model_settings.config (cle "extruder").
+    Les entrees d'un meme `groupe` (piece coupee a une hauteur, changement_couleur.decouper_hauteur) deviennent les
+    PARTIES d'un seul objet (composants 3MF, une partie par filament) : le trancheur ecrit alors un vrai changement
+    d'outil T<n> a la hauteur de coupe, sans « poser » la partie haute sur le plateau."""
     from xml.sax.saxutils import quoteattr
-    modele, reglages = [], []
-    for i, (m, fil, nom) in enumerate(objets, start=1):
+    modele, reglages, items = [], [], []
+    groupes: dict = {}
+    for i, o in enumerate(objets, start=1):
+        m, fil, nom = o[0], o[1], o[2]
+        g = o[3] if len(o) > 3 else None
         v = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in m.vertices)
         t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
-        nom = quoteattr(str(nom))                         # « & », « < » ou guillemets dans un nom : XML toujours valide
-        modele.append(f'<object id="{i}" type="model" name={nom}><mesh><vertices>{v}</vertices>'
+        q = quoteattr(str(nom))                           # « & », « < » ou guillemets dans un nom : XML toujours valide
+        modele.append(f'<object id="{i}" type="model" name={q}><mesh><vertices>{v}</vertices>'
                       f'<triangles>{t}</triangles></mesh></object>')
-        reglages.append(f'<object id="{i}"><metadata key="name" value={nom}/>'
-                        f'<metadata key="extruder" value="{int(fil)}"/></object>')
+        if g is None:
+            reglages.append(f'<object id="{i}"><metadata key="name" value={q}/>'
+                            f'<metadata key="extruder" value="{int(fil)}"/></object>')
+            items.append(i)
+        else:
+            groupes.setdefault(g, []).append((i, int(fil), q))
+    n = len(objets)
+    for g, parts in groupes.items():
+        n += 1
+        q = quoteattr(str(g))
+        modele.append(f'<object id="{n}" type="model" name={q}><components>'
+                      + "".join(f'<component objectid="{i}"/>' for i, _, _ in parts) + '</components></object>')
+        reglages.append(f'<object id="{n}"><metadata key="name" value={q}/><metadata key="extruder" '
+                        f'value="{parts[0][1]}"/>' + "".join(
+                            f'<part id="{i}" subtype="normal_part"><metadata key="name" value={pq}/>'
+                            f'<metadata key="extruder" value="{f}"/></part>' for i, f, pq in parts) + '</object>')
+        items.append(n)
     xml = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" '
            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>' + "".join(modele)
-           + '</resources><build>' + "".join(f'<item objectid="{i}"/>' for i in range(1, len(objets) + 1))
+           + '</resources><build>' + "".join(f'<item objectid="{i}"/>' for i in items)
            + '</build></model>')
     with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.'
@@ -142,7 +163,7 @@ def premiere_couche(modele: str, couche: float, det: dict | None = None) -> floa
 
 
 def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, temp=None, timeout: int = 900,
-             det: dict | None = None, pauses: list | None = None) -> dict:
+             det: dict | None = None, pauses: list | None = None, outils_attendus: list | None = None) -> dict:
     """objets : [(trimesh, numero_filament, nom)] deja places. Rend {'fichier', 'trancheur', 'stats'}.
     pauses : pauses deja ramenees au plateau (atelier/impression/pauses.py), inserees dans le G-code final avec la
     commande de la machine (K2 SE : PAUSE ; A1 : M400 U1) ; le fichier est relu et refuse si une pause manque."""
@@ -155,11 +176,11 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
         raise RuntimeError(t["note"])
     cmd = reg.MODELES.get(modele, {}).get("pause_gcode", "PAUSE")
     if t["nom"] == "curaengine":
-        if len({f for _, f, _ in objets}) > 1:
+        if len({o[1] for o in objets}) > 1:
             raise RuntimeError("CuraEngine (K2 SE sans changeur) : une seule matière par impression")
         from atelier.noyau import slicer
         stl = dossier / "piece.stl"
-        trimesh.util.concatenate([m for m, _, _ in objets]).export(stl)
+        trimesh.util.concatenate([o[0] for o in objets]).export(stl)
         sortie = dossier / f"piece_{r['qualite']}.gcode"
         st = slicer.trancher_plat(stl, sortie, QUALITE_CURA[r["qualite"]], matieres[0] if matieres else "PLA", temp,
                                   extra=R.vers_cura(r), timeout=timeout, pause_z=pauses or None, pause_commande=cmd)
@@ -172,4 +193,17 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
             st["pauses"] = PZ.inserer_fichier(sortie, pauses, cmd)
         except ValueError as e:
             raise RuntimeError(f"pause impossible à placer dans {sortie.name} : {e}")
+    if outils_attendus:                                   # A1 + AMS : changements de couleur = vrais T<n>, relus
+        from atelier.impression import changement_couleur as CC
+        with zipfile.ZipFile(sortie) as z:
+            noms = [n for n in z.namelist() if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
+            texte = z.read(noms[0]).decode("utf8", "replace") if noms else ""
+        ts = CC.outils_gcode(texte)
+        vus = {x["outil"] + 1 for x in ts}
+        manquants = sorted(set(outils_attendus) - vus)
+        if manquants:
+            raise RuntimeError(f"{sortie.name} : changement d'outil vers le filament {manquants} absent du G-code "
+                               "tranché (attendu : T<n> de l'AMS) : fichier refusé")
+        prec = [{"outil": 0}] + ts                       # l'A1 demarre sur le filament 1 (T0)
+        st["changements_outil"] = sum(1 for a, b in zip(prec, ts) if a["outil"] != b["outil"])
     return {"fichier": sortie.name, "trancheur": t["nom"], "note": t["note"], "stats": st}

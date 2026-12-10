@@ -49,6 +49,7 @@ class Demande(BaseModel):
     qualite: str = "standard"
     reglages: dict | None = None            # surcharges de l'utilisateur (bornees)
     bobines: dict | None = None             # nom d'objet ou index -> id de bobine (couleur choisie dans le stock)
+    couleurs_hauteur: dict | None = None    # nom d'objet ou index -> id de bobine de la couleur 2 (changement a une hauteur)
 
 
 class Retour(BaseModel):
@@ -400,11 +401,67 @@ def monter(app, ctx):
             m = m.copy()
             m.apply_translation([dx, dy, -lo[2]])
             places.append((m, filaments[c], (o.nom or "piece").replace('"', "")))
+        # changement de couleur a une hauteur : cycle selon la machine (changement_couleur.py)
+        from atelier.impression import changement_couleur as CC, pauses as PZ
+        cyc = CC.cycle(imp, reg.MODELES.get(imp["modele"]))
+        etat_app = svc._etat()
+        decl = [b for b in etat_app.get("bobines", []) if b.get("imprimante") == imp["id"]
+                and str(b.get("emplacement") or "").isdigit()]
+
+        def couleur2(i, o, c1):
+            ch = d.couleurs_hauteur or {}
+            bid = ch.get(o.nom) or ch.get(str(i))
+            if not bid and o.lot:                            # decor du meme lot (corps + details)
+                bid = next((cols[k] for k, x in enumerate(objs) if x.lot == o.lot and x.role == "details"), None)
+            if not bid or bid == c1:
+                pool = [b for b in (decl if cyc["mode"] == CC.AUTO else bob.values()) if b.get("id") != c1]
+                c1h = bob.get(c1, {}).get("couleur")
+                bid = max(pool, key=lambda b: CC.distance(b.get("couleur"), c1h)).get("id") if pool else None
+            return bid
+        chg_couleur, outils = [], []
+        if any(p["type"] == "couleur" for p in pauses):
+            nouv = []
+            for i, (o, c) in enumerate(zip(objs, cols)):
+                zc = [p["z_mm"] for p in PZ.de_l_objet(o.impression) if p["type"] == "couleur"]
+                if not zc or (o.lot and o.role == "details"):
+                    continue
+                c2 = couleur2(i, o, c)
+                b1, b2 = bob.get(c, {}), bob.get(c2, {})
+                for z in zc:
+                    chg_couleur.append({"piece": o.nom or f"pièce {i + 1}", "z_objet": z, "de": b1, "vers": b2,
+                                        "de_id": c, "vers_id": c2, "index": i})
+            if cyc["mode"] == CC.AUTO and chg_couleur:
+                for x in chg_couleur:                       # la couleur 2 devient un filament du 3MF
+                    if x["vers_id"] and x["vers_id"] not in filaments:
+                        filaments[x["vers_id"]] = len(filaments) + 1
+                for k in sorted({x["index"] for x in chg_couleur}, reverse=True):
+                    m, f1, nom = places[k]
+                    xs = [x for x in chg_couleur if x["index"] == k]
+                    zs = [x["z_objet"] + float(m.bounds[0][2]) for x in xs]
+                    fils = [f1] + [filaments.get(x["vers_id"], f1) for x in xs]
+                    parts = CC.decouper_hauteur(m, zs, fils)
+                    places[k:k + 1] = [(pm, pf, f"{nom} ({n + 1})", nom) for n, (pm, pf) in enumerate(parts)]
+                    outils += fils[1:]                      # filaments VERS lesquels on change : T<n> obligatoires
+                    for x, z in zip(xs, zs):
+                        j["log"].append(f"Changement de couleur AUTOMATIQUE (AMS) à z {z:.2f} mm sur « {x['piece']} » : "
+                                        f"{x['de'].get('nom', '?')} → {x['vers'].get('nom', '?')} (vrai T<n>, pas une pause)")
+                pauses = [p for p in pauses if p["type"] != "couleur"]
+                pl = plan_pauses(pauses, r, imp["modele"]) if pauses else {"pauses": []}
+            else:
+                for p in pauses:
+                    if p["type"] == "couleur":
+                        x = next((x for x in chg_couleur if x["piece"] in p.get("pieces", [])), chg_couleur[0] if chg_couleur else None)
+                        if x:
+                            p["de"] = {"nom": x["de"].get("nom"), "couleur": x["de"].get("couleur")}
+                            p["vers"] = {"nom": x["vers"].get("nom"), "couleur": x["vers"].get("couleur")}
+                            p["message"] = f"Changement de couleur : retire {p['de']['nom']}, insère {p['vers']['nom']}, puis Reprendre."
+                            j["log"].append(f"Changement de couleur MANUEL guidé : {p['de']['nom']} → {p['vers']['nom']}")
         j["log"].append(f"{len(places)} pièce(s), qualité {choix['nom']}, {len(filaments)} filament(s)")
         dossier = ctx.JOBS_DIR / j["id"]
         b0 = bob.get(cols[0], {})
         res = T.trancher(imp["modele"], r, places, dossier, [bob.get(c, {}).get("matiere", "PLA") for c in filaments],
-                         tuple(b0.get("temp", ())) or None, pauses=pauses or None)
+                         tuple(b0.get("temp", ())) or None, pauses=pauses or None,
+                         outils_attendus=sorted(set(outils)) or None)
         st = res.get("stats") or {}
         if pauses:                                           # relu dans le fichier : les pauses sont la ou on les attend
             prevues = sorted({p["couche"] for p in pl["pauses"]})
@@ -413,7 +470,14 @@ def monter(app, ctx):
                 raise RuntimeError(f"pauses attendues avant les couches {prevues}, trouvées avant {posees} dans le "
                                    "fichier tranché : fichier refusé (grille des couches inattendue)")
         meta = {"matiere": mats[0], "couleur": b0.get("couleur"), "bobine": cols[0], "qualite": d.qualite,
-                "reglages": r, "trancheur": res["trancheur"], "pauses": st.get("pauses") or []}
+                "reglages": r, "trancheur": res["trancheur"], "pauses": st.get("pauses") or [],
+                "changement_couleur": {"mode": cyc["mode"], "raison": cyc["raison"],
+                                       "filaments": [{"filament": n, "bobine": bid, "nom": bob.get(bid, {}).get("nom"),
+                                                      "couleur": bob.get(bid, {}).get("couleur")}
+                                                     for bid, n in filaments.items()],
+                                       "changements": [{"piece": x["piece"], "z_objet_mm": x["z_objet"],
+                                                        "de": x["de"].get("nom"), "vers": x["vers"].get("nom")}
+                                                       for x in chg_couleur]}}
         (dossier / (res["fichier"] + ".meta.json")).write_text(json.dumps(meta), encoding="utf8")
         with verrou:
             attente[(j["id"], res["fichier"])] = {"modele": imp["modele"], "qualite": d.qualite, "reglages": r,

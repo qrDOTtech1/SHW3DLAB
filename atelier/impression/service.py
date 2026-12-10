@@ -341,7 +341,32 @@ class Service:
                                       "(numéro d'emplacement à partir de 0, ou « externe »)")
         else:
             corr = [None] * len(projet)
-            if changeur:
+            from atelier.impression import changement_couleur as CC
+            decl_ok = imp.get("ams") and any(b.get("imprimante") == imp.get("id") and str(b.get("emplacement") or "").isdigit()
+                                             for b in self._etat().get("bobines", []) or [] if isinstance(b, dict))
+            if decl_ok:                                  # declaration de l'appli (Bobines dans l'AMS) : prioritaire
+                corr, pbd, _ = CC.correspondance_declaree(self._etat(), imp["id"], projet, utilises)
+                pris_d = {c for c in corr if c is not None}
+                for k, i in enumerate([i for i in utilises if corr[i] is None]):
+                    f = projet[i] if i < len(projet) else {}
+                    vus = [e for e in emplacements.values() if e.get("present") and e["index"] not in pris_d
+                           and _matiere(e.get("matiere")) == _matiere(f.get("type"))
+                           and CC.distance(e.get("couleur"), f.get("couleur")) <= CC.TOLERANCE_COULEUR]
+                    if vus:                                  # l'imprimante la voit : on la prend, la declaration est a revoir
+                        e = min(vus, key=lambda e: CC.distance(e.get("couleur"), f.get("couleur")))
+                        corr[i] = e["index"]
+                        pris_d.add(e["index"])
+                        av.append(f"Couleur {f.get('couleur')} : pas dans la déclaration « Bobines dans l'AMS », mais "
+                                  f"l'imprimante la voit en AMS {e['index'] + 1} : mets la déclaration à jour.")
+                        pbd = [x for x in pbd if f"filament {i + 1})" not in x]
+                pb += pbd
+                for i, c in enumerate(corr):
+                    e = emplacements.get(c) if c is not None else None
+                    f = projet[i] if i < len(projet) else {}
+                    if e and e.get("present") and e.get("couleur") and CC.distance(e["couleur"], f.get("couleur")) > CC.TOLERANCE_COULEUR:
+                        av.append(f"AMS {c + 1} : l'imprimante y voit {e['couleur']}, l'appli y a déclaré {f.get('couleur')} : "
+                                  "vérifie la bobine")
+            elif changeur:
                 pris: set = set()
                 for i in utilises:
                     f = projet[i] if i < len(projet) else {}
@@ -403,6 +428,47 @@ class Service:
         return eff, pb, sorted(set(av)), detail
 
     # ------------------------------------------------------------ calibration du plateau « au mieux »
+    @staticmethod
+    def _texte_gcode(chemin: Path) -> str:
+        if str(chemin).endswith(".3mf"):
+            import zipfile
+            with zipfile.ZipFile(chemin) as z:
+                n = [x for x in z.namelist() if re.fullmatch(r"Metadata/plate_\d+\.gcode", x)]
+                return z.read(n[0]).decode("utf8", "replace") if n else ""
+        return Path(chemin).read_text(encoding="utf8", errors="replace")
+
+    def _changements(self, imp: dict, m: dict, chemin: Path, detail: list) -> dict:
+        """Recapitulatif « changement de couleur » : cycle auto (AMS) ou manuel, et la liste des changements."""
+        from atelier.impression import changement_couleur as CC
+        cyc = CC.cycle(imp, m)
+        try:
+            texte = self._texte_gcode(chemin)
+        except Exception:
+            texte = ""
+        couleurs = {int(x["filament"]) - 1: x.get("couleur") for x in detail or [] if x.get("couleur")}
+        r = CC.resume_fichier(texte, couleurs)
+        lignes = [f"couche {c['couche']} (z {c['z_mm']:.2f} mm) : {c['de']} → {c['vers']} (à la main)" for c in r["manuels"]]
+        lignes += [f"z {t['z_mm']:.2f} mm : filament {t['de']} → filament {t['vers']} (AMS, automatique)" for t in r["outils"]]
+        corr = [f"couleur {x.get('couleur') or '?'} → AMS {x['vers'] + 1}" for x in detail or []
+                if isinstance(x.get("vers"), int)]
+        return {**cyc, "manuels": r["manuels"], "outils": r["outils"], "purge_g": r["purge_g"], "lignes": lignes,
+                "correspondance": corr, "nombre": len(r["manuels"]) + len(r["outils"])}
+
+    def changements_en_cours(self, iid: str, couche: int | None = None) -> dict:
+        """Pendant une pause : quel changement de couleur est attendu (dernier fichier lance sur cette imprimante)."""
+        from atelier.impression import changement_couleur as CC
+        imp = self._imprimante(iid)
+        lances = [e for e in self.journal.lire(200, iid) if e.get("genre") == "lancement"]   # le plus recent d'abord
+        if not lances:
+            return {"changements": [], "actuel": None}
+        der = lances[0]
+        try:
+            texte = self._texte_gcode(self.chemin_fichier(der.get("job"), der.get("fichier")))
+        except Exception:
+            return {"changements": [], "actuel": None}
+        ch = CC.lire_changements(texte)
+        return {"imprimante": imp["id"], "fichier": der.get("fichier"), "changements": ch, "actuel": CC.actuel(ch, couche)}
+
     def _calibration(self, imp: dict, m: dict, chemin: Path, resume: dict, options: dict) -> dict:
         """Decision par machine (calibration.py) + choix force par l'utilisateur dans le recapitulatif."""
         opt = CAL.option_de(m["pilote"])
@@ -526,6 +592,7 @@ class Service:
             "problemes": problemes, "avertissements": avertissements, "incertitudes": m.get("incertitudes", []),
             "a_confirmer": A_CONFIRMER, "jeton": None, "expire_dans_s": None,
         }
+        recap["changement_couleur"] = self._changements(imp, m, chemin, detail)
         if m["pilote"] == "bambu":
             # sans mode developpeur l'imprimante refuse nos commandes : Bambu Connect (logiciel officiel) peut alors
             # recevoir le fichier. Lien documente par le wiki Bambu, jamais essaye ici.

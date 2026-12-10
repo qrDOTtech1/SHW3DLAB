@@ -145,6 +145,10 @@ def monter(app, ctx):
     def imp_bobines(iid: str):
         return appel(svc.bobines, iid)
 
+    @app.get("/api/impression/imprimantes/{iid}/changement_couleur", dependencies=garde)
+    def imp_changement_couleur(iid: str, couche: int | None = None):
+        return appel(svc.changements_en_cours, iid, couche)      # lecture du fichier lance : rien n'est envoye
+
     @app.post("/api/impression/preparer", dependencies=garde)
     def imp_preparer(p: Preparation):
         return appel(svc.preparer, p.imprimante, p.job, p.fichier, p.options)

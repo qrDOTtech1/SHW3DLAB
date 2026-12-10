@@ -89,9 +89,31 @@ function liste() {
         <button data-a="tester" ${i.connexion_active ? '' : 'disabled title="Active d\'abord la connexion"'}>Tester</button>
         <button data-a="editer">Modifier</button><button data-a="suppr">Supprimer</button>
         ${e?.disponibilite === 'occupee' ? '<button data-a="pause">Pause</button><button data-a="reprendre">Reprendre</button><button data-a="annuler">Annuler l\'impression</button>' : ''}
-      </div>${inc}<div id="imp-edit-${i.id}"></div></div>`;
+      </div>${inc}${i.ams ? `<div class="imp-ams" id="imp-ams-${i.id}"></div>` : ''}<div id="imp-edit-${i.id}"></div></div>`;
   }).join('');
   z.querySelectorAll('[data-a]').forEach(b => b.onclick = () => action(b.closest('[data-id]').dataset.id, b.dataset.a));
+  S.imprimantes.filter(i => i.ams).forEach(i => editeurAms(i));
+}
+
+// « Bobines dans l'AMS » : l'utilisateur declare quelle bobine du stock est dans quel emplacement (1-4) ;
+// l'appli en tire la correspondance des couleurs au lancement. Routes existantes /api/bobines/suivi et /affecter.
+async function editeurAms(i) {
+  const z = document.getElementById('imp-ams-' + i.id); if (!z) return;
+  let d; try { d = await api('/api/bobines/suivi'); } catch (e) { z.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
+  const B = d.bobines || [], dans = k => B.find(b => b.imprimante === i.id && b.emplacement === String(k));
+  z.innerHTML = `<details open><summary><b>Bobines dans l’AMS</b> <span class="mute">(dis à l’appli ce qui est chargé : elle choisit l’emplacement de chaque couleur)</span></summary>
+    <div class="imp-ams-grille">${[0, 1, 2, 3].map(k => { const b = dans(k); return `<label class="imp-ams-slot"><span class="imp-ams-pastille" style="background:${esc(b?.couleur || '#3a3d42')}"></span> AMS ${k + 1}
+      <select data-ams="${k}"><option value="">— vide —</option>${B.map(x => `<option value="${esc(x.id)}"${b && b.id === x.id ? ' selected' : ''}>${esc(x.nom)} · ${esc(x.matiere || '')} · ${Math.round(x.restant_g)} g</option>`).join('')}</select>
+      <span class="mute">${b ? esc((b.matiere || '') + ' ' + (b.couleur || '')) : ''}</span></label>`; }).join('')}</div></details>`;
+  z.querySelectorAll('[data-ams]').forEach(sel => sel.onchange = async () => {
+    const k = sel.dataset.ams, avant = dans(k);
+    try {
+      if (sel.value) await api('/api/bobines/affecter', { bobine: sel.value, imprimante: i.id, emplacement: k });
+      else if (avant) await api('/api/bobines/affecter', { bobine: avant.id, imprimante: null });
+      toast(`AMS ${+k + 1} : ${sel.value ? 'bobine déclarée' : 'vidé'}`);
+    } catch (e) { toast(e.message); }
+    editeurAms(i); PP()?.panneauBobines($('#imp-bobines'));
+  });
 }
 
 async function action(id, a) {
@@ -221,6 +243,12 @@ async function preparer(opts = {}) {
       <p><b>${esc(r.imprimante?.nom)}</b> · ${esc(r.fichier?.nom)}${c.duree_h ? ` · ${c.duree_h} h` : ''}${c.grammes ? ` · ${c.grammes} g` : ''}</p>
       ${(r.problemes || []).map(p => `<div class="imp-pb">✖ ${esc(p)}</div>`).join('')}
       ${(r.avertissements || []).map(p => `<div class="imp-av">⚠ ${esc(p)}</div>`).join('')}
+      ${r.changement_couleur?.nombre || r.changement_couleur?.correspondance?.length > 1 ? `<div class="imp-calib"><b>🎨 Changement de couleur : ${r.changement_couleur.mode === 'auto' ? 'AUTOMATIQUE (AMS)' : 'MANUEL guidé'}</b>
+        <div class="mute">${esc(r.changement_couleur.raison || '')}</div>
+        ${(r.changement_couleur.correspondance || []).map(x => `<div>${esc(x)}</div>`).join('')}
+        ${(r.changement_couleur.lignes || []).map(x => `<div>• ${esc(x)}</div>`).join('')}
+        ${r.changement_couleur.mode === 'auto' && r.changement_couleur.purge_g ? `<div class="mute">Purges estimées : ${r.changement_couleur.purge_g} g</div>` : ''}
+        ${r.changement_couleur.mode !== 'auto' && r.changement_couleur.nombre ? '<div class="mute">À chaque changement : la K2 lève la buse, décharge le fil et se met en pause ; l’écran « En cours » te dit quoi faire.</div>' : ''}</div>` : ''}
       ${cal && cal.option ? `<div class="imp-calib"><label class="coche"><input type="checkbox" id="imp-calib"${cal.calibrer ? ' checked' : ''}> Calibrer le plateau avant l’impression (${cal.option === 'auto_test' ? 'auto-test K2' : 'nivellement A1'})</label>
         <div class="mute">${esc(cal.raison || '')}${cal.compte != null ? ` · ${cal.compte} calibration(s) au journal${cal.derniere ? `, dernière ${esc(cal.derniere)}` : ''}` : ''}</div></div>` : ''}
       ${r.ejection ? `<div class="imp-calib"><label class="coche"${r.ejection.eligible ? '' : ' style="opacity:.5"'}><input type="checkbox" id="imp-eject"${r.ejection.active ? ' checked' : ''}${r.ejection.eligible || r.ejection.active ? '' : ' disabled'}> Éjecter la pièce à la fin (série)</label>
@@ -291,10 +319,11 @@ function enCours() {
       </div>
       ${(e.alertes || []).map(a => `<p class="badge warn">${esc(a.texte)}</p>`).join('')}
       ${e.erreur?.texte ? `<p class="badge bad">${esc(e.erreur.code)} : ${esc(e.erreur.texte)}</p>` : ''}
-      ${pause ? `<div class="ec-bandeau">Pause prévue : pose la pastille NFC ou change le filament comme indiqué, puis reprends (ici ou sur l'écran de l'imprimante).</div>` : ''}
+      ${pause ? bandeauPause(i.id, e) : ''}
+      ${pause && !CHG[i.id]?.actuel ? `<div class="ec-bandeau">Pause prévue : pose la pastille NFC ou change le filament comme indiqué, puis reprends (ici ou sur l'écran de l'imprimante).</div>` : ''}
       ${cam}
       <div class="ec-actions">
-        ${pause ? `<button class="primary" data-ec="reprendre" data-id="${i.id}">J'ai fini, reprendre</button>` : ''}
+        ${pause ? `<button class="primary" data-ec="reprendre" data-id="${i.id}">${CHG[i.id]?.actuel ? 'J’ai changé le fil, reprendre' : 'J’ai fini, reprendre'}</button>` : ''}
         ${occ && !pause ? `<button data-ec="pause" data-id="${i.id}">Pause</button>` : ''}
         ${occ ? `<button class="danger" data-ec="annuler" data-id="${i.id}">Annuler</button>` : ''}
       </div>`}
@@ -303,3 +332,19 @@ function enCours() {
   z.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => action(b.dataset.id, b.dataset.ec));
 }
 window.__IMPCAM = id => { CAM[id] = false; };
+
+// pause de CHANGEMENT DE COULEUR (K2 SE, cycle manuel) : quelle couleur retirer / mettre, lu dans le fichier lance
+const CHG = {};                                   // id -> {cle, actuel} (relu quand la couche change)
+function bandeauPause(id, e) {
+  const cle = id + '/' + (e.couche ?? '');
+  if (!CHG[id] || CHG[id].cle !== cle) {
+    CHG[id] = { cle, actuel: CHG[id]?.actuel || null };
+    api(`/api/impression/imprimantes/${id}/changement_couleur${e.couche != null ? '?couche=' + e.couche : ''}`)
+      .then(r => { const avant = JSON.stringify(CHG[id].actuel); CHG[id].actuel = r.actuel; if (JSON.stringify(r.actuel) !== avant) enCours(); }).catch(() => {});
+  }
+  const c = CHG[id].actuel; if (!c) return '';
+  return `<div class="ec-bandeau ec-couleur"><b>🎨 Changement de couleur</b> (couche ${c.couche}, z ${c.z_mm.toFixed(2)} mm) : la machine a déchargé le fil, buse chaude.
+    <ol><li>Retire le fil <b>${esc(c.de)}</b> (tire-le doucement vers l’arrière).</li>
+    <li>Insère <b>${esc(c.vers)}</b> jusqu’à la buse.</li>
+    <li>Clique « J’ai changé le fil, reprendre » : elle purge la nouvelle couleur loin de la pièce, essuie, et repart à la hauteur exacte.</li></ol></div>`;
+}

@@ -276,14 +276,24 @@ def inserer(texte: str, pauses: list, commande: str = "PAUSE", nettoyer: bool = 
                 + _sans_variables(" / ".join(dict.fromkeys(p["message"] for p in ps)))]
         bloc += [";ATELIER-3D PAUSE pièces : " + _sans_variables(", ".join(n for p in ps for n in p.get("pieces", [])))] \
             if any(p.get("pieces") for p in ps) else []
-        if not deja:
+        net, chg = None, None
+        if machine == "creality_k2_se" and not deja and any(p["type"] == "couleur" for p in ps) \
+                and not NT.present(lignes, i):
+            # K2 SE sans changeur : cycle MANUEL guide (changement_couleur.py) a la place de pause + nettoyage
+            from atelier.impression import changement_couleur as CC
+            pc = next(p for p in ps if p["type"] == "couleur")
+            avant, apres, chg = CC.sequence_k2(etats[i], emprise, pc.get("de"), pc.get("vers"),
+                                               CC.temperature(lignes, i), num, z, " / ".join(p["message"] for p in ps))
+            bloc += avant + ["M400", commande] + apres
+            net = {"fait": chg["fait"], "purge": chg.get("purge", False), "essuyage": chg.get("purge", False),
+                   "zone": chg["zone"], "raison": chg["raison"]}
+        elif not deja:
             bloc += [commande] if commande.startswith("M400") else ["M400", commande]
-        net = None
-        if machine and not NT.present(lignes, i):
+        if chg is None and machine and not NT.present(lignes, i):
             seq, net = NT.sequence(machine, etats[i], emprise)
             bloc += seq
         lignes[i:i] = bloc
-        rapport.append({"nettoyage": net, "couche": num, "z_couche_mm": round(z, 3), "z_mm": ps[0]["z_mm"], "commande": commande,
+        rapport.append({"nettoyage": net, "changement_couleur": chg, "couche": num, "z_couche_mm": round(z, 3), "z_mm": ps[0]["z_mm"], "commande": commande,
                         "deja_mise_par_le_trancheur": deja, "types": sorted({p["type"] for p in ps}),
                         "message": " / ".join(dict.fromkeys(p["message"] for p in ps)),
                         "pieces": [n for p in ps for n in p.get("pieces", [])]})
