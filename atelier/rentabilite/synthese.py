@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from . import boutique, calendrier, candidats as mcand, couts as mcouts, journal, modele, prix as mprix, production, stock
+from . import boutique, calendrier, candidats as mcand, couts as mcouts, journal, modele, prix as mprix, production, stock, conseils
 
 CARTES = [
     {"cle": "idees", "groupe": "decider", "titre": "Idées", "question": "Cette idée vaut-elle une soirée, et quel budget de temps et de matière doit-elle tenir ?"},
@@ -210,7 +210,8 @@ def actions_du_jour(ans, st, pousser, rent) -> list:
     return out[:5]
 
 
-def tableau(etat: dict, rent_brut, t: datetime, catalogue=None, projets=None, fenetres=None) -> dict:
+def tableau(etat: dict, rent_brut, t: datetime, catalogue=None, projets=None, fenetres=None, suivi=None, entretien=None,
+            local: str = "steven", stocks_ateliers=None) -> dict:
     rent = modele.normaliser(rent_brut)
     etat = dict(etat, rentabilite=rent)
     agg = journal.agreger(rent, etat, t)
@@ -220,6 +221,7 @@ def tableau(etat: dict, rent_brut, t: datetime, catalogue=None, projets=None, fe
     cls = mcand.classement(ans)
     sas = carte_sas(etat, rent, ans, t)
     meilleur = cls["classes"][0] if cls["classes"] else None
+    cons = conseils.generer(etat, rent, ans, agg, t, suivi, entretien, local, stocks_ateliers)
     out = {
         "genere_le": modele.maintenant_txt(t), "cartes": CARTES, "groupes": GROUPES,
         "bandeau": {
@@ -230,6 +232,7 @@ def tableau(etat: dict, rent_brut, t: datetime, catalogue=None, projets=None, fe
             "argent_immobilise": st["valeur"], "fiabilite": fiabilite(etat, rent, ans),
             "actions": actions_du_jour(ans, st, pousser, rent),
         },
+        "conseils": cons,
         "idees": carte_idees(etat, rent, ans, t, catalogue, projets),
         "a_pousser": pousser, "classement": cls, "sas": sas,
         "consommables": dict(st, courses_texte=stock.texte_courses(st["courses"])),

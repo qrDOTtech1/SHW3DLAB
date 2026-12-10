@@ -163,9 +163,62 @@ def monter(app, ctx):
         """Tout l'onglet en un appel (bandeau + 11 cartes + analyses des candidats). Lecture seule."""
         d, rent = lecture()
         gen, projets, indispo = sources()
-        t = synthese.tableau(d, rent, maintenant(), gen, projets)
+        t = synthese.tableau(d, rent, maintenant(), gen, projets, **reel())
         t["sources_indisponibles"] = indispo
+        t["avis_claude"] = avis_claude()
         return ctx.pur(t)
+
+    # ------------------------------------------------------------ conseils automatiques (donnees reelles, lecture seule)
+    def reel():
+        """Suivi des impressions, entretien, atelier du poste et stocks publies : lus sur place, rien n'est ecrit,
+        aucune imprimante contactee (le carnet d'entretien ne lit que le journal et la liste des machines)."""
+        out = {"suivi": None, "entretien": None, "local": "steven", "stocks_ateliers": None}
+        try:
+            s = getattr(ctx, "suivi", None)
+            out["suivi"] = s._lire() if s is not None else None
+        except Exception:
+            pass
+        try:
+            svc = getattr(ctx, "impression", None)
+            if svc is not None:
+                from atelier.impression import entretien as E
+                c = E.Carnet(ctx.DATA, svc.journal)
+                out["entretien"] = [c.etat(i, out["suivi"] or {}) for i in svc.liste()]
+        except Exception:
+            pass
+        try:
+            M = getattr(ctx, "ateliers", None)
+            if M is not None:
+                out["local"] = M.atelier_local(ctx.DATA)
+                out["stocks_ateliers"] = M.stocks(ctx.DATA)
+        except Exception:
+            pass
+        return out
+
+    avis_f = ctx.DATA / "bases" / "rentabilite" / "avis_claude.md"
+
+    def avis_claude():
+        try:
+            txt = avis_f.read_text(encoding="utf8")
+            return {"present": True, "texte": txt, "date": datetime.fromtimestamp(avis_f.stat().st_mtime).strftime("%Y-%m-%d %H:%M")}
+        except OSError:
+            return {"present": False, "texte": "", "date": None, "chemin": "data/bases/rentabilite/avis_claude.md"}
+
+    @app.get("/api/rentabilite/avis_claude")
+    def rent_avis_claude():
+        return avis_claude()
+
+    @app.get("/api/rentabilite/rentabilite_export.json")
+    def rent_export_analyse():
+        """Ce que Claude lit pour rediger son avis : conseils, indicateurs, journal, couts. Lecture seule, aucun envoi."""
+        d, rent = lecture()
+        t = synthese.tableau(d, rent, maintenant(), None, None, **reel())
+        return ctx.pur({"genere_le": t["genere_le"], "conseils": t["conseils"], "journal": t["journal"],
+                        "marge": t["marge"], "consommables": {k: t["consommables"].get(k) for k in ("valeur", "rythme", "courses")},
+                        "parc": t["parc"], "hypotheses": t["hypotheses"], "couts": t["couts"],
+                        "candidats": [{k: a.get(k) for k in ("id", "nom", "statut", "etape_label", "prix", "resultat",
+                                                             "resultat_conseille", "marge_h_machine", "cout", "journal")}
+                                      for a in t["candidats"]]})
 
     @app.get("/api/rentabilite/sources")
     def rent_sources():

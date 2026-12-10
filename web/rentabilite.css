@@ -290,3 +290,20 @@ input.rt-mini { width: 74px; margin: 0; padding: 3px 6px !important; font-size: 
   .rt-bob { grid-template-columns: 14px minmax(0, 1fr) auto; }
   .rt-bob .rt-jauge { grid-column: 2 / -1; }
 }
+
+/* À faire cette semaine (conseils automatiques), indicateurs, avis de Claude : une seule colonne */
+.rt-conseils { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rt-conseil { padding: 9px 11px; border-radius: 8px; background: rgba(255,255,255,.035); display: flex; flex-direction: column; gap: 4px; }
+.rt-conseil .t { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.rt-conseil .ch { font-weight: 700; color: var(--rt-acc2); }
+.rt-conseil .pied { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rt-conseil.geste .pied { justify-content: flex-end; }
+.rt-src { font-size: 11px; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+.rt-src.mes { background: rgba(0,168,136,.18); color: #3fd1b0; }
+.rt-src.est { background: rgba(210,142,5,.18); color: #e8b44a; }
+.rt-amesurer { margin-top: 8px; font-size: 13px; opacity: .85; } .rt-amesurer ul { margin: 4px 0 0 18px; padding: 0; }
+.rt-indic, .rt-avis { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: var(--rt-fond); }
+.rt-indic h2, .rt-avis h2 { font-size: 15px; margin: 0 0 8px; }
+.rt-indic .rt-t { width: 100%; border-collapse: collapse; font-size: 13px; } .rt-indic .rt-t td, .rt-indic .rt-t th { padding: 4px 6px; text-align: left; }
+.rt-indic-l { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; font-size: 13px; } .rt-indic-l ul { margin: 3px 0 0 18px; padding: 0; }
+.rt-avis-txt { white-space: pre-wrap; font-size: 13px; line-height: 1.45; }

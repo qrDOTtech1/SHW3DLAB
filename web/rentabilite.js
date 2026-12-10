@@ -294,7 +294,7 @@ function rendre() {
     return;
   }
   const y = racine.scrollTop, s = S.syn, foc = memoFocus(racine);
-  racine.innerHTML = `<div class="rt-page">${tete()}${bandeau()}${fiabilite()}${navigation()}
+  racine.innerHTML = `<div class="rt-page">${tete()}${bandeau()}${indicateurs()}${avisClaude()}${fiabilite()}${navigation()}
     ${s.groupes.map(g => `<section class="rt-groupe" id="rt-g-${esc(g.cle)}"><h2>${esc(g.titre)}</h2><div class="rt-grille">
       ${s.cartes.filter(c => c.groupe === g.cle).map(carte).join('')}</div></section>`).join('')}
     <p class="rt-note" style="margin-top:22px">Aucun chiffre de marché, de vente ou de tendance n'est inventé ici : chaque valeur vient d'une donnée de l'atelier, d'un calcul expliqué ou d'une hypothèse que tu as saisie. Tout reste sur ce poste.</p></div>`;
@@ -308,14 +308,50 @@ function tete() {
       ${btn('dlg-hypotheses', 'Hypothèses')}${btn('actualiser', '&#8635;', 'title="Recalculer avec les données actuelles"')}</div></div>`;
 }
 const boutonAction = (a, cls = 'rt-b acc') => ACTIONS[a.action] ? `<button class="${cls}" data-act="action" data-action="${esc(a.action)}" data-id="${esc(a.candidat || '')}">${ACTIONS[a.action]}</button>` : '';
+// « À faire cette semaine » : les conseils automatiques (données réelles) puis les gestes du jour, sans doublon
+const pctT = v => v == null ? '–' : Math.round(v * 100) + ' %';
+function aFaire() {
+  const c = S.syn.conseils || { conseils: [], a_mesurer: [] }, vus = new Set(c.conseils.map(x => x.action + '|' + (x.cible || '')));
+  const gestes = (S.syn.bandeau.actions || []).filter(a => !vus.has(a.action + '|' + (a.candidat || '')));
+  const ligneC = x => `<li class="rt-conseil"><div class="t"><b>${esc(x.titre)}</b><span class="ch">${esc(x.chiffre)}</span></div>
+      <div class="ph">${esc(x.phrase)}</div><div class="pied"><span class="rt-src ${/^mesur/.test(x.source) ? 'mes' : 'est'}">${esc(x.source)}</span>
+      <button class="rt-b acc" data-act="conseil" data-action="${esc(x.action)}" data-id="${esc(x.cible || '')}">${esc(x.bouton || 'Voir')}</button></div></li>`;
+  const ligneG = a => `<li class="rt-conseil geste"><div class="ph">${fr(a.texte)}</div><div class="pied">${boutonAction(a)}</div></li>`;
+  const tout = [...c.conseils.map(ligneC), ...gestes.slice(0, Math.max(0, 6 - c.conseils.length)).map(ligneG)];
+  return `<div class="rt-hero"><div class="sur">À faire cette semaine <span class="mute">· analyse automatique du ${dateFr(c.genere_le || S.syn.genere_le)}</span>
+      ${btn('actualiser', 'Relancer l’analyse', '', 'rt-lien')}</div>
+    ${tout.length ? `<ul class="rt-conseils">${tout.join('')}</ul>` : '<div class="quoi">Rien d’urgent : tout ce qui est mesurable est à jour.</div>'}
+    ${c.a_mesurer?.length ? `<div class="rt-amesurer"><b>Pour des conseils plus précis, à mesurer :</b><ul>${c.a_mesurer.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>`;
+}
+function indicateurs() {
+  const i = S.syn.conseils?.indicateurs; if (!i) return '';
+  const pr = i.produits.filter(p => p.impressions || p.marge_pct != null || p.cout_unite != null);
+  const ma = i.machines, mt = Object.entries(i.matieres || {});
+  return `<section class="rt-indic"><h2>Indicateurs automatiques <span class="mute">· ${ent(i.impressions_suivies)} impression(s) suivie(s), ${ent(i.impressions_declarees)} déclarée(s)</span></h2>
+    ${pr.length ? `<table class="rt-t"><thead><tr><th>Produit</th><th>Marge</th><th>Gain / h machine</th><th>Coût de revient</th><th>Coût réel mesuré</th><th>Échecs</th></tr></thead><tbody>
+      ${pr.map(p => `<tr><td>${p.id ? `<button class="rt-lien" data-act="fiche" data-id="${esc(p.id)}">${esc(p.nom)}</button>` : esc(p.nom)}</td>
+        <td>${p.marge_pct == null ? '–' : nf(p.marge_pct) + ' %'}</td><td>${p.marge_h_machine == null ? '–' : eur(p.marge_h_machine) + '/h'}</td>
+        <td>${p.cout_unite == null ? '–' : eur(p.cout_unite) + ' <span class="rt-src est">estimé</span>'}</td>
+        <td>${p.reel ? `${eur(p.reel.cout)} / impression <span class="rt-src mes">${esc(p.reel.source)}</span>` : '<span class="mute">à mesurer</span>'}</td>
+        <td>${p.impressions ? `${p.ratees}/${p.impressions} (${pctT(p.taux_echec)})` : '–'}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="mute">Aucun produit chiffré ou imprimé pour l’instant.</p>'}
+    <div class="rt-indic-l">
+      <div><b>Par machine</b>${ma.length ? `<ul>${ma.map(m => `<li>${esc(m.nom)} : ${m.impressions} impression(s), ${m.ratees} ratée(s) (${pctT(m.taux_echec)}), ${nf(m.heures)} h, ${ent(m.grammes)} g</li>`).join('')}</ul>` : '<p class="mute">Aucune impression suivie.</p>'}</div>
+      <div><b>Matière par atelier</b>${mt.length ? `<ul>${mt.map(([a, d]) => `<li>${esc(a)} : ${Object.entries(d).map(([m, g]) => `${esc(m)} ${ent(g)} g`).join(' · ') || 'rien'}</li>`).join('')}</ul>` : '<p class="mute">Aucun stock connu.</p>'}</div>
+    </div></section>`;
+}
+function avisClaude() {
+  const a = S.syn.avis_claude || {};
+  return `<section class="rt-avis"><h2>Avis de Claude ${a.date ? `<span class="mute">· écrit le ${dateFr(a.date)}</span>` : ''}</h2>
+    ${a.present ? `<div class="rt-avis-txt">${esc(a.texte)}</div>`
+      : '<p class="mute">Pas encore d’avis. Claude le rédige à partir de l’export ci-dessous et l’enregistre dans data/bases/rentabilite/avis_claude.md (aucun envoi automatique).</p>'}
+    <p><a class="rt-lien" href="/api/rentabilite/rentabilite_export.json" target="_blank" rel="noopener">Export des données d’analyse (rentabilite_export.json)</a></p></section>`;
+}
 function bandeau() {
-  const b = S.syn.bandeau, j = S.syn.journal, [une, ...suite] = b.actions || [];
+  const b = S.syn.bandeau, j = S.syn.journal;
   const charges = avantCharges() ? ' · avant charges' : '';
   const m = b.meilleur, im = b.argent_immobilise;
-  return `<div class="rt-bandeau"><div class="rt-hero"><div class="sur">Prochaine meilleure action</div>
-      ${une ? `<div class="quoi">${fr(une.texte)}</div><div>${boutonAction(une)}</div>`
-      : `<div class="quoi">Rien d'urgent : tout ce qui est mesurable est à jour.</div><div>${btn('aller-carte', 'Voir le classement', 'data-cle="classement"', 'acc')}</div>`}
-      ${suite.length ? `<ul class="suite">${suite.map(a => `<li><span>${fr(a.texte)}</span>${boutonAction(a, 'rt-lien')}</li>`).join('')}</ul>` : ''}</div>
+  return `<div class="rt-bandeau">${aFaire()}
     <div class="rt-kpis">
       <div class="rt-kpi"><span class="lab">Prêts pour la boutique</span><span class="val ${b.prets ? '' : 'vide'}">${ent(b.prets)}</span>
         <span class="sous">${ent(b.en_boutique)} déjà dans la liste boutique · ${ent(b.candidats)} candidat${b.candidats > 1 ? 's' : ''} en cours</span>
@@ -1220,6 +1256,8 @@ async function calculerLot() {
 const ACTES = {
   actualiser: () => charger().then(() => dire('Chiffres recalculés')),
   action: d => faireAction(d.action, d.id),
+  conseil: d => d.action === 'fiche' ? (d.id && ouvrirFiche(d.id)) : d.action === 'ouvrir_entretien' ? aller('imprimante')
+    : d.action === 'ouvrir_atelier' ? aller('atelier') : faireAction(d.action, d.id),
   fiche: d => ouvrirFiche(d.id),
   'fiche-fermer': () => fermerFiche(),
   'aller-carte': d => allerCarte(d.cle),
