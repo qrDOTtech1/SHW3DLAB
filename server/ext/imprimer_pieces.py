@@ -145,6 +145,48 @@ def monter(app, ctx):
             n += 1
         return objs2, ms2, n
 
+    def apercu_lancement(choisie, traits, q, qualite):
+        """Options de lancement visibles AVANT de trancher (comme le recapitulatif de l'onglet Impression) :
+        calibration (decision + raison), ejection (eligibilite d'apres la geometrie), rappels d'entretien."""
+        if not choisie:
+            return None
+        from atelier.impression import calibration as CAL, ejection as EJ
+        imp = choisie["imprimante"]
+        try:
+            imp_full = reg.trouver(svc._etat(), imp["id"])
+        except LookupError:
+            return None
+        m = reg.MODELES.get(imp_full.get("modele"), {})
+        vol = m.get("volume_mm") or [220, 220, 250]
+        dx, dy, dz = (traits.get("dimensions_mm") or [0, 0, 0])[:3]
+        out = {"imprimante": imp["id"], "option": CAL.option_de(m.get("pilote", ""))}
+        try:
+            est = (q.get(qualite) or {}).get("estimation") or {}
+            cal = CAL.decider(svc.journal, imp_full, ctx.DATA, {"surface": round(dx * dy / (vol[0] * vol[1]), 3),
+                                                                "duree_s": est.get("temps_s")})
+        except Exception as ex:
+            cal = {"calibrer": True, "raison": f"Calibration par prudence (décision impossible : {type(ex).__name__})"}
+        out["calibration"] = {"calibrer": bool(cal.get("calibrer")), "raison": cal.get("raison"),
+                              "compte": cal.get("compte"), "derniere": cal.get("derniere"), "option": out["option"]}
+        cote = min(dx, dy) if dx and dy else 0
+        raisons = []
+        if dz > EJ.HAUTEUR_MAX:
+            raisons.append(f"trop haute ({dz:.0f} mm > {EJ.HAUTEUR_MAX:.0f})")
+        if cote and dz / cote > EJ.RAPPORT_MAX:
+            raisons.append("trop élancée")
+        if cote < EJ.COTE_MIN or dx * dy < EJ.SURFACE_MIN:
+            raisons.append("trop petite")
+        out["ejection"] = {"eligible": not raisons, "raison": " ; ".join(raisons) or "pièce basse et large : éjectable",
+                           "consigne": "porte avant ouverte et bac devant" if m.get("pilote") == "creality_k2"
+                           else "avant de la machine dégagé et bac",
+                           "avertissement": "une pièce restée collée = la suivante s’imprime dessus : teste d’abord en regardant",
+                           "note": "confirmé sur le fichier tranché au moment de lancer"}
+        try:
+            out["entretien"] = svc._entretien(imp_full, m)
+        except Exception:
+            out["entretien"] = None
+        return out
+
     def empilement(objs, ms, cols, z0: float):
         """Couleurs empilees par HAUTEUR (ex : carte noire 0-2,2 mm, decor blanc pose dessus 2,2-2,6 mm) : une machine
         sans changeur les fait par changement MANUEL a chaque hauteur. Rend la liste des changements (z au plateau, de,
@@ -448,7 +490,12 @@ def monter(app, ctx):
                 reel_qualites(q, mid, tout, mats[0], float(b0.get("prix_kg", 20.0)), couts)   # petite piece), pas a priori
             stock_l = [{"id": b["id"], "nom": b.get("nom"), "matiere": b.get("matiere"), "couleur": b.get("couleur"),
                         "restant_g": b.get("restant_g")} for b in bob.values()]
-            return {"pieces": [{"index": i, "nom": o.nom or f"pièce {i + 1}", "bobine": cols[i]} for i, o in enumerate(objs)],
+            try:
+                lancement = apercu_lancement(choisie, traits, q, d.qualite)
+            except Exception:
+                lancement = None
+            return {"lancement": lancement,
+                    "pieces": [{"index": i, "nom": o.nom or f"pièce {i + 1}", "bobine": cols[i]} for i, o in enumerate(objs)],
                     "traits": traits, "machines": mach, "imprimante": choisie["imprimante"]["id"] if choisie else None,
                     "qualites": q, "modele": mdl, "stock": stock_l, "couleurs": n_coul,
                     "pauses": [{"z_mm": p["z_mm"], "type": p["type"], "objet": p["objet"], "message": p["message"],
@@ -667,6 +714,36 @@ def monter(app, ctx):
 
     svc.apres_lancement.append(apres_lancement)
 
+    def _fid_stable(f):
+        """Identifiant de piece stable pour un fichier source (meme chemin + meme contenu = meme piece, pas de doublon)."""
+        import hashlib
+        st = f.stat()
+        return hashlib.sha1(f"{f.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:12]
+
+    def plateau_en_objet(dj, p):
+        """Plateau assemble d'un ancien travail -> piece de la fenetre Imprimer (bobine, pauses, couleur a la hauteur)."""
+        import os as _os
+        import trimesh
+        f = dj / str(p.get("fichier") or "")
+        if not f.is_file():
+            return None
+        c3d_dir.mkdir(parents=True, exist_ok=True)
+        fid = _fid_stable(f)
+        if not (c3d_dir / f"{fid}.ply").exists():
+            m = trimesh.load(f, force="mesh")
+            m.export(c3d_dir / f"{fid}.stl")
+            m.export(c3d_dir / f"{fid}.ply")
+        nom = f"Plateau {p['id']} · " + " + ".join(p.get("types") or [])
+        pz = [{"z_mm": float(x["z_mm"]), "type": x.get("type") or "insertion", "objet": x.get("objet") or "",
+               "message": x.get("message") or ""} for x in (p.get("pauses") or []) if x.get("z_mm") is not None]
+        imp = {"pauses": pz}
+        ch2 = None
+        if (p.get("pause") or {}).get("z"):                    # changement de couleur a une hauteur (jeton motif...)
+            imp["changement_couleur_z"] = [float(p["pause"]["z"])]
+            ch2 = p["pause"].get("bobine")
+        return {"objet": {"fichier": fid, "nom": nom, "bobine": p.get("bobine") or "", "impression": imp},
+                "couleur2": ch2, "id": p["id"], "nb": p.get("nb"), "tient": p.get("tient", True)}
+
     @app.post("/api/imprimer/depuis_job", dependencies=garde)
     def depuis_job(d: dict):
         """Plateaux d'un generateur (porte-cles prenom, jetons, keycaps, SHWork, projets) -> pieces pour LA fenetre
@@ -682,29 +759,43 @@ def monter(app, ctx):
             plats = json.loads((dj / "plateaux.json").read_text(encoding="utf8"))
         except (OSError, ValueError):
             raise HTTPException(404, "aucun plateau pour ce travail : régénère la pièce")
-        c3d_dir.mkdir(parents=True, exist_ok=True)
-        out = []
-        for p in plats:
-            f = dj / str(p.get("fichier") or "")
-            if not f.is_file():
-                continue
-            m = trimesh.load(f, force="mesh")
-            fid = _os.urandom(6).hex()
-            m.export(c3d_dir / f"{fid}.stl")
-            m.export(c3d_dir / f"{fid}.ply")
-            nom = f"Plateau {p['id']} · " + " + ".join(p.get("types") or [])
-            pz = [{"z_mm": float(x["z_mm"]), "type": x.get("type") or "insertion", "objet": x.get("objet") or "",
-                   "message": x.get("message") or ""} for x in (p.get("pauses") or []) if x.get("z_mm") is not None]
-            imp = {"pauses": pz}
-            ch2 = None
-            if (p.get("pause") or {}).get("z"):                # changement de couleur a une hauteur (jeton motif...)
-                imp["changement_couleur_z"] = [float(p["pause"]["z"])]
-                ch2 = p["pause"].get("bobine")
-            out.append({"objet": {"fichier": fid, "nom": nom, "bobine": p.get("bobine") or "", "impression": imp},
-                        "couleur2": ch2, "id": p["id"], "nb": p.get("nb"), "tient": p.get("tient", True)})
+        out = [x for x in (plateau_en_objet(dj, p) for p in plats) if x]
         if not out:
             raise HTTPException(404, "aucun plateau imprimable dans ce travail")
         return {"job": job, "plateaux": out}
+
+    def repli_source(dj, fichier, meta):
+        """Fichier tranche sans demande d'origine : plateau d'un ancien generateur (« <plateau>_<qualite>.gcode ») ou
+        piece.stl du dossier -> demande retranchable dans la fenetre Imprimer."""
+        import os as _os
+        import trimesh
+        try:
+            plats = json.loads((dj / "plateaux.json").read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            plats = []
+        if plats:
+            base = re.sub(r"\.gcode(\.3mf)?$", "", fichier)
+            p = next((x for x in plats if base.startswith(str(x.get("id")) + "_") or base == str(x.get("id"))), None)
+            if p is None and len(plats) == 1:
+                p = plats[0]
+            if p:
+                o = plateau_en_objet(dj, p)
+                if o:
+                    return {"objets": [o["objet"]], **({"couleurs_hauteur": {o["objet"]["nom"]: o["couleur2"]}} if o["couleur2"] else {})}
+        st = dj / "piece.stl"
+        if st.is_file():
+            c3d_dir.mkdir(parents=True, exist_ok=True)
+            fid = _fid_stable(st)
+            if not (c3d_dir / f"{fid}.ply").exists():
+                m = trimesh.load(st, force="mesh")
+                m.export(c3d_dir / f"{fid}.stl")
+                m.export(c3d_dir / f"{fid}.ply")
+            pz = [{"z_mm": float(x.get("z_mm") or x.get("z_couche_mm") or 0), "type": x.get("type") or "insertion",
+                   "objet": x.get("objet") or "", "message": x.get("message") or ""}
+                  for x in (meta.get("pauses") or []) if (x.get("z_mm") or x.get("z_couche_mm"))]
+            return {"objets": [{"fichier": fid, "nom": meta.get("nom") or "pièce", "bobine": meta.get("bobine") or "",
+                                "impression": {"pauses": pz}}]}
+        return None
 
     @app.get("/api/imprimer/source", dependencies=garde)
     def source(job: str, fichier: str):
@@ -731,6 +822,8 @@ def monter(app, ctx):
                 dem = None
             elif not fids and not (dem.get("projet") and (ctx.DATA / "projets" / f"{dem['projet']}.json").exists()):
                 dem = None
+        if not dem:                                       # ancien fichier : retrouver la piece dans son dossier
+            dem = repli_source(f.parent, fichier, meta)
         if dem:
             dem = {k: v for k, v in dem.items() if k not in ("qualite", "imprimante")}
         return {"job": job, "fichier": fichier, "qualite": q, "qualite_nom": (R.QUALITES.get(q) or {}).get("nom") if q else None,

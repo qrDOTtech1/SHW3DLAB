@@ -73,6 +73,24 @@ function carteQualite(k, q) {
       ${q.raisons.length ? `<ul class="mute">${q.raisons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</details></div>`;
 }
 
+// options de lancement visibles DES l'ouverture (avant de trancher) : calibration, ejection, entretien
+function htmlLancement(L) {
+  if (!L) return '';
+  F.lanc = F.lanc || {};
+  const cal = L.calibration, ej = L.ejection, en = L.entretien;
+  const calOn = F.lanc.calib ?? cal?.calibrer, ejOn = !!F.lanc.eject && ej?.eligible;
+  const rap = en ? ((en.a_faire || []).length ? en.a_faire : []) : [];
+  return `<h3>Lancement</h3><div class="imp2-lanc">
+    ${cal && cal.option ? `<div class="imp-calib"><label class="coche"><input type="checkbox" data-lc="calib"${calOn ? ' checked' : ''}> Calibrer le plateau avant l’impression (${cal.option === 'auto_test' ? 'auto-test K2' : 'nivellement A1'})</label>
+      <div class="mute">${cal.calibrer ? 'Conseil : calibrer' : 'Conseil : pas besoin'} · ${esc(cal.raison || '')}${cal.compte != null ? ` · ${cal.compte} calibration(s) au journal` : ''}</div></div>` : ''}
+    ${ej ? `<div class="imp-calib"><label class="coche"${ej.eligible ? '' : ' style="opacity:.5"'}><input type="checkbox" data-lc="eject"${ejOn ? ' checked' : ''}${ej.eligible ? '' : ' disabled'}> Éjecter la pièce à la fin (série)</label>
+      <div class="mute">${ej.eligible ? 'Éligible' : 'Non éligible'} · ${esc(ej.raison || '')}${ej.eligible ? ` · ${esc(ej.consigne)}` : ''} · ${esc(ej.note)}</div>
+      ${ej.eligible ? `<div class="mute">⚠ ${esc(ej.avertissement)}</div>` : ''}</div>` : ''}
+    ${en ? `<details class="imp-entretien"${rap.length ? ' open' : ''}><summary>🔧 Entretien${rap.length ? ` : ${rap.length} rappel(s)` : ' : à jour'} · ${en.impressions ?? '?'} impression(s) lancée(s)</summary>
+      ${(rap.length ? rap : (en.tutos || [])).map(x => `<div class="imp-av"><b>${esc(x.titre)}</b> <span class="mute">(toutes les ${x.tous_les} impressions${x.dans ? `, dans ${x.dans}` : ', maintenant'})</span><br>${esc(x.texte || '')}</div>`).join('')}</details>` : ''}
+  </div>`;
+}
+
 function rendreAnalyse(z) {
   const a = F.analyse, t = a.traits;
   const compat = a.machines.filter(x => x.compatible), autres = a.machines.filter(x => !x.compatible);
@@ -93,6 +111,7 @@ function rendreAnalyse(z) {
       <div class="imp2-pauses">${a.pauses.map(p => `<div class="imp-av">⏸ z = ${fr(p.z_mm.toFixed(2))} mm${(a.qualites[F.qualite]?.pauses || []).find(x => Math.abs(x.z_mm - p.z_mm) < 1e-3) ? `, avant la couche ${(a.qualites[F.qualite].pauses.find(x => Math.abs(x.z_mm - p.z_mm) < 1e-3)).couche}` : ''}
         : ${esc(p.message)} <span class="mute">(${esc(p.pieces.join(', '))})</span></div>`).join('')}
         <div class="mute">À la pause, l'imprimante s'arrête : pose l'objet, puis « Reprendre » sur son écran. Prépare-le avant de lancer.</div></div>` : ''}
+    ${htmlLancement(a.lancement)}
     <h3>Qualité</h3>
     <div class="imp2-qs">${Object.entries(a.qualites).map(([k, q]) => carteQualite(k, q)).join('')}</div>
     <div class="imp2-pied"><span class="mute" id="imp2-msg"></span><button class="primary" id="imp2-tr" ${F.imprimante && compat.length && !(a.qualites[F.qualite]?.pause_problemes || []).length ? '' : 'disabled'}>Trancher en ${esc(a.qualites[F.qualite]?.nom || '')}</button></div>
@@ -101,6 +120,7 @@ function rendreAnalyse(z) {
   z.querySelectorAll('.imp2-q').forEach(c => c.onclick = e => { if (e.target.closest('summary')) return; F.qualite = c.dataset.q; rendreAnalyse(z); });
   z.querySelectorAll('[data-p]').forEach(s => s.onchange = () => { F.bobines[s.dataset.p] = s.value; analyser(z); });
   z.querySelector('#imp2-f').onchange = e => { F.fonction = e.target.value; analyser(z); };
+  z.querySelectorAll('[data-lc]').forEach(c => c.onchange = () => { F.lanc = F.lanc || {}; F.lanc[c.dataset.lc] = c.checked; });
   z.querySelector('#imp2-tr').onclick = () => trancher(z);
 }
 
@@ -136,7 +156,10 @@ async function trancher(z) {
       <p>${esc(r.fichier)}${r.stats?.temps_s ? ' · ⏱ ' + duree(r.stats.temps_s) : ''}${r.stats?.filament_g ? ' · ' + r.stats.filament_g + ' g' : ''}</p>
       ${(r.stats?.pauses || []).map(p => `<div class="imp-av">⏸ Pause insérée avant la couche ${p.couche} (z ${fr(p.z_couche_mm.toFixed(2))} mm, commande ${esc(p.commande)}) : ${esc(p.message)}</div>`).join('')}
       ${r.note ? `<p class="mute">${esc(r.note)}</p>` : ''}<div id="imp2-prep"></div></div>`;
-    await preparer(suite.querySelector('#imp2-prep'), r.imprimante, r.job, r.fichier);
+    const L = F.analyse?.lancement, o = {};            // choix faits avant de trancher -> options de lancement
+    if (L?.calibration?.option && F.lanc?.calib != null) o[L.calibration.option] = !!F.lanc.calib;
+    if (F.lanc?.eject) o.ejection = true;
+    await preparer(suite.querySelector('#imp2-prep'), r.imprimante, r.job, r.fichier, o);
   } catch (e) { msg.textContent = ''; suite.innerHTML = `<div class="imp-recap ko">${esc(e.message)}</div>`; }
   finally { const b = z.querySelector('#imp2-tr'); if (b) b.disabled = false; }
 }
