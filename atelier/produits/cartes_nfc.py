@@ -40,6 +40,8 @@ from shapely.ops import polylabel, unary_union
 from atelier.impression.indices import indices
 from atelier.noyau.c3d import PLATEAU, section, vers_trimesh
 from atelier.noyau.marque_pages import _a_plat, _geoms, _glyphe, _police
+from atelier.produits import cartes_nfc_decors as DEC
+from atelier.produits import pictos as PIC
 
 RACINE = Path(__file__).resolve().parents[2]
 
@@ -83,13 +85,18 @@ FACES = {"recto": "Recto (dessus)", "verso": "Verso (dessous, gravé)"}
 RENDUS = {"relief": "En relief", "grave": "Gravé"}
 COULEURS = {"une": "Une seule couleur", "hauteur": "Changement de filament à la hauteur du dessus",
             "details": "Détails séparés en couleur 2 (AMS / CFS)"}
-ZONES_MOTIF = {"fond": "Tout le fond", "bandeau": "Bandeau en bas", "pourtour": "Pourtour", "gauche": "Tiers gauche"}
+ZONES_MOTIF = {"fond": "Tout le fond", "bandeau": "Bandeau en bas", "haut": "Bandeau en haut", "pourtour": "Pourtour",
+               "gauche": "Tiers gauche", "droite": "Tiers droit", "coin": "Coin en bas à droite",
+               "halo": "Autour de la pastille", "bande": "Dans la bande décorative"}
+BANDES = {"aucune": "Aucune", "bas": "En bas", "haut": "En haut", "gauche": "À gauche", "droite": "À droite",
+          "diagonale": "En diagonale (écharpe)"}
 MOTIFS = {"alveoles": "Nid d'abeille", "hexa_bombe": "Hexagones", "gaufre": "Grille", "triangles": "Triangles",
           "voronoi": "Cellules organiques", "pierre": "Pierre", "mosaique": "Mosaïque", "ecailles": "Écailles",
           "briques": "Briques", "diamant": "Losanges", "rainures": "Rainures", "cannelures": "Cannelures",
           "vagues": "Vagues", "chevrons": "Chevrons", "tressage": "Tressage", "picots": "Picots", "damier": "Damier",
           "bois": "Bois", "cuir": "Cuir", "bruit": "Grain"}
-CADRES = {"aucun": "Aucun", "filet": "Filet fin", "bord": "Bord relevé"}
+CADRES = {"aucun": "Aucun", "filet": "Filet fin", "double": "Double filet", "bord": "Bord relevé",
+          "coins": "Coins Art déco"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
 COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Standard, -, Brouillon
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
@@ -109,6 +116,7 @@ _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
     "qr_rendu": "grave", "icone_dx": 0.0, "icone_dy": 0.0, "icone_rendu": "grave", "texte_ratio": 0.55,
     "interligne": 0.8, "motif": "aucun", "motif_zone": "fond", "motif_rendu": "grave", "motif_taille": 5.0,
     "motif_rotation": 0.0, "motif_profondeur": 0.3, "cadre": "aucun", "cadre_largeur": 1.0, "nfc_x": 0.0, "nfc_y": 0.0,
+    "logo_picto": "", "texte_filet": 0, "texte_angle": 0, "bande": "aucune", "bande_taille": 12.0, "bande_rendu": "relief",
 }
 DEFAUTS = {
     "carte": {**_ELEMENTS, "format": "eu", "orientation": "paysage", "largeur": 85.0, "hauteur": 55.0, "coins": 3.0,
@@ -149,6 +157,12 @@ def polices_permises() -> dict:
     return {k: POLICES_INFO[k][1] for k in POLICES if POLICES_INFO.get(k, (0, 0, 0, False))[3]}
 
 
+def _modeles():
+    from atelier.produits import cartes_nfc_modeles as MO
+    return {k: {x: v[x] for x in ("nom", "idee", "couleurs", "exemple", "identite", "carte", "porte_cle", "support")
+                if x in v} for k, v in MO.tous().items()}
+
+
 def catalogue() -> dict:
     return {"objets": OBJETS, "formats": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "coins": v[3]}
                                           for k, v in FORMATS.items()},
@@ -157,7 +171,9 @@ def catalogue() -> dict:
             "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
-            "motifs": MOTIFS, "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
+            "bandes": BANDES, "logos": LOGOS,
+            "modeles": _modeles(),
+            "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
             "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
 
 
@@ -237,7 +253,10 @@ def reglages(p: dict) -> dict:
                 raise ValueError(f"police « {POLICES_INFO[v][1]} » : fichier absent de ce poste")
             raise ValueError(f"police inconnue : {v}")
         q[k] = v
-    q["logo"] = _c(p, "logo", d["logo"], ("aucun", "image", "shwork"))
+    q["logo"] = _c(p, "logo", d["logo"], LOGOS)
+    q["logo_picto"] = str(p.get("logo_picto") or d.get("logo_picto") or "")
+    if q["logo"] == "picto" and q["logo_picto"] not in PIC.PICTOS:
+        raise ValueError(f"pictogramme inconnu : {q['logo_picto'] or '(aucun)'} (connus : {', '.join(PIC.PICTOS) or 'aucun'})")
     q["logo_image"] = str(p.get("logo_image", "") or "")
     q["logo_seuil"] = int(_f(p, "logo_seuil", 0, 0, 255))
     q["logo_inverser"] = _b(p, "logo_inverser", 0)
@@ -265,6 +284,13 @@ def reglages(p: dict) -> dict:
     q["texte_taille"] = _f(p, "texte_taille", d["texte_taille"], 1.5, 25.0)
     q["texte_ratio"] = _f(p, "texte_ratio", d["texte_ratio"], 0.3, 1.0)
     q["texte_align"] = _c(p, "texte_align", d["texte_align"], ("gauche", "centre", "droite"))
+    q["texte_filet"] = _b(p, "texte_filet", d["texte_filet"])
+    try:
+        q["texte_angle"] = int(round(float(p.get("texte_angle", d["texte_angle"]) or 0)))
+    except (TypeError, ValueError):
+        raise ValueError(f"réglage « texte_angle » : nombre illisible ({p.get('texte_angle')!r})") from None
+    if q["texte_angle"] not in (0, 90, -90):
+        raise ValueError(f"réglage « texte_angle » : 0, 90 ou -90 (reçu {q['texte_angle']})")
     q["interligne"] = _f(p, "interligne", d["interligne"], 0.2, 2.0)
     q["qr"] = _b(p, "qr", d["qr"])
     q["qr_taille"] = _f(p, "qr_taille", d["qr_taille"], 8.0, 80.0)
@@ -276,7 +302,7 @@ def reglages(p: dict) -> dict:
     q["icone_dy"] = _f(p, "icone_dy", d["icone_dy"], -80, 80)
     q["icone_taille"] = _f(p, "icone_taille", d["icone_taille"], 5.0, 40.0)
     q["icone_rendu"] = _c(p, "icone_rendu", d["icone_rendu"], RENDUS)
-    q["motif"] = _c(p, "motif", d["motif"], ("aucun", *MOTIFS))
+    q["motif"] = _c(p, "motif", d["motif"], ("aucun", *_motifs()))
     q["motif_face"] = _c(p, "motif_face", d["motif_face"], FACES) if objet != "support" else "recto"
     q["motif_zone"] = _c(p, "motif_zone", d["motif_zone"], ZONES_MOTIF)
     q["motif_rendu"] = _c(p, "motif_rendu", d["motif_rendu"], RENDUS)
@@ -284,6 +310,9 @@ def reglages(p: dict) -> dict:
     q["motif_rotation"] = _f(p, "motif_rotation", d["motif_rotation"], -90, 90)
     q["motif_profondeur"] = _f(p, "motif_profondeur", d["motif_profondeur"], 0.1, 1.2)
     q["cadre"] = _c(p, "cadre", d["cadre"], CADRES)
+    q["bande"] = _c(p, "bande", d["bande"], BANDES)
+    q["bande_taille"] = _f(p, "bande_taille", d["bande_taille"], 3.0, 40.0)
+    q["bande_rendu"] = _c(p, "bande_rendu", d["bande_rendu"], RENDUS)
     q["cadre_largeur"] = _f(p, "cadre_largeur", d["cadre_largeur"], 0.6, 4.0)
     q["relief"] = _f(p, "relief", d["relief"], 0.2, 2.0)
     q["gravure"] = _f(p, "gravure", d["gravure"], 0.2, 1.5)
@@ -455,12 +484,19 @@ def _bloc_texte(q):
         h_prec = h
     if not lignes:
         return None, None, perdues
+    filet = q["texte_filet"] and len(lignes) >= 2
+    if filet:                                             # place du filet entre le nom et les lignes suivantes
+        lignes = [lignes[0]] + [(u, y - 1.6) for u, y in lignes[1:]]
     larg = max(u.bounds[2] - u.bounds[0] for u, _ in lignes)
     out = []
     for u, y in lignes:
         x0, _, x1, _ = u.bounds
         dx = {"gauche": -x0, "centre": (larg - (x1 - x0)) / 2 - x0, "droite": larg - x1}[q["texte_align"]]
         out.append(affinity.translate(u, dx, y))
+    if filet:                                             # filet de 0,6 mm sous le nom, de la largeur du nom
+        b0, b1 = out[0].bounds, out[1].bounds
+        yf = (b0[1] + b1[3]) / 2
+        out.append(sbox(b0[0], yf - 0.3, b0[2], yf + 0.3))
     return _centrer(_poly(unary_union(out))), info, perdues
 
 
@@ -491,14 +527,56 @@ def _logo_image(ident, taille, seuil, inverser):
     return poly, rep
 
 
+LOGOS = {"aucun": "Aucun", "image": "Mon image", "shw3dlab": "SHW 3DLAB (horizontal)",
+         "shw3dlab_v": "SHW 3DLAB (empilé)", "shwork": "SHWork", "monogramme": "Monogramme SHW",
+         "picto": "Pictogramme métier"}
+
+
+@lru_cache(maxsize=4)
+def _shw3dlab(vertical):
+    """Logo SHW 3DLAB : le mot SHWork vectorise + « 3DLAB » en Arial Black incline comme le mot (bandeau de l'appli).
+    Horizontal : 3DLAB a droite, pied aligne ; empile : 3DLAB centre dessous. Plus grand cote = 1."""
+    from atelier.noyau.logo import logo_polygone
+    mot = logo_polygone(60.0, "mot")
+    x0, y0, x1, y1 = mot.bounds
+    h = y1 - y0
+    if vertical:
+        t = _ligne("3DLAB", "arial_black", 10.0)
+        tb = t.bounds
+        k = (x1 - x0) * 0.66 / (tb[2] - tb[0])
+        t = affinity.skew(affinity.scale(t, k, k, origin=(0, 0)), xs=-12, origin=(0, 0))
+        tb = t.bounds
+        t = affinity.translate(t, (x0 + x1) / 2 - (tb[0] + tb[2]) / 2, y0 - h * 0.24 - tb[3])
+    else:
+        t = affinity.skew(_ligne("3DLAB", "arial_black", round(h * 0.78, 3)), xs=-12, origin=(0, 0))
+        tb = t.bounds
+        t = affinity.translate(t, x1 + h * 0.24 - tb[0], y0 - tb[1])
+    g = _centrer(_poly(unary_union([mot, t])))
+    b = g.bounds
+    k = 1.0 / max(b[2] - b[0], b[3] - b[1])
+    return affinity.scale(g, k, k, origin=(0, 0))
+
+
 @lru_cache(maxsize=24)
 def _logo_net(source, ident, taille, seuil, inverser):
+    unite = None                                             # dessins normalises (plus grand cote = 1)
     if source == "shwork":
         from atelier.noyau.logo import logo_polygone
         poly, rep = logo_polygone(taille, "tout" if taille >= 36 else "mot"), {"source": "SHWork"}
+    elif source in ("shw3dlab", "shw3dlab_v"):
+        unite, rep = _shw3dlab(source == "shw3dlab_v"), {"source": "SHW 3DLAB"}
+    elif source == "monogramme":
+        from atelier.noyau.logo import monogramme_polygone
+        poly, rep = monogramme_polygone(taille), {"source": "Monogramme SHW"}
+    elif source == "picto":
+        unite, rep = PIC.picto(ident), {"source": "pictogramme", "picto": PIC.PICTOS.get(ident, ident)}
     else:
         poly, rep = _logo_image(ident, taille, seuil, inverser)
         rep = {"source": "image", **rep}
+    if unite is not None:
+        b = unite.bounds
+        k = taille / max(b[2] - b[0], b[3] - b[1])
+        poly = affinity.scale(_centrer(unite), k, k, origin=(0, 0))
     poly = _propre(poly, 0.2, 0.08)
     if poly.is_empty:
         raise ValueError("logo : rien d'imprimable à cette taille, agrandis-le")
@@ -509,8 +587,8 @@ def _logo(q):
     """-> (polygone centre, bilan) ou (None, None)."""
     if q["logo"] == "aucun":
         return None, None
-    poly, rep = _logo_net(q["logo"], q["logo_image"] if q["logo"] == "image" else "", round(q["logo_taille"], 2),
-                          q["logo_seuil"], q["logo_inverser"])
+    ident = q["logo_image"] if q["logo"] == "image" else q["logo_picto"] if q["logo"] == "picto" else ""
+    poly, rep = _logo_net(q["logo"], ident, round(q["logo_taille"], 2), q["logo_seuil"], q["logo_inverser"])
     return poly, dict(rep)
 
 
@@ -787,8 +865,8 @@ def _hauteurs_poche(q, pl, els):
         return 0.0, g["prof_dessous"]
     autour = pl["poche"].buffer(1.0, 16)
     n = lambda v: math.ceil(v / h - 1e-6) * h
-    survol = lambda face, haut: max([_sur_couches(x.h, h, haut) for x in els if x.rendu == "grave" and x.face == face
-                                     and x.poly.intersects(autour)], default=0.0)
+    survol = lambda face, haut: max([_sur_couches(x.h, h, haut) - x.base for x in els if x.rendu == "grave"
+                                     and x.face == face and x.poly.intersects(autour)], default=0.0)
     d_h, d_b = survol("recto", True), survol("verso", False)
     ep = n(EP_MIN)                                                 # matiere minimale en couches entieres
     couv = max(plaf, d_h + ep if d_h else 0.0)                     # multiple de h : e - couv reste sur la grille
@@ -820,12 +898,15 @@ class Element:
     rendu: str
     couleur2: bool
     h: float            # hauteur du relief ou profondeur de gravure
+    base: float = 0.0   # decalage vertical : relief pose SUR une bande en relief (+), texture creusee dans la bande
+    incruste: bool = True   # gravure en couleur 2 : remplie (incrustation) ; False = laisse voir le corps
+    perce_decor: bool = False   # gravure qui traverse aussi le decor couleur 2 (bande en couleur 2)
 
 
 _NOMS_EL = {"logo": "le logo", "texte": "le texte", "qr": "le QR code", "icone": "l'icône", "motif": "le motif",
-            "cadre": "le cadre"}
+            "cadre": "le cadre", "bande": "la bande"}
 _DU = {"logo": "du logo", "texte": "du texte", "qr": "du QR code", "icone": "de l'icône", "motif": "du motif",
-       "cadre": "du cadre"}
+       "cadre": "du cadre", "bande": "de la bande"}
 
 
 def _placer(g, zone, ancre, dx, dy, pastille):
@@ -920,6 +1001,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             poser("logo", lg, q["logo_face"], q["logo_pos"], q["logo_dx"], q["logo_dy"], q["logo_rendu"],
                   hauteur(q["logo_rendu"]))
     tx, ti, perdues = _bloc_texte(q)
+    if tx is not None and q["texte_angle"]:                # texte vertical (le long d'une bande, d'un bord)
+        tx = affinity.rotate(tx, q["texte_angle"], origin=(0, 0))
     for t in perdues:
         rem.append(f"Ligne « {t} » effacée : ses traits sont plus fins que la buse à cette taille "
                    "(agrandis le texte ou change de police).")
@@ -967,19 +1050,20 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                        "lisibilité, raccourcis-la ou agrandis la zone.")
     # cadre (dessus seulement)
     if q["cadre"] != "aucun":
-        f = faces["recto"]
-        w = q["cadre_largeur"]
-        if q["cadre"] == "bord":
-            anneau_ = f.plat.difference(f.plat.buffer(-w, 16))
-        else:
-            ext = f.plat.buffer(-0.9, 16)
-            anneau_ = ext.difference(ext.buffer(-w, 16))
-        anneau_ = _propre(anneau_.difference(exclu_monde.buffer(0.6)), 0.25, 0.3)
-        if not anneau_.is_empty:
-            els.append(Element("cadre", "recto", anneau_, "relief", det, q["relief"]))
-    # chevauchements (meme face)
+        g = _cadre(q, faces["recto"])
+        g = _propre(g.difference(exclu_monde.buffer(0.6)), 0.25, 0.3)
+        if not g.is_empty:
+            els.append(Element("cadre", "recto", g, "relief", det, q["relief"]))
+    # bande decorative (dessus) : ce qui la survole est pose dessus (relief) ou la traverse (gravure, texte en negatif)
+    bande = _bande(q, faces["recto"], exclu_monde)
+    if bande is not None:
+        els.append(Element("bande", "recto", bande, q["bande_rendu"], det,
+                           q["relief"] if q["bande_rendu"] == "relief" else q["gravure"]))
+    # chevauchements (meme face) ; la bande est faite pour etre survolee
     for i, a in enumerate(els):
         for b in els[i + 1:]:
+            if "bande" in (a.nom, b.nom):
+                continue
             if a.face == b.face and a.poly.intersection(b.poly).area > 0.5:
                 rem.append(f"{_NOMS_EL[a.nom].capitalize()} chevauche {_NOMS_EL[b.nom]} ({a.face}) : déplace l'un des deux.")
     # motif : sur ce qui reste de la zone
@@ -987,45 +1071,139 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         f = faces[q["motif_face"]]
         zl = f.zone
         x0, y0, x1, y1 = zl.bounds
-        sous = {"fond": zl, "bandeau": zl.intersection(sbox(x0, y0, x1, y0 + 0.34 * (y1 - y0))),
-                "pourtour": zl.difference(zl.buffer(-6.0, 16)), "gauche": zl.intersection(sbox(x0, y0, x0 + (x1 - x0) / 3, y1))}
-        zm = _miroir(sous[q["motif_zone"]]) if f.miroir else sous[q["motif_zone"]]
+        zm = _zone_motif(q, f, zl, pastille_monde, bande)
+        if zm.is_empty and q["motif_zone"] == "bande":
+            rem.append("Motif « dans la bande décorative » : choisis d'abord une bande (Motif de surface et cadre).")
+        zm = _miroir(zm) if f.miroir else zm
+        zb = zm.bounds if not zm.is_empty else (0, 0, 0, 0)
+        boite = tuple(round(v, 1) for v in zb)                   # rectangle de la zone (effets en degrade)
+        centre = None
+        if q["motif"] in DEC.MOTIFS_NFC:                          # effets centres sur la pastille (ondes, rosaces)
+            centre = (round(pastille_monde[0], 2), round(pastille_monde[1], 2))   # motif calcule en repere monde
         autres = [e.poly.buffer(1.4, 8) for e in els if e.face == q["motif_face"]]
         zm = _poly(zm.difference(unary_union(autres))) if autres else _poly(zm)
         if not zm.is_empty:
             ref = _miroir(f.zone) if f.miroir else f.zone          # grille du motif fixe : le cache tient quand on bouge
             bx = tuple([math.floor(v) for v in ref.bounds[:2]] + [math.ceil(v) for v in ref.bounds[2:]])
             rendu = q["motif_rendu"] if f.haut else "grave"
-            g, brut = _motif_net(q["motif"], round(q["motif_taille"], 2), round(q["motif_rotation"], 1), bx, rendu, zm)
-            if g.is_empty:
-                rem.append(f"Motif « {MOTIFS[q['motif']]} » trop fin pour une buse de 0,4 à cette taille : rien "
+            g, brut = _motif_net(q["motif"], round(q["motif_taille"], 2), round(q["motif_rotation"], 1), bx, rendu, zm,
+                                 centre, boite if q["motif"] in DEC.MOTIFS_NFC else None)
+            if g.is_empty and not zm.is_empty:
+                rem.append(f"Motif « {_motifs()[q['motif']]} » trop fin pour une buse de 0,4 à cette taille : rien "
                            "d'imprimable, agrandis ses cellules.")
             else:
                 if g.area < 0.5 * brut:
-                    rem.append(f"Motif « {MOTIFS[q['motif']]} » en grande partie trop fin pour la buse "
+                    rem.append(f"Motif « {_motifs()[q['motif']]} » en grande partie trop fin pour la buse "
                                f"({round(100 * g.area / max(brut, 1e-9))} % gardé) : agrandis ses cellules.")
                 els.append(Element("motif", q["motif_face"], g, rendu, False, q["motif_profondeur"]))
-                info["motif"] = {"nom": MOTIFS[q["motif"]], "aire_mm2": round(g.area, 1)}
+                info["motif"] = {"nom": _motifs()[q["motif"]], "aire_mm2": round(g.area, 1)}
     return els, info
 
 
+def _motifs():
+    """Motifs communs (atelier/noyau/motifs.py) + effets propres aux cartes (cartes_nfc_decors.py)."""
+    return {**MOTIFS, **DEC.MOTIFS_NFC}
+
+
+def _bande(q, f, exclu):
+    """Bande decorative du dessus (repere monde = repere du recto) : jusqu'au bord du dessus plat, hors anneau."""
+    if q["bande"] == "aucune":
+        return None
+    P = f.plat
+    x0, y0, x1, y1 = P.bounds
+    b = q["bande_taille"]
+    W, H = x1 - x0, y1 - y0
+    if q["bande"] == "diagonale":                       # echarpe a travers le coin bas droit
+        a = math.atan2(0.62 * H, 0.5 * W)
+        c = (x1 - 0.25 * W, y0 + 0.31 * H)
+        L = W + H
+        d = (math.cos(a) * L, math.sin(a) * L)
+        r = LineString([(c[0] - d[0], c[1] - d[1]), (c[0] + d[0], c[1] + d[1])]).buffer(b / 2, cap_style=2)
+    else:
+        r = {"bas": sbox(x0 - 1, y0 - 1, x1 + 1, y0 + b), "haut": sbox(x0 - 1, y1 - b, x1 + 1, y1 + 1),
+             "gauche": sbox(x0 - 1, y0 - 1, x0 + b, y1 + 1), "droite": sbox(x1 - b, y0 - 1, x1 + 1, y1 + 1)}[q["bande"]]
+    g = P.intersection(r)
+    if not exclu.is_empty:
+        g = g.difference(exclu.buffer(0.6))
+    g = _propre(g, 0.25, 0.5)
+    return None if g.is_empty else g
+
+
+def _zone_motif(q, f, zl, pastille_monde, bande):
+    """Zone du motif (repere LOCAL de la face, comme zl)."""
+    x0, y0, x1, y1 = zl.bounds
+    W, H = x1 - x0, y1 - y0
+    z = q["motif_zone"]
+    if z == "fond":
+        return zl
+    if z == "bandeau":
+        return zl.intersection(sbox(x0, y0, x1, y0 + 0.34 * H))
+    if z == "haut":
+        return zl.intersection(sbox(x0, y1 - 0.34 * H, x1, y1))
+    if z == "pourtour":
+        return zl.difference(zl.buffer(-6.0, 16))
+    if z == "gauche":
+        return zl.intersection(sbox(x0, y0, x0 + W / 3, y1))
+    if z == "droite":
+        return zl.intersection(sbox(x1 - W / 3, y0, x1, y1))
+    if z == "coin":
+        return zl.intersection(Polygon([(x1 - 0.5 * W, y0), (x1, y0), (x1, y0 + 0.7 * H)]))
+    if z == "halo":                                     # anneau autour de la pastille (le geste « approchez ici »)
+        px = -pastille_monde[0] if f.miroir else pastille_monde[0]
+        r0 = q["nfc_taille"] / 2 * (1.0 if q["nfc_forme"] == "rond" else math.sqrt(2)) + 1.5
+        r1 = r0 + max(6.0, 1.6 * q["motif_taille"])
+        return zl.intersection(Point(px, pastille_monde[1]).buffer(r1, 64).difference(Point(px, pastille_monde[1]).buffer(r0, 64)))
+    if z == "bande":
+        if bande is None or not f.haut:
+            return Polygon()
+        return bande.buffer(-0.6, 8).intersection(f.plat)
+    return zl
+
+
+def _cadre(q, f):
+    """Cadre du dessus : filet, double filet, bord releve ou coins Art deco."""
+    w, P = q["cadre_largeur"], f.plat
+    if q["cadre"] == "bord":
+        return P.difference(P.buffer(-w, 16))
+    ext = P.buffer(-0.9, 16)
+    if q["cadre"] == "filet":
+        return ext.difference(ext.buffer(-w, 16))
+    if q["cadre"] == "double":
+        w2 = max(0.6, 0.6 * w)
+        i0 = ext.buffer(-(w + 1.2), 16)
+        return unary_union([ext.difference(ext.buffer(-w, 16)), i0.difference(i0.buffer(-w2, 16))])
+    # coins Art deco : equerres a gradins dans les 4 coins du dessus
+    x0, y0, x1, y1 = ext.bounds
+    L = min(14.0, 0.24 * min(x1 - x0, y1 - y0))
+    morceaux = []
+    for sx, sy, cx, cy in ((1, 1, x0, y0), (-1, 1, x1, y0), (1, -1, x0, y1), (-1, -1, x1, y1)):
+        for k, l in ((0.0, L), (w + 0.9, 0.62 * L)):          # equerre exterieure + equerre interieure plus courte
+            ox, oy = cx + sx * k, cy + sy * k
+            morceaux.append(sbox(min(ox, ox + sx * l), min(oy, oy + sy * w), max(ox, ox + sx * l), max(oy, oy + sy * w)))
+            morceaux.append(sbox(min(ox, ox + sx * w), min(oy, oy + sy * l), max(ox, ox + sx * w), max(oy, oy + sy * l)))
+    return unary_union(morceaux).intersection(ext)
+
+
 @lru_cache(maxsize=12)
-def _champ_motif(nom, taille, rotation, bx, res):
-    """Motif HAUT (champ >= 0.5) sur la grille raster du rectangle bx : calcule une fois par reglage de motif."""
-    from atelier.noyau.motifs import champ
+def _champ_motif(nom, taille, rotation, bx, res, centre=None, boite=None):
+    """Motif HAUT sur la grille raster du rectangle bx : calcule une fois par reglage de motif. centre (pastille) et
+    boite (zone) ne servent qu'aux effets des cartes qui en dependent (ondes, degrades)."""
     x0, y0, x1, y1 = bx
     nx, ny = int((x1 - x0) / res) + 2, int((y1 - y0) / res) + 2
     X, Y = np.meshgrid(x0 + np.arange(nx) * res, y0 + np.arange(ny) * res)
+    if nom in DEC.MOTIFS_NFC:
+        return np.asarray(DEC.champ(nom, X, Y, taille, rotation, centre or (0.0, 0.0), boite or bx), dtype=bool)
+    from atelier.noyau.motifs import champ
     return champ(nom, X, Y, {"taille": taille, "rotation": rotation}) >= 0.5
 
 
-def _motif_net(nom, taille, rotation, bx, rendu, zone):
+def _motif_net(nom, taille, rotation, bx, rendu, zone, centre=None, boite=None):
     """Matiere du motif dans `zone` (relief : parties hautes ; grave : parties basses), NETTOYEE sur le raster (ouverture
     puis fermeture de 0,4 mm : ce qui reste s'imprime avec une buse de 0,4) -> (polygone, aire avant nettoyage).
     Meme resolution en apercu et a l'export : l'apercu montre ce qui sera imprime."""
     import cv2
     res = max(0.05, min(0.1, taille / 40))
-    haut = _champ_motif(nom, taille, rotation, bx, res)
+    haut = _champ_motif(nom, taille, rotation, bx, res, centre, boite)
     x0, y0 = bx[0], bx[1]
     ny, nx = haut.shape
     zr = np.zeros((ny, nx), np.uint8)
@@ -1063,6 +1241,46 @@ def _motif_net(nom, taille, rotation, bx, rendu, zone):
     return _poly(unary_union([x for x in _geoms(g) if x.area >= 0.3])), brut      # la simplification ne cree pas de miette
 
 
+def _bander(els, q):
+    """Elements du dessus qui survolent la bande decorative, decoupes en « dans la bande » / « hors bande » :
+    - bande EN RELIEF : un relief est pose SUR la bande ; une gravure la TRAVERSE (texte en negatif ; en couleur 2 elle
+      laisse voir le corps) ; un motif « dans la bande » est une texture creusee dans son epaisseur ;
+    - bande CREUSEE : un relief est pose au fond (incrustee en couleur 2 : sur l'incrustation) ; une gravure descend
+      d'autant (et traverse l'incrustation)."""
+    bd = next((e for e in els if e.nom == "bande"), None)
+    if bd is None:
+        return els
+    c = q["couche"]
+    hb = max(c, round(bd.h / c) * c) if bd.rendu == "relief" else _sur_couches(bd.h, c, True)
+    out = []
+    for e in els:
+        if e is bd or e.face != "recto" or e.nom == "cadre":
+            out.append(e)
+            continue
+        dans = _propre(e.poly.intersection(bd.poly), 0.15, 0.05)
+        if dans.is_empty:
+            out.append(e)
+            continue
+        hors = _propre(e.poly.difference(bd.poly), 0.15, 0.05)
+        if not hors.is_empty:
+            out.append(Element(e.nom, e.face, hors, e.rendu, e.couleur2, e.h, e.base, e.incruste, e.perce_decor))
+        n = Element(e.nom, e.face, dans, e.rendu, e.couleur2, e.h)
+        if bd.rendu == "relief":
+            if e.rendu == "relief":
+                n.base = hb
+            elif e.nom == "motif":                          # texture dans l'epaisseur de la bande
+                n.base, n.h, n.incruste, n.perce_decor = hb, min(e.h, hb), False, True
+            else:                                           # traverse la bande : lettres en negatif
+                n.incruste, n.perce_decor = False, True
+        else:
+            if e.rendu == "relief":
+                n.base = 0.0 if bd.couleur2 else -hb
+            else:
+                n.h, n.incruste, n.perce_decor = e.h + hb, False, True
+        out.append(n)
+    return out
+
+
 def _sur_couches(d, h, face_haut):
     """Profondeur calee sur la grille des couches : le fond d'une gravure du dessus tombe a e - k.h (e est sur la grille),
     celui d'une gravure du verso sur un point de la grille (0, h0, h0 + h...). Jamais moins d'une couche."""
@@ -1073,7 +1291,8 @@ def _sur_couches(d, h, face_haut):
 
 
 def _appliquer(els, faces, poche, z_poche, q, rem, creux_dessous=None):
-    """-> (reliefs du corps, gravures du corps, pieces couleur 2). Profondeurs et hauteurs calees sur les couches ; il
+    """-> dict reliefs / graves / det / poses (reliefs au fond d une bande creusee, apres les gravures) / coupes_det
+    (gravures qui traversent aussi le decor couleur 2). Profondeurs et hauteurs calees sur les couches ; il
     reste toujours au moins EP_MIN de matiere EN COUCHES PLEINES (sous une gravure, au-dessus et sous la pastille, au-dessus
     des creux de patins) ; les gravures ne percent jamais le logement NFC."""
     z_b, z_h = z_poche
@@ -1081,20 +1300,31 @@ def _appliquer(els, faces, poche, z_poche, q, rem, creux_dessous=None):
     ep = math.ceil(EP_MIN / h - 1e-6) * h                     # matiere minimale, en couches entieres
     bas = lambda v: math.floor(v / h + 1e-6) * h              # arrondi au multiple de couche inferieur
     autour = poche.buffer(1.0, 16)
-    reliefs, graves, det = [], [], []
+    reliefs, graves, det, poses, coupes_det = [], [], [], [], []
     vus = set()
     prof_face = {}
     for el in els:
         if el.rendu == "grave":
-            prof_face[el.face] = max(prof_face.get(el.face, 0.0), _sur_couches(el.h, h, faces[el.face].haut))
+            prof_face[el.face] = max(prof_face.get(el.face, 0.0),
+                                     _sur_couches(el.h, h, faces[el.face].haut) - el.base)
     for el in els:
         f = faces[el.face]
         if el.rendu == "relief":
             hr = max(h, round(el.h / h) * h)
+            z0 = f.z + el.base
             if el.couleur2:
-                det.append(_prisme(el.poly, f.z, f.z + hr))
+                det.append(_prisme(el.poly, z0, z0 + hr))
+            elif el.base < 0:
+                poses.append(_prisme(el.poly, z0 - 0.02, z0 + hr))
             else:
-                reliefs.append(_prisme(el.poly, f.z - 0.02, f.z + hr))
+                reliefs.append(_prisme(el.poly, z0 - 0.02, z0 + hr))
+            continue
+        if el.base > 0:                                 # texture creusee dans une bande en relief : ne touche pas la face
+            d = min(_sur_couches(el.h, h, True), el.base)
+            cut = _prisme(el.poly, f.z + el.base - d, f.z + 5.0)
+            graves.append(cut)
+            if el.perce_decor:
+                coupes_det.append(cut)
             continue
         # gravure : limitee par la face opposee, le logement et les creux de patins
         d0 = _sur_couches(el.h, h, f.haut)
@@ -1133,14 +1363,17 @@ def _appliquer(els, faces, poche, z_poche, q, rem, creux_dessous=None):
         if g.is_empty:
             continue
         if f.haut:
-            graves.append(_prisme(g, f.z - d, f.z + 5.0))     # + 5 : coupe aussi un relief de 2 mm qui la chevauche
-            if el.couleur2:
+            cut = _prisme(g, f.z - d, f.z + 5.0)               # + 5 : coupe aussi un relief de 2 mm qui la chevauche
+            graves.append(cut)
+            if el.couleur2 and el.incruste:
                 det.append(_prisme(g, f.z - d, f.z))
+            if el.perce_decor:
+                coupes_det.append(cut)
         else:
             graves.append(_prisme(g, -1.0, d))
-            if el.couleur2:
+            if el.couleur2 and el.incruste:
                 det.append(_prisme(g, 0.0, d))
-    return reliefs, graves, det
+    return {"reliefs": reliefs, "graves": graves, "det": det, "poses": poses, "coupes_det": coupes_det}
 
 
 # ================================================================== les trois objets
@@ -1309,7 +1542,7 @@ def _faces(q, pl):
             raise ValueError("tablette trop petite pour sa marge de décor : agrandis la tablette ou réduis la marge")
         return {"recto": Face("recto", zone, plat, e, True, False, e)}
     ex = pl["exclu"].buffer(0.4) if not pl["exclu"].is_empty else Polygon()
-    reserve = q["cadre_largeur"] + 1.6 if q["cadre"] != "aucun" else 0.0
+    reserve = {"aucun": 0.0, "double": 1.6 * q["cadre_largeur"] + 3.4}.get(q["cadre"], q["cadre_largeur"] + 1.6)
     zr = _poly(plat.buffer(-max(m, reserve), 16).difference(ex))
     fond = _poly(pl["contour"].buffer(-PIED, 16))
     zv = _poly(fond.buffer(-m, 16).difference(ex))
@@ -1329,14 +1562,22 @@ def construire(q):
     pl["poche"] = poche
     faces = _faces(q, pl)
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
+    els = _bander(els, q)
     z_b, z_h = _hauteurs_poche(q, pl, els)
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
-    reliefs, graves, det = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
+    ap = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
+    reliefs, graves, det = ap["reliefs"], ap["graves"], ap["det"]
     vide = _prisme(poche, z_b if q["nfc_mode"] == "noyee" else -1.0, z_h)
     # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
     # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
-    corps = _propre3d(_union([pl["base"], *reliefs]) - _union(graves)) - vide
-    details = _propre3d(_union(det))
+    corps = _union([pl["base"], *reliefs]) - _union(graves)
+    if ap["poses"]:                                     # reliefs au fond d'une bande creusee : apres les gravures
+        corps = corps + _union(ap["poses"])
+    corps = _propre3d(corps) - vide
+    details = _union(det)
+    if ap["coupes_det"] and not details.is_empty():     # texte en negatif a travers une bande en couleur 2
+        details = details - _union(ap["coupes_det"])
+    details = _propre3d(details)
     if not details.is_empty():
         details = details - vide
     if corps.status() != mf.Error.NoError or corps.is_empty():

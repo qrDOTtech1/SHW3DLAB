@@ -601,9 +601,9 @@ def test_api():
         check("API : aucune extension en erreur", not ext["erreurs"], ", ".join(ext["erreurs"]))
         r = c.get("/api/cartes_nfc/catalogue")
         cat = r.json() if r.status_code == 200 else {}
-        check("API : catalogue (3 objets, 10 formes, 20 motifs, polices permises, defauts)", r.status_code == 200
+        check("API : catalogue (3 objets, 10 formes, 32 motifs, modeles, polices permises, defauts)", r.status_code == 200
               and set(cat.get("objets", {})) == {"carte", "porte_cle", "support"} and len(cat.get("formes", {})) == 10
-              and len(cat.get("motifs", {})) == 20 and cat.get("polices") and "pricedown" not in cat["polices"]
+              and len(cat.get("motifs", {})) == 32 and len(cat.get("modeles", {})) >= 25 and cat.get("polices") and "pricedown" not in cat["polices"]
               and all(cat["defauts"][o]["objet"] == o for o in ("carte", "porte_cle", "support")), f"HTTP {r.status_code}")
         from atelier.noyau.c3d import GENERATEURS
         check("generateur carte_nfc enregistre dans GENERATEURS", "carte_nfc" in GENERATEURS, str(GENERATEURS.get("carte_nfc")))
@@ -809,8 +809,55 @@ def test_revue():
     check("bilan : centre d'anneau dans le repere de la piece", _trou(sec, ac[0], ac[1]) is not None, str(ac))
 
 
+# ====================================================================== 8. modeles par metier, pictos, effets, dispositions
+def test_modeles():
+    from shapely.geometry import Point
+    cn = _cn()
+    from atelier.produits import cartes_nfc_modeles as MO, pictos as PIC, cartes_nfc_decors as DEC
+    graves = ("dépasse", "chevauche", "trop fin", "effacée", "ne tient pas")
+    for cle in MO.tous():
+        for o in ("carte", "porte_cle", "support"):
+            try:
+                p = MO.appliquer({"objet": o}, cle, cn.defauts(o), exemple=True)
+                ms, inf, dt = _gen(p)
+                mauvais = [r for r in inf["remarques"] if any(g in r for g in graves)]
+                ok = all(m.is_watertight for m in ms) and (not mauvais if o == "carte" else True)
+                check(f"modele {cle} / {o} : genere, etanche" + (", sans defaut de mise en page" if o == "carte" else ""),
+                      ok, f"{dt:.1f} s {mauvais[:1]}")
+            except Exception as e:                                     # noqa: BLE001
+                check(f"modele {cle} / {o}", False, f"{type(e).__name__} : {e}")
+    # identite gardee, demo = son identite
+    p = MO.appliquer({"objet": "carte", "nom": "Client Test", "logo": "image", "logo_image": "abc"}, "avocat", cn.defauts("carte"))
+    check("modele : nom et logo image du client gardes", p["nom"] == "Client Test" and p["logo"] == "image")
+    p = MO.appliquer({"objet": "carte", "nom": "X"}, "demo_hugo_signature", cn.defauts("carte"))
+    check("demo : identite de la demo (Hugo Bourgain)", p["nom"] == "Hugo Bourgain" and p["logo"] == "shw3dlab")
+    # pictogrammes : valides, normalises, imprimables a 12 mm
+    for k in PIC.PICTOS:
+        g = PIC.picto(k)
+        b = g.bounds
+        cote = max(b[2] - b[0], b[3] - b[1])
+        s = g.buffer(-0.025).buffer(0.025).area / g.area
+        check(f"picto {k} : valide, cote 1, centre, traits >= 0,6 mm a 12 mm", g.is_valid and abs(cote - 1) < 1e-3
+              and abs(b[0] + b[2]) < 1e-3 and abs(b[1] + b[3]) < 1e-3 and s >= 0.95, f"{s:.1%}")
+    # effets de surface : chacun genere un motif imprimable sur une carte
+    for k in DEC.MOTIFS_NFC:
+        ms, inf, _ = _gen({"objet": "carte", "motif": k, "motif_taille": DEC.TAILLES[k], "motif_rendu": "relief",
+                           "couleurs": "details", "nom": "", "ligne2": "", "ligne3": "", "logo": "aucun", "icone": "aucune"})
+        check(f"effet {k} : present et imprimable", "motif" in inf and inf["motif"]["aire_mm2"] > 50
+              and not any("trop fin" in r for r in inf["remarques"]), str(inf.get("motif")))
+    # bande en relief + nom grave : le nom traverse la bande (texte en negatif)
+    ms, inf, _ = _gen({"objet": "carte", "bande": "bas", "bande_taille": 14, "texte_pos": "b", "texte_lignes": 1,
+                       "texte_rendu": "grave", "nom": "NEGATIF", "logo": "aucun", "icone": "aucune", "couleurs": "details"})
+    e = float(inf["reglages"]["epaisseur"])
+    sol_d = _sol(ms[1])
+    sec = _coupe(sol_d, e + 0.1)
+    trous = sum(len(p.interiors) for p in _geoms(sec))
+    check("bande couleur 2 : le nom grave la traverse (lettres ajourees dans la bande)", trous >= 3 and len(ms) == 2,
+          f"{trous} trous dans la bande")
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
-           "bilan": test_bilan, "api": test_api, "revue": test_revue}
+           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles}
 
 
 def main(args):

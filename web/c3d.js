@@ -849,6 +849,30 @@ async function ouvrirMarquePage(cible = null) {
 // géométrie : atelier/produits/cartes_nfc.py - catalogue et bilan (pause, étapes, remarques) : server/ext/cartes_nfc.py
 // décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
 let _nfcCat = null;
+const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
+  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'nfc_modele'];
+// réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
+// + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
+function _nfcModele(cat, v, cle, nouveau) {
+  const m = cat.modeles[cle], o = v.objet, df = cat.defauts[o];
+  const q = { ...df, ...m[o] };
+  for (const k of _NFC_IDENTITE) if (k in v) q[k] = v[k];
+  if (v.logo === 'image' && v.logo_image) q.logo = 'image';
+  const vierge = ['nom', 'ligne2', 'ligne3'].every(k => v[k] === cat.defauts.carte[k]) || Object.values(cat.modeles).some(x => x.exemple?.nom === v.nom || x.identite?.nom === v.nom);
+  if (m.identite) Object.assign(q, m.identite);
+  else if (nouveau && vierge && m.exemple) Object.assign(q, m.exemple);
+  if (o !== 'carte' && !('icone' in m[o])) q.icone = 'aucune';
+  if (o === 'porte_cle' && (q.logo_face || 'recto') === 'recto' && (q.texte_face || 'recto') === 'recto' && q.logo !== 'aucun') {
+    q.logo_taille = Math.min(q.logo_taille, 12); q.texte_taille = Math.min(q.texte_taille, 4); q.texte_pos = 'd'; q.logo_pos = 'g'; q.texte_dx = 0;
+  }
+  if (o === 'porte_cle' && q.texte_face === 'verso') q.texte_taille = Math.min(q.texte_taille, 4.2);
+  if (o === 'support' && q.logo !== 'aucun') {
+    q.texte_taille = Math.min(q.texte_taille, 4.4);
+    if (['hg', 'g', 'bg'].includes(q.logo_pos) && ['hg', 'g', 'bg'].includes(q.texte_pos)) q.texte_pos = 'd';
+    q.logo_taille = Math.min(q.logo_taille, String(q.logo).startsWith('shw3dlab') ? 26 : 16);
+  }
+  delete q.objet; return q;
+}
 const _esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 async function ouvrirCartesNfc(cible = null) {
   if (!_nfcCat) { try { _nfcCat = await api('/api/cartes_nfc/catalogue'); } catch (e) { return toast('Cartes NFC indisponibles : ' + _mpErr(e)); } }
@@ -869,6 +893,8 @@ async function ouvrirCartesNfc(cible = null) {
   const T = (k, label) => ({ k, label, type: 'texte', val: P[k] ?? '' });
   const champs = [
     S('objet', 'Objet', ent(cat.objets)),
+    S('modele', 'Modèle', [['', '(libre : mes réglages)'], ...Object.entries(cat.modeles || {}).map(([k, m]) => [k, (k.startsWith('demo_') ? 'Démo SHW · ' : '') + m.nom])]),
+    { k: 'i_modele', type: 'info', val: '' },
     { k: 'i_resume', type: 'info', val: 'Calcul...' },
     G('forme', 'Forme et format'),
     S('format', 'Format', ent(cat.formats)), S('orientation', 'Orientation', [['paysage', 'Paysage'], ['portrait', 'Portrait']]),
@@ -894,9 +920,11 @@ async function ouvrirCartesNfc(cible = null) {
     R('texte_taille', 'Hauteur des capitales du nom', 1.5, 25, 0.1), R('texte_ratio', 'Taille des autres lignes (x nom)', 0.3, 1, 0.05, ''),
     R('interligne', 'Interligne', 0.2, 2, 0.05, ''), S('texte_align', 'Alignement', [['gauche', 'Gauche'], ['centre', 'Centré'], ['droite', 'Droite']]),
     S('texte_face', 'Face', faces), S('texte_pos', 'Position', anc), R('texte_dx', 'Décalage X', pos.min, pos.max, pos.step), R('texte_dy', 'Décalage Y', pos.min, pos.max, pos.step),
-    S('texte_rendu', 'Rendu', rendus),
+    S('texte_rendu', 'Rendu', rendus), X('texte_filet', 'Filet sous le nom'),
+    S('texte_angle', 'Sens du texte', [['0', 'Horizontal'], ['90', 'Vertical (monte)'], ['-90', 'Vertical (descend)']]),
     G('logo', 'Logo de l\'entreprise'),
-    S('logo', 'Logo', [['aucun', 'Aucun'], ['image', 'Mon image'], ['shwork', 'SHWork (exemple)']]),
+    S('logo', 'Logo', ent(cat.logos || { aucun: 'Aucun', image: 'Mon image', shwork: 'SHWork' })),
+    S('logo_picto', 'Pictogramme', Object.entries(cat.pictos || {})),
     R('logo_seuil', 'Seuil noir / blanc (0 = auto)', 0, 255, 1, ''), X('logo_inverser', 'Inverser le noir et le blanc'),
     R('logo_taille', 'Taille (plus grand côté)', 6, 120, 0.5), S('logo_face', 'Face', faces), S('logo_pos', 'Position', anc),
     R('logo_dx', 'Décalage X', pos.min, pos.max, pos.step), R('logo_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('logo_rendu', 'Rendu', rendus),
@@ -911,6 +939,8 @@ async function ouvrirCartesNfc(cible = null) {
     S('motif', 'Motif', [['aucun', 'Aucun'], ...ent(cat.motifs)]), S('motif_face', 'Face', faces), S('motif_zone', 'Zone', ent(cat.zones_motif)),
     S('motif_rendu', 'Rendu', rendus), R('motif_taille', 'Taille des cellules', 2.5, 30, 0.5), R('motif_rotation', 'Rotation', -90, 90, 1, ' deg'),
     R('motif_profondeur', 'Profondeur / hauteur', 0.1, 1.2, 0.05), S('cadre', 'Cadre', ent(cat.cadres)), R('cadre_largeur', 'Largeur du cadre', 0.6, 4, 0.1),
+    S('bande', 'Bande décorative', ent(cat.bandes || { aucune: 'Aucune' })), R('bande_taille', 'Largeur de la bande', 3, 40, 0.5),
+    S('bande_rendu', 'Bande', rendus),
     G('rendu', 'Rendu et couleurs'),
     S('couleurs', 'Couleurs', ent(cat.couleurs)), R('relief', 'Hauteur des reliefs', 0.2, 2, 0.05), R('gravure', 'Profondeur des gravures', 0.2, 1.5, 0.05),
     R('marge', 'Marge au bord', 1, 12, 0.5),
@@ -943,6 +973,10 @@ async function ouvrirCartesNfc(cible = null) {
     for (const k of ['appel', 'icone_taille', 'icone_pos', 'icone_dx', 'icone_dy', 'icone_rendu']) voir(d, k, P.icone !== 'aucune');
     for (const k of ['motif_face', 'motif_zone', 'motif_rendu', 'motif_taille', 'motif_rotation', 'motif_profondeur']) voir(d, k, P.motif !== 'aucun');
     voir(d, 'cadre_largeur', P.cadre !== 'aucun');
+    voir(d, 'logo_picto', P.logo === 'picto'); voir(d, 'texte_filet', nl >= 2); voir(d, 'texte_angle', nl >= 1);
+    for (const k of ['bande_taille', 'bande_rendu']) voir(d, k, P.bande && P.bande !== 'aucune');
+    const im = d.querySelector('[data-info="i_modele"]'), mo = cat.modeles?.[P.modele];
+    if (im) im.innerHTML = mo ? `<span class="mute">${_esc(mo.idee)}</span><br>` + mo.couleurs.map(([n, h]) => `<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${h};vertical-align:-1px;border:1px solid #0004"></span> ${_esc(n)}`).join(' &nbsp; ') : '';
     if (sup) for (const k of ['logo_face', 'texte_face', 'qr_face', 'motif_face']) voir(d, k, false);   // support : tout va sur la tablette
     const ic = d.querySelector('[data-k="icone"] option[value="verso"]'); if (ic) ic.hidden = sup;
   };
@@ -1040,7 +1074,10 @@ async function ouvrirCartesNfc(cible = null) {
     changer: (v, d) => {
       if (!pret) return;
       const regler = (k, x) => { v[k] = x; const i = d.querySelector(`[data-k="${k}"]`); if (!i) return; if (i.type === 'checkbox') i.checked = !!x; else i.value = x; const b = d.querySelector(`[data-v="${k}"]`); if (b) b.textContent = x; };
-      if (v.objet !== P.objet) {                           // autre objet : sa mise en page par défaut, l'identité est gardée
+      const nouvMod = v.modele !== P.modele;
+      if (v.modele && (nouvMod || v.objet !== P.objet)) {   // modèle : design de l'objet, identité gardée (démo : la sienne)
+        for (const [k, x] of Object.entries(_nfcModele(cat, v, v.modele, nouvMod))) regler(k, x);
+      } else if (v.objet !== P.objet) {                    // autre objet : sa mise en page par défaut, l'identité est gardée
         for (const [k, x] of Object.entries(cat.defauts[v.objet])) if (k !== 'objet' && !cat.communs.includes(k)) regler(k, x);
       } else if (v.objet === 'porte_cle' && v.forme !== P.forme) {     // autre forme : ses cotes et son anneau conseillés
         const f = cat.formes[v.forme], df = cat.defauts.porte_cle, cl = v.forme === 'contour_logo';
@@ -1095,13 +1132,31 @@ async function ouvrirCartesNfc(cible = null) {
     };
     f.click();
   };
+  {                                                       // photos produit dignes de la boutique, pour tout réglage
+    const ph = document.createElement('button'); ph.className = 'ghost'; ph.textContent = 'Photos boutique';
+    ph.title = 'Trois photos produit (trois-quarts, en main, de dessus) aux couleurs du modèle, à télécharger';
+    d.querySelector('.pied').prepend(ph);
+    ph.onclick = async () => {
+      ph.disabled = true; ph.textContent = 'Photos...';
+      try {
+        const r = await api('/api/cartes_nfc/photos', { params: { ...P } });
+        const w = window.open('', '_blank');
+        const nom = (P.nom || 'carte').replace(/[^\w-]+/g, '_');
+        w.document.write(`<title>Photos boutique - ${_esc(P.nom)}</title><body style="margin:0;background:#efece6;font-family:sans-serif">`
+          + r.photos.map((x, i) => `<figure style="margin:16px"><img src="${x.image}" style="max-width:100%;border-radius:8px"><figcaption><a download="${nom}_${x.vue}.jpg" href="${x.image}">Télécharger (${x.vue})</a></figcaption></figure>`).join(''));
+        w.document.close();
+      } catch (e) { toast(_mpErr(e)); }
+      ph.disabled = false; ph.textContent = 'Photos boutique';
+    };
+  }
   if (!cible) {
     const kit = document.createElement('button'); kit.className = 'ghost'; kit.textContent = 'Créer le kit (3 objets)';
     kit.title = 'La carte, le porte-clé et le support, avec le même nom, le même logo et la même pastille';
     d.querySelector('.pied').prepend(kit);
     kit.onclick = async () => {
       const id = Object.fromEntries(cat.communs.map(k => [k, P[k]]));
-      const liste = Object.keys(cat.objets).map(o => ({ ...cat.defauts[o], ...id, logo_image: P.logo_image || '', objet: o }));
+      const liste = Object.keys(cat.objets).map(o => P.modele ? { ...cat.defauts[o], ..._nfcModele(cat, { ...P, objet: o }, P.modele, false), objet: o }
+        : ({ ...cat.defauts[o], ...id, logo_image: P.logo_image || '', objet: o }));
       kit.disabled = true; fermerPanneau(true); await creer(liste);
     };
   }
