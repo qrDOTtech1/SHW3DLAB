@@ -41,6 +41,18 @@ def _maillage(chemin: Path):
 
 def _contour(m):
     """Polygone(s) shapely de la piece vue de dessus (mm), ou None."""
+    try:      # union vectorisee des triangles projetes : ~17 s sur 200 000 faces (projected() : plus de 5 min)
+        import numpy as np
+        import shapely
+        tri = m.triangles[:, :, :2]
+        d1, d2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+        utiles = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) > 1e-6
+        if utiles.any():
+            p = shapely.union_all(shapely.polygons(tri[utiles]), grid_size=0.01)
+            if p is not None and not p.is_empty and p.area > 0:
+                return p
+    except Exception:
+        pass
     try:
         from trimesh.path.polygons import projected
         p = projected(m, normal=[0, 0, 1])
