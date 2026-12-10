@@ -1,5 +1,5 @@
 // PRIX DES PIECES + BOBINES PAR LE POIDS + PHOTOS DE FIN (routes : server/ext/suivi_atelier.py)
-// Utilise par la galerie de l'onglet Impression et par les plateaux prepares (Creation 3D -> onglet Imprimer).
+// Utilise par la galerie de l'onglet Impression et par les plateaux prepares (Creation 3D -> onglet Impression, Plateaux prepares).
 // Les chiffres viennent du moteur de l'onglet Rentabilite (atelier/rentabilite/piece.py) : rien n'est recalcule ici.
 const api = async (u, body, method) => {
   const r = await fetch(u, body !== undefined ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: method || 'GET' });

@@ -194,7 +194,7 @@ $('#kc-btn-jeu').onclick = async () => {
     const { job } = await api('/api/kc/lot/imprimer', { items: versServeur(K.lot), bobines: { touche: v('bob-touche').value, legende: v('bob-leg').value } });
     await A().suivre(job, '#kc-prog', res => {
       const S = A().S; S.gen = res; S.tranches = {}; A().renderPlateauxImp();
-      toast(`${K.lot.reduce((a, x) => a + x.qte, 0)} touches sur ${res.plateaux.length} plateau(x) : onglet Imprimer`); $('[data-tab="imprimer"]').click();
+      toast(`${K.lot.reduce((a, x) => a + x.qte, 0)} touches sur ${res.plateaux.length} plateau(x) : onglet Impression`); window.ATELIER.allerPlateaux();
     });
   } catch (e) { toast(e.message); }
 };

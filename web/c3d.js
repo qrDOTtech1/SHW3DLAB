@@ -627,8 +627,8 @@ $('#c3-imprimer').onclick = async () => {
     const { job } = await api('/api/c3d/imprimer', { outil: 'imprimer', objets: C.objets.map(pourServeur) });
     await A().suivre(job, '#c3-prog', res => {
       const S = A().S; S.gen = res; S.tranches = {};
-      A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts : onglet Imprimer`);
-      $('[data-tab="imprimer"]').click();
+      A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts : onglet Impression`);
+      window.ATELIER.allerPlateaux();
     });
   } catch (e) { toast(e.message); }
 };

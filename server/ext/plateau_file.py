@@ -140,9 +140,12 @@ def monter(app, ctx):
                     **gen(x))
                 for x in objs if x.get("fichier")]
 
-    def stock():
+    def stock(iid=None):
+        """Stock de l'atelier de la machine visee SEULEMENT (atelier/ateliers/modele.py)."""
         e = ctx.lire()
-        return {b["id"]: b for b in e.get("bobines", [])}, e.get("couts", {})
+        from atelier.ateliers import modele as AT
+        loc = AT.atelier_local(ctx.DATA)
+        return {b["id"]: b for b in AT.stock_pour_machine(e, iid, loc, ctx.DATA)}, e.get("couts", {})
 
     def bobine_de(o: Obj, i: int, choix, bob):
         bid = (choix or {}).get(o.nom) or (choix or {}).get(str(i)) or o.bobine
@@ -257,7 +260,7 @@ def monter(app, ctx):
             raise ValueError("aucune pièce")
         if sum(o.quantite for o in objs) > 400:
             raise ValueError("400 pièces au plus par calcul")
-        bob, couts = stock()
+        bob, couts = stock(d.imprimante)
         types, rects, aires = [], [], {}
         with ctx.cao:
             for i, o in enumerate(objs):

@@ -345,7 +345,7 @@
   }
   function aller(p) {
     distant = true;
-    if (p.onglet && p.onglet !== moi.onglet) document.querySelector(`[data-tab="${p.onglet}"]`)?.click();
+    if (p.onglet && p.onglet !== moi.onglet) document.querySelector(`[data-tab="${p.onglet === 'imprimer' ? 'imprimante' : p.onglet}"]`)?.click();   // ancien onglet Imprimer -> Impression
     distant = false;
     if (p.projet?.id && p.projet.id !== moi.projet?.id && !suivre.ouvre) {
       suivre.ouvre = true; Promise.resolve(window.SHWOuvrirProjet?.(p.projet.id)).finally(() => { suivre.ouvre = false; });
@@ -523,7 +523,7 @@
   function retirerCurseur(id) { document.getElementById('eq-c-' + id)?.remove(); }
 
   // ------------------------------------------------------------ mini-fenetre
-  const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', cfg: 'Projet', imprimer: 'Imprimer', filaments: 'Filaments', couts: 'Coûts', imprimante: 'Imprimante' };
+  const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', cfg: 'Projet', imprimer: 'Impression', filaments: 'Filaments', couts: 'Coûts', imprimante: 'Impression', rentabilite: 'Rentabilité', atelier: 'Atelier' };
   const fen = document.createElement('div'); fen.id = 'eq-fen';
   function ilya(ts) { const s = Math.round((Date.now() - ts) / 1000); return s < 5 ? "à l'instant" : s < 60 ? `il y a ${s} s` : `il y a ${Math.round(s / 60)} min`; }
   function ligne(p, estMoi) {

@@ -234,7 +234,7 @@ $('#sw-imprimer').onclick = async () => {
   try {
     const objets = (await versServeur()).map(o => ({ ...o, matrice: null }));    // chaque piece posee à plat a l'impression
     const { job } = await api('/api/c3d/imprimer', { outil: 'imprimer', objets });
-    await A().suivre(job, '#sw-prog', res => { const S = A().S; S.gen = res; S.tranches = {}; A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts`); $('[data-tab="imprimer"]').click(); });
+    await A().suivre(job, '#sw-prog', res => { const S = A().S; S.gen = res; S.tranches = {}; A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts`); window.ATELIER.allerPlateaux(); });
   } catch (e) { toast(e.message); }
 };
 

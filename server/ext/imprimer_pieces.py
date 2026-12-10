@@ -198,9 +198,12 @@ def monter(app, ctx):
         tout = trimesh.util.concatenate(ms)
         return objs, ms, tout
 
-    def stock():
+    def stock(iid=None):
+        """Stock de l'atelier de la machine visee SEULEMENT (atelier/ateliers/modele.py)."""
         e = ctx.lire()
-        return {b["id"]: b for b in e.get("bobines", [])}, e.get("couts", {})
+        from atelier.ateliers import modele as AT
+        loc = AT.atelier_local(ctx.DATA)
+        return {b["id"]: b for b in AT.stock_pour_machine(e, iid, loc, ctx.DATA)}, e.get("couts", {})
 
     # ------------------------------------------------------------ compatibilite
     def machines(dims, matieres: list, nb_couleurs: int, fichiers=None):
@@ -329,7 +332,7 @@ def monter(app, ctx):
                 traits = R.mesurer(tout)
                 pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
             d.indices = indices_de(d, objs)
-            bob, couts = stock()
+            bob, couts = stock(d.imprimante)
             mats, cols = matieres_de(objs, bob, d.bobines)
             n_coul = len(set(cols))
             mach = machines(traits["dimensions_mm"], mats, n_coul)
@@ -374,7 +377,7 @@ def monter(app, ctx):
         traits = R.mesurer(tout)
         pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
         d.indices = indices_de(d, objs)
-        bob, couts = stock()
+        bob, couts = stock(imp["id"])
         mats, cols = matieres_de(objs, bob, d.bobines)
         q, _ = qualites(traits, d, imp["modele"], mats[0], float(bob.get(cols[0], {}).get("prix_kg", 20.0)), couts)
         if d.qualite not in q:

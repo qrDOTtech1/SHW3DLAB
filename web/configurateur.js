@@ -235,7 +235,7 @@ $('#cfg-imprimer').onclick = async () => {
   const objets = F.objets.map((o, k) => ({ fichier: o.fichier, matrice: null, trou: false, nom: noms[k] || 'piece', bobine: F.bobines?.[noms[k]] || A().S.etat.bobines[0].id }));
   try {
     const { job } = await api('/api/c3d/imprimer', { outil: 'imprimer', objets });
-    await A().suivre(job, '#cfg-prog', res => { const S = A().S; S.gen = res; S.tranches = {}; A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts`); $('[data-tab="imprimer"]').click(); });
+    await A().suivre(job, '#cfg-prog', res => { const S = A().S; S.gen = res; S.tranches = {}; A().renderPlateauxImp(); toast(`${res.plateaux.length} plateau(x) prêts`); window.ATELIER.allerPlateaux(); });
   } catch (e) { toast(e.message); }
 };
 $('#cfg-keycaps').onclick = async () => {

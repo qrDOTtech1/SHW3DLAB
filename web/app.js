@@ -545,5 +545,10 @@ function appliquerTheme(t) {      // n'eclaire QUE les scenes 3D (l'interface re
   window.dispatchEvent(new CustomEvent('theme', { detail: t }));
 }
 $('#theme-btn').onclick = () => appliquerTheme(document.documentElement.dataset.scene === 'light' ? 'dark' : 'light');
-window.ATELIER = { S, api, toast, bobine, suivre, renderPlateauxImp, majCoutPiece, chargerEtat };
+// ex-onglet « Imprimer » : les plateaux prepares vivent dans l'onglet Impression (bloc « Plateaux préparés »)
+function allerPlateaux() {
+  $('#tabs [data-tab="imprimante"]')?.click();
+  const d = $('#plateaux-prepares'); if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
+}
+window.ATELIER = { S, api, toast, bobine, suivre, renderPlateauxImp, majCoutPiece, chargerEtat, allerPlateaux };
 window.__V = V; initViewer(); appliquerTheme((() => { try { return localStorage.getItem('scene') || 'dark'; } catch { return 'dark'; } })()); initPolices(); initQualites(); chargerEtat();

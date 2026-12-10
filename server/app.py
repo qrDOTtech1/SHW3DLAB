@@ -748,14 +748,19 @@ class Bobine(BaseModel):
     initial_g: float = 1000
     prix_kg: float = 20.0
     temp: list[int] = [220, 60]
+    atelier: str | None = None       # atelier du stock (atelier/ateliers) ; vide = atelier du poste
 
 
 @app.post("/api/bobines")
 def maj_bobine(b: Bobine):
+    from atelier.ateliers import modele as AT
     with _lock:
         d = lire()
         b.id = b.id or "b" + uuid.uuid4().hex[:6]
-        d["bobines"] = [x for x in d["bobines"] if x["id"] != b.id] + [b.model_dump()]
+        old = next((x for x in d["bobines"] if x["id"] == b.id), {})
+        nb = {**{k: old[k] for k in ("imprimante", "emplacement", "atelier") if k in old}, **b.model_dump(exclude_none=True)}
+        nb.setdefault("atelier", AT.atelier_local(DATA))
+        d["bobines"] = [x for x in d["bobines"] if x["id"] != b.id] + [nb]
         ecrire(d)
     return d["bobines"]
 

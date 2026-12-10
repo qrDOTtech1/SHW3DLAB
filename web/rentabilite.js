@@ -48,7 +48,7 @@ const moisFr = s => { const m = /^(\d{4})-(\d\d)/.exec(s || ''); return m ? `${M
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const nombre = v => { const x = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, '')); return isFinite(x) ? x : null; };
 const aller = t => document.querySelector(`#tabs [data-tab="${t}"]`)?.click();
-const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', filaments: 'Filaments', couts: 'Coûts & prix', imprimante: 'Impression', imprimer: 'Imprimer' };
+const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', filaments: 'Filaments', couts: 'Coûts & prix', imprimante: 'Impression', imprimer: 'Impression', atelier: 'Atelier' };
 
 // d'ou vient un chiffre : libelles et explications des natures
 const NAT = { tranchage: 'tranchage', mesure: 'mesuré', saisie: 'saisi', calcul: 'calcul', hypothese: 'hypothèse', reglage: 'réglage', a_confirmer: 'à confirmer', manquant: 'manquant' };
@@ -780,7 +780,7 @@ function sectionMesure(c, a) {
   const qs = [...new Set([...Object.keys(j?.qualites || {}), ...Object.keys(S.qualites || {})])];
   const qSel = f.m.qualite && qs.includes(f.m.qualite) ? f.m.qualite : (Object.entries(j?.qualites || {}).find(([, v]) => v.complet)?.[0] || Object.keys(j?.qualites || {})[0] || qs[0] || 'normal');
   const etatQ = q => { const v = j?.qualites?.[q]; return v ? (v.complet ? 'tranché' : `${v.tranches.length} plateau${v.tranches.length > 1 ? 'x' : ''} sur ${j.plateaux.length}`) : 'à trancher'; };
-  const tranchage = jobs == null ? '<p class="rt-sous">Lecture des objets générés…</p>' : !jobs.length ? `<p class="rt-sous">Aucun objet généré dans l'atelier pour l'instant. Génère-le dans un onglet de création, tranche-le dans l'onglet Imprimer, puis reviens ici.</p>`
+  const tranchage = jobs == null ? '<p class="rt-sous">Lecture des objets générés…</p>' : !jobs.length ? `<p class="rt-sous">Aucun objet généré dans l'atelier pour l'instant. Génère-le dans un onglet de création, tranche-le dans l'onglet Impression (Plateaux préparés), puis reviens ici.</p>`
     : `<div class="rt-form"><label style="flex:3 1 260px">Objet généré dans l'atelier<select data-m="job">${jobs.map(x => `<option value="${esc(x.job)}" ${x.job === jobSel ? 'selected' : ''}>${dateFr(x.date, true)} · ${x.pieces} pièce${x.pieces > 1 ? 's' : ''} · ${esc(coupe(x.types.join(', '), 34))} · ${Object.keys(x.qualites).length ? 'tranché' : 'jamais tranché'}${x.job === courant ? ' · généré à l\'instant' : ''}</option>`).join('')}</select></label>
         <label class="court" style="flex-basis:150px">Qualité<select data-m="qualite">${qs.map(q => `<option value="${esc(q)}" ${q === qSel ? 'selected' : ''}>${esc(S.qualites?.[q]?.label || q)} (${etatQ(q)})</option>`).join('')}</select></label>
         <label class="court">Pièces vendables<input type="number" min="1" step="1" data-m="pieces" value="${esc(f.m.pieces ?? '')}" placeholder="${j ? j.pieces + ' détectée' + (j.pieces > 1 ? 's' : '') : ''}"></label>
@@ -993,7 +993,7 @@ function dlgImpression(cid, ratee) {
       <p class="rt-sous" data-aide></p>
       <div class="rt-sim"><div style="font-size:12.5px;margin-bottom:4px">Le filament de cette impression a-t-il déjà été déduit du stock ?</div>
         <label class="chk"><input type="radio" name="deduire" value="1" checked> Non : le déduire maintenant</label>
-        <label class="chk"><input type="radio" name="deduire" value="0"> Oui, par le bouton « Imprimé : déduire » de l'onglet Imprimer (ne pas le compter deux fois)</label></div>
+        <label class="chk"><input type="radio" name="deduire" value="0"> Oui, par le bouton « Imprimé : déduire » de l'onglet Impression, Plateaux préparés (ne pas le compter deux fois)</label></div>
       <label>Note<input name="note" maxlength="300"></label>
       <p class="rt-sous">La durée réelle sert à caler les temps du trancheur (dès 3 impressions chronométrées). Les pièces jetées nourrissent le taux d'échec réel.</p>`,
     surOk: async d => {

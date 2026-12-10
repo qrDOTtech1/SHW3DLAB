@@ -28,11 +28,11 @@
     <button data-tab="sw">SHWork</button>
     <button data-tab="pj">Projets</button>
     <button data-tab="cfg" id="nav-cfg" hidden>Projet</button>
-    <button data-tab="imprimer">Imprimer</button>
     <button data-tab="filaments">Filaments</button>
     <button data-tab="couts">Coûts &amp; prix</button>
     <button data-tab="imprimante">Impression</button>
     <button data-tab="rentabilite">Rentabilité</button>
+    <button data-tab="atelier">Atelier</button>
   </nav>
   <div class="kpis" id="kpis"></div>
   <button class="theme-btn" id="theme-btn" title="Mode clair / sombre">&#9728;</button>
@@ -459,25 +459,12 @@ Noah</textarea></label>
     </aside>
   </section>
 
-  <section id="tab-imprimer" class="tab">
-    <div class="col">
-      <h2>1. Qualité</h2>
-      <div id="qualites" class="cards3"></div>
-      <h2>2. Plateaux</h2>
-      <div id="plateaux-imp" class="plateaux"><p class="mute">Généré d'abord des porte-clés dans l'onglet Créer.</p></div>
-      <h2>3. Envoi</h2>
-      <div class="panel inline">
-        <p><b>Envoi à l'imprimante : désactivé.</b> L'atelier ne communique pas avec la K2 SE tant que tu ne l'actives pas
-          (onglet Imprimante). Pour l'instant : télécharge le G-code et lance-le depuis Creality Print ou une cle USB.</p>
-      </div>
-    </div>
-  </section>
-
   <!-- ============================================================ FILAMENTS -->
   <section id="tab-filaments" class="tab">
     <div class="col">
       <div class="row-head"><h2>Bobines</h2><button id="btn-add-bob">+ Ajouter une bobine</button></div>
       <div id="bobines" class="bobines"></div>
+      <div id="stock-autres"></div><!-- stock des autres ateliers, lecture seule : web/ateliers.js -->
       <h2>Historique de consommation</h2>
       <table class="tbl" id="histo"></table>
     </div>
@@ -507,11 +494,23 @@ Noah</textarea></label>
   <section id="tab-imprimante" class="tab">
     <!-- onglet IMPRESSION : construit par web/impression.js (routes : server/ext/impression.py) -->
     <div id="impression"></div>
+    <!-- plateaux prepares (Créer, Création 3D, Keycaps, SHWork, Projet) : ex-onglet « Imprimer », code dans app.js -->
+    <details class="col" id="plateaux-prepares" style="margin:12px 0"><summary><b>Plateaux préparés</b> <span class="mute">(porte-clés et pièces envoyés « en impression » : qualité, tranchage, G-code)</span></summary>
+      <h2>Qualité</h2>
+      <div id="qualites" class="cards3"></div>
+      <h2>Plateaux</h2>
+      <div id="plateaux-imp" class="plateaux"><p class="mute">Génère d'abord des pièces (onglet Créer, Création 3D…) puis « Envoyer en impression ».</p></div>
+      <p class="mute">Une fois tranché, le fichier apparaît aussi dans « Imprimer un fichier prêt » ci-dessus (clic droit : Imprimer…).</p>
+    </details>
     <div id="file-plateau"></div><!-- file partagee + plateau auto : web/file_plateau.js -->
   </section>
   <section id="tab-rentabilite" class="tab">
     <!-- onglet RENTABILITE : construit par web/rentabilite.js (routes : server/ext/rentabilite.py) -->
     <div id="rentabilite"></div>
+  </section>
+  <section id="tab-atelier" class="tab">
+    <!-- onglet ATELIER : construit par web/ateliers.js (routes : server/ext/ateliers.py) -->
+    <div id="ateliers"></div>
   </section>
 </main>
 <div id="toast"></div>
@@ -532,5 +531,6 @@ Noah</textarea></label>
 <script type="module" src="file_plateau.js"></script>
 <script type="module" src="rentabilite.js"></script>
 <script type="module" src="kompressor.js"></script>
+<script type="module" src="ateliers.js"></script>
 </body>
 </html>

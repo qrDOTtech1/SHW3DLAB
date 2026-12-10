@@ -37,12 +37,17 @@ def libelle_emplacement(e: str | None) -> str:
     return "bobine externe" if e == "externe" else f"emplacement {int(e) + 1}"
 
 
-def affecter(etat: dict, bid: str, imprimante: str | None, emplacement) -> dict:
+def affecter(etat: dict, bid: str, imprimante: str | None, emplacement, atelier_machine: str | None = None,
+             atelier_local: str | None = None) -> dict:
     """Charge la bobine `bid` sur (imprimante, emplacement). L'ancienne bobine de cet emplacement est dechargee
-    (une place = une bobine). imprimante None = bobine rangee."""
+    (une place = une bobine). imprimante None = bobine rangee.
+    atelier_machine : atelier de l'imprimante ; une bobine d'un autre atelier ne peut pas y etre chargee."""
     b = rmod.bobine(etat, bid)
     if not b:
         raise KeyError("bobine inconnue")
+    if imprimante and atelier_machine and (b.get("atelier") or atelier_local or atelier_machine) != atelier_machine:
+        raise ValueError(f"« {b.get('nom')} » appartient au stock d'un autre atelier : elle ne peut pas être chargée sur "
+                         "cette machine")
     emp = emplacement_txt(emplacement) if imprimante else None
     if imprimante and emp is None:
         emp = "externe"
@@ -109,16 +114,28 @@ def besoins(etat: dict, imprimante: str | None, jobs_dir: Path | None = None, jo
              "couleur": b.get("couleur"), "emplacement": b.get("emplacement"), "source": source or "inconnue"}]
 
 
-def verifier(etat: dict, rent, liste: list) -> dict:
+def verifier(etat: dict, rent, liste: list, atelier: str | None = None, atelier_local: str | None = None) -> dict:
     """Avant lancement : la piece tient-elle dans le reste de chaque bobine ? Et que restera-t-il (alerte de rachat) ?
-    Ne bloque rien : ce sont des avertissements pour l'utilisateur, qui decide."""
+    Ne bloque rien : ce sont des avertissements pour l'utilisateur, qui decide.
+    atelier : atelier de la machine visee ; seul SON stock compte (une bobine d'un autre atelier = « ne tient pas »).
+    Atelier a stock illimite (partenaire Nico) : tout tient, jamais de refus faute de matiere."""
     rent = rmod.normaliser(rent)
     reserve = rmod.hyp(rent, "reserve_bobine_g", 0.0) or 0.0
     seuil = rmod.hyp(rent, "seuil_fin_bobine_g", 150.0) or 0.0
     alertes, lignes = [], []
+    if atelier == "nico":
+        return {"ok": True, "illimite": True, "lignes": [{**x, "restant_g": None, "apres_g": None, "tient": True}
+                                                         for x in liste],
+                "alertes": [], "reserve_g": reserve, "seuil_fin_g": seuil}
     for x in liste:
         b = rmod.bobine(etat, x.get("bobine"))
         g = rmod.num(x.get("grammes"))
+        if b and atelier and (b.get("atelier") or atelier_local or atelier) != atelier:
+            alertes.append({"niveau": "attention", "code": "ne_tient_pas", "bobine": b.get("id"),
+                            "message": f"« {b.get('nom')} » est dans le stock d'un autre atelier : elle n'est pas "
+                                       "disponible pour cette machine."})
+            lignes.append({**x, "restant_g": None, "apres_g": None, "tient": False})
+            continue
         if not b:
             alertes.append({"niveau": "info", "code": "bobine_inconnue",
                             "message": f"Bobine de {x.get('matiere') or 'filament'} "

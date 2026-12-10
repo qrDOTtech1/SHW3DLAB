@@ -75,7 +75,9 @@ def monter(app, ctx):
         d = ctx.lire()
         bes = besoins_de(d, imp["id"], job, fichier, detail, resume)
         suivi.prevoir(imp["id"], job, fichier, bes)
-        v = B.verifier(d, d.get("rentabilite"), bes)
+        from atelier.ateliers import modele as AT
+        loc = AT.atelier_local(ctx.DATA)
+        v = B.verifier(d, d.get("rentabilite"), bes, AT.atelier_imprimante(d, imp["id"], loc, ctx.DATA), loc)
         return [("Bobine : " if a["niveau"] != "info" else "Bobine (info) : ") + a["message"] for a in v["alertes"]]
 
     def apres_lancement(imp, job, fichier, reponse):
@@ -190,7 +192,11 @@ def monter(app, ctx):
         with ctx.verrou:
             d = ctx.lire()
             try:
-                b = B.affecter(d, str(p.get("bobine") or ""), p.get("imprimante") or None, p.get("emplacement"))
+                from atelier.ateliers import modele as AT
+                loc = AT.atelier_local(ctx.DATA)
+                iid = p.get("imprimante") or None
+                b = B.affecter(d, str(p.get("bobine") or ""), iid, p.get("emplacement"),
+                               AT.atelier_imprimante(d, iid, loc, ctx.DATA) if iid else None, loc)
             except KeyError as e:
                 raise HTTPException(404, str(e.args[0]))
             except ValueError as e:
@@ -201,8 +207,11 @@ def monter(app, ctx):
     @app.post("/api/bobines/verifier", dependencies=garde)
     def bobines_verifier(p: dict):
         d = ctx.lire()
-        bes = besoins_de(d, str(p.get("imprimante") or "") or None, str(p.get("job") or ""), str(p.get("fichier") or ""))
-        return ctx.pur(B.verifier(d, d.get("rentabilite"), bes))
+        iid = str(p.get("imprimante") or "") or None
+        bes = besoins_de(d, iid, str(p.get("job") or ""), str(p.get("fichier") or ""))
+        from atelier.ateliers import modele as AT
+        loc = AT.atelier_local(ctx.DATA)
+        return ctx.pur(B.verifier(d, d.get("rentabilite"), bes, AT.atelier_imprimante(d, iid, loc, ctx.DATA), loc))
 
     # ------------------------------------------------------------ suivi et photo de fin
     @app.get("/api/impression/suivi", dependencies=garde)

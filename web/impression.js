@@ -30,7 +30,7 @@ function rendre() {
     <div class="panel"><h2>Mes imprimantes</h2><div id="imp-liste"></div>
       <details class="imp-ajout" open><summary class="primary">+ Ajouter une imprimante (K2 SE, Bambu A1 + AMS lite…)</summary><div id="imp-form"></div></details></div>
     <div class="panel"><h2>Imprimer un fichier prêt</h2>
-      <p class="mute">Fichiers déjà tranchés (onglet Imprimer). Le lancement demande toujours une confirmation.</p>
+      <p class="mute">Fichiers déjà tranchés (plateaux préparés plus bas, ou clic droit Imprimer…). Le lancement demande toujours une confirmation.</p>
       <div id="imp-fichiers"></div><div id="imp-recap"></div></div>
     <div class="panel"><h2>Mes bobines</h2><div id="imp-bobines" class="mute">…</div></div>
     <div class="panel"><h2>Impressions suivies</h2><div id="imp-suivi" class="mute">…</div></div>
@@ -176,7 +176,7 @@ function carte(f, vedette) {
 
 function fichiers() {
   const z = $('#imp-fichiers');
-  if (!S.fichiers.length) { z.innerHTML = '<p class="mute">Aucun fichier tranché. Prépare un plateau dans l\'onglet Imprimer.</p>'; return; }
+  if (!S.fichiers.length) { z.innerHTML = '<p class="mute">Aucun fichier tranché. Prépare un plateau (bloc « Plateaux préparés » plus bas).</p>'; return; }
   G.sel = G.sel.filter(k => S.fichiers.some(f => cle(f) === k));
   const actives = S.imprimantes.filter(i => i.connexion_active);
   const projets = [...new Map(S.fichiers.map(f => [f.projet || '?', f.projet_nom || 'Projet inconnu'])).entries()];

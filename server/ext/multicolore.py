@@ -56,7 +56,9 @@ def monter(app, ctx):
 
     @app.get("/api/multicolore/palette")
     def palette():
-        return mc.palette(ctx.lire())
+        from atelier.ateliers import modele as AT              # editeur AMS : stock de l'atelier du poste seulement
+        e, loc = ctx.lire(), AT.atelier_local(ctx.DATA)
+        return mc.palette({**e, "bobines": AT.bobines_de(e, loc, loc)})
 
     @app.post("/api/c3d/multicolore")
     def c3d_multicolore(dm: DemandeMC):
