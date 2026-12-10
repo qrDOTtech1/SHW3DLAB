@@ -12,7 +12,7 @@ import numpy as np
 import trimesh
 
 from atelier.noyau.c3d import vers_trimesh
-from atelier.projets.carenage_k2.v1_1 import carenage_k2
+from atelier.projets.carenage_k2.v1_2 import carenage_k2, TROUS_COTE, COTE_L, COTE_H
 from atelier.projets.carenage_k2.v1_0 import charniere, filtre, DEFAUTS, GP_T, GP_GAP
 
 RES = []
@@ -57,9 +57,12 @@ from atelier.meca import CATALOGUE
 _, inf = carenage_k2({})
 for k in ("rehausse : bandeaux avant + arrière (x2)", "rehausse : couvercle (x1)"):
     check(f"rehausse : {k}", k in inf["plaques_mm"], str(inf["plaques_mm"].get(k)))
-check("catalogue : v1.1 + archive v1.0", CATALOGUE["carenage_k2"]["version"] == "1.1" and CATALOGUE["carenage_k2_v10"]["archive"])
+check("catalogue : v1.2 + archives", CATALOGUE["carenage_k2"]["version"] == "1.2" and CATALOGUE["carenage_k2_v11"]["archive"] and CATALOGUE["carenage_k2_v10"]["archive"])
 ms, i10 = CATALOGUE["carenage_k2_v10"]["fn"]({})
 check("archive v1.0 : sans rehausse", "rehausse_coin" not in i10["noms"] and len(ms) == 9)
+
+check("v1.2 : 22 trous dans le panneau", len(TROUS_COTE) == 22 and all(3 <= x <= COTE_L - 3 and 3 <= y <= COTE_H - 3 for x, y in TROUS_COTE))
+check("v1.2 : couvercle rehausse < dessus 310.5", inf["plaques_mm"]["rehausse : couvercle (x1)"][0] < 310.5, str(inf["plaques_mm"]["rehausse : couvercle (x1)"]))
 
 # GoPro : 3 doigts + 2 intervalles = standard (~15.3 mm), 2 doigts passent entre les doigts extérieurs
 check("gopro : largeur 3 doigts", abs(3 * GP_T + 2 * GP_GAP - 15.3) < 0.2)
