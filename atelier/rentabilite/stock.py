@@ -1,6 +1,6 @@
 """Consommables : valeur du stock, rythme de consommation, couverture, reapprovisionnement, fins de bobine, accessoires.
 
-Le stock de filament (cle "bobines") et l'historique (cle "historique") sont ceux de l'onglet Filaments. L'historique note la
+Le stock de filament (cle "bobines") et l'historique (cle "historique") sont ceux de l'onglet Atelier (section Bobines). L'historique note la
 bobine par son NOM (et, pour les deductions faites depuis Rentabilite, aussi par son id) : un renommage casse l'ancien lien,
 c'est pourquoi le rythme n'est affiche qu'avec assez de lignes, toujours avec la taille de l'echantillon."""
 from __future__ import annotations
@@ -158,7 +158,7 @@ def etat_stock(etat: dict, rent: dict, analyses: list, t: datetime) -> dict:
     if not conf:
         alertes.append({"niveau": "attention", "code": "stock_a_confirmer", "action": "confirmer_stock",
                         "message": "Stock de filament jamais confirmé : les grammes et les prix affichés sont peut-être encore "
-                                   "ceux de l'installation. Pèse tes bobines, corrige-les dans l'onglet Filaments, puis confirme."})
+                                   "ceux de l'installation. Pèse tes bobines, corrige-les dans l'onglet Atelier (section Bobines), puis confirme."})
     if not ry["disponible"]:
         alertes.append({"niveau": "info", "code": "rythme_indisponible", "action": "declarer_impression", "message": ry["message"]})
     if delai["valeur"] is None:

@@ -1,7 +1,7 @@
 """SUIVI DES BOBINES PAR LE POIDS : quelle bobine est chargee ou (machine + emplacement AMS ou porte-bobine), combien de
 grammes il lui reste, decompte a chaque impression terminee, alerte avant lancement, alerte de rachat.
 
-Le stock reste celui de l'onglet Filaments (cle "bobines" de l'etat : id, nom, matiere, couleur, restant_g, initial_g,
+Le stock reste celui de l'onglet Atelier (section Bobines) (cle "bobines" de l'etat : id, nom, matiere, couleur, restant_g, initial_g,
 prix_kg) et l'historique celui de /api/consommer : la carte Consommables de Rentabilite (stock.py) voit donc les
 memes grammes, le meme rythme et les memes courses. Ce module ajoute seulement deux champs a une bobine :
     imprimante   id de l'imprimante (onglet Impression) ou elle est chargee, ou None

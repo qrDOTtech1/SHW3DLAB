@@ -286,7 +286,7 @@ async function chargerEtat() {
   S.etat = await api('/api/etat');
   const opts = S.etat.bobines.map(b => `<option value="${b.id}">${b.nom} (${Math.round(b.restant_g)} g)</option>`).join('');
   renderCouleurs();
-  renderKPIs(); renderBobines(); renderHisto(); renderCoutsForm();
+  renderKPIs();   // bobines + historique : section « Bobines » de l’onglet Atelier (web/ateliers.js)
   const ip = $('#imp-ip'); if (ip) ip.textContent = (S.etat.imprimante || {}).adresse || '';   // ancien onglet Imprimante (remplace par Impression)
 }
 function renderKPIs() {
@@ -297,38 +297,6 @@ function renderKPIs() {
     <div class="kpi"><span>Valeur stock</span><b>${eur(val)}</b></div>
     <div class="kpi ${bas.length ? 'alerte' : ''}"><span>Bobines basses</span><b>${bas.length ? bas.map(b => b.nom).join(', ') : 'aucune'}</b></div>`;
 }
-function renderBobines() {
-  $('#bobines').innerHTML = S.etat.bobines.map(b => {
-    const pct = Math.max(0, Math.min(100, 100 * b.restant_g / b.initial_g));
-    const col = pct < 15 ? 'var(--bad)' : pct < 35 ? 'var(--warn)' : b.couleur;
-    return `<div class="bob"><div class="ring" style="background:conic-gradient(${col} ${pct}%, #262c36 0)"><div>${Math.round(b.restant_g)} g</div></div>
-      <div style="flex:1"><h3><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${b.couleur};border:1px solid #555;margin-right:6px"></span>${b.nom}</h3>
-      <div class="mute">${b.marque} &middot; ${b.matiere} &middot; ${b.prix_kg} EUR/kg &middot; ${b.temp[0]} / ${b.temp[1]} C</div>
-      <div class="mute">${pct.toFixed(0)} % restant &middot; valeur ${eur(b.restant_g / 1000 * b.prix_kg)}</div>
-      <div class="acts"><button data-edit="${b.id}">Modifier</button><button data-conso="${b.id}">- Consommer</button></div></div></div>`;
-  }).join('');
-  $$('[data-edit]').forEach(x => x.onclick = () => editBobine(bobine(x.dataset.edit)));
-  $$('[data-conso]').forEach(x => x.onclick = async () => {
-    const g = parseFloat(prompt('Grammes consommés ?', '10')); if (!g) return;
-    S.etat = await api('/api/consommer', { bobine: x.dataset.conso, grammes: g, libelle: 'manuel' }); chargerEtat();
-  });
-}
-async function editBobine(b) {
-  b = b || { nom: 'Nouvelle bobine', marque: '', matiere: 'PLA', couleur: '#888888', restant_g: 1000, initial_g: 1000, prix_kg: 20, temp: [220, 60] };
-  const f = {};
-  for (const [k, lab] of [['nom', 'Nom'], ['marque', 'Marque'], ['matiere', 'Matière (PLA, PLA+, PETG, TPU)'], ['couleur', 'Couleur (#rrggbb)'],
-    ['restant_g', 'Restant (g)'], ['initial_g', 'Poids initial (g)'], ['prix_kg', 'Prix (EUR/kg)']]) {
-    const v = prompt(lab, b[k]); if (v === null) return; f[k] = ['restant_g', 'initial_g', 'prix_kg'].includes(k) ? parseFloat(v) : v;
-  }
-  await api('/api/bobines', { ...b, ...f }); toast('Bobine enregistrée'); chargerEtat();
-}
-$('#btn-add-bob').onclick = () => editBobine(null);
-function renderHisto() {
-  const h = S.etat.historique.slice(-30).reverse();
-  $('#histo').innerHTML = '<tr><th>Date</th><th>Bobine</th><th>Grammes</th><th>Impression</th></tr>' +
-    (h.length ? h.map(x => `<tr><td>${x.t}</td><td>${x.bobine}</td><td>${x.g} g</td><td>${x.libelle}</td></tr>`).join('') : '<tr><td colspan=4 class="mute">Rien encore.</td></tr>');
-}
-
 // ------------------------------------------------------------------ creer
 async function initPolices() {
   S.polices = await api('/api/polices');
@@ -500,41 +468,13 @@ function renderPlateauxImp() {
     toast('Stock mis à jour'); chargerEtat();
   });
 }
-function majCoutPiece() {
+function majCoutPiece() {   // ancien calculateur « Calcul du prix » retiré : le coût de revient est dans Rentabilité
+  if (!$('#p-cout')) return;
   const t = Object.values(S.tranches); if (!t.length || !S.gen) return;
   const tot = t.reduce((a, x) => a + x.cout.total, 0) / S.gen.pieces.length;
   $('#p-cout').value = tot.toFixed(3);
   $('#p-cout-src').textContent = `Coût réel par pièce : ${t.map(x => x.gcode).join(' + ')} / ${S.gen.pieces.length} pièces` + (t.length < S.gen.plateaux.length ? ' (tranche tous les plateaux pour le total)' : '');
 }
-
-// ------------------------------------------------------------------ couts & prix
-const COUT_LAB = { electricite_kwh: 'Électricité (EUR/kWh)', puissance_w: 'Conso imprimante (W)', machine_prix: 'Prix machine (EUR)',
-  machine_vie_h: 'Durée de vie (h)', buse_eur_h: 'Usure buse/plateau (EUR/h)', emballage: 'Emballage (EUR)', anneau: 'Anneau (EUR)', colle: 'Colle (EUR)',
-  etsy_annonce: 'Etsy : annonce (EUR)', etsy_transaction_pct: 'Etsy : transaction (%)', etsy_paiement_pct: 'Etsy : paiement (%)',
-  etsy_paiement_fixe: 'Etsy : paiement fixe (EUR)', main_oeuvre_h: 'Ta main d\'oeuvre (EUR/h)', temps_assemblage_min: 'Assemblage (min/piece)', marge_cible_pct: 'Marge nette visee (%)' };
-function renderCoutsForm() {
-  const c = S.etat.couts;
-  $('#couts-form').innerHTML = Object.entries(COUT_LAB).map(([k, l]) => `<label>${l}<input type="number" step="any" data-cout="${k}" value="${c[k]}"></label>`).join('');
-}
-$('#btn-couts').onclick = async () => {
-  const c = {}; $$('[data-cout]').forEach(i => c[i.dataset.cout] = parseFloat(i.value));
-  await api('/api/couts', { couts: c }); toast('Paramètres enregistrés'); chargerEtat();
-};
-$('#btn-prix').onclick = async () => {
-  const pv = $('#p-prix').value;
-  const r = await api('/api/prix', { cout_impression_piece: +$('#p-cout').value, prix_vente: pv ? +pv : null, quantite: +$('#p-qte').value });
-  const [lo, hi] = r.marche_etsy, mx = hi * 1.4;
-  $('#prix-res').innerHTML = `<div class="prix-big">
-      <div class="stat"><span>Prix de vente</span><b>${eur(r.prix_vente)}</b></div>
-      <div class="stat net"><span>Net par pièce</span><b>${eur(r.net_piece)}</b></div>
-      <div class="stat"><span>Marge nette</span><b>${r.marge_pct} %</b></div>
-      <div class="stat"><span>Coût de revient</span><b>${eur(r.cout_revient)}</b></div>
-      <div class="stat"><span>Frais Etsy</span><b>${eur(r.frais_etsy)}</b></div>
-      <div class="stat net"><span>Net x ${$('#p-qte').value}</span><b>${eur(r.net_total)}</b></div></div>
-    <div class="barre"><div class="zone" style="left:${100 * lo / mx}%;width:${100 * (hi - lo) / mx}%"></div><i style="left:${Math.min(99, 100 * r.prix_vente / mx)}%"></i></div>
-    <div class="mute">Marche Etsy observe : ${eur(lo)} - ${eur(hi)} &rarr; ton prix est <b>${r.position_marche}</b>. Prix conseille pour ${S.etat.couts.marge_cible_pct} % net : <b>${eur(r.prix_conseille)}</b>.</div>
-    <table class="tbl" style="margin-top:10px"><tr><th>Poste</th><th>Montant</th></tr>${Object.entries(r.detail).map(([k, v]) => `<tr><td>${k.replace('_', ' ')}</td><td>${eur(v)}</td></tr>`).join('')}</table>`;
-};
 
 // ------------------------------------------------------------------ demarrage
 // ------------------------------------------------------------------ theme clair / sombre
@@ -550,5 +490,15 @@ function allerPlateaux() {
   $('#tabs [data-tab="imprimante"]')?.click();
   const d = $('#plateaux-prepares'); if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
 }
-window.ATELIER = { S, api, toast, bobine, suivre, renderPlateauxImp, majCoutPiece, chargerEtat, allerPlateaux };
+// anciens onglets retires : « Filaments » -> Atelier (section Bobines), « Coûts & prix » -> Rentabilité (fenêtre « Coûts de l’atelier »),
+// « Imprimer » -> Impression. Un lien ou un pair (equipe.js) qui demande un ancien nom arrive au bon endroit.
+const ONGLET_NOUVEAU = { filaments: 'atelier', couts: 'rentabilite', imprimer: 'imprimante' };
+function allerOnglet(t) {
+  const n = ONGLET_NOUVEAU[t] || t;
+  $(`#tabs [data-tab="${n}"]`)?.click();
+  if (t === 'couts') { window.RENTABILITE?.couts?.(); return; }
+  const d = t === 'imprimer' ? $('#plateaux-prepares') : null;
+  if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
+}
+window.ATELIER = { S, api, toast, bobine, suivre, renderPlateauxImp, majCoutPiece, chargerEtat, allerPlateaux, allerOnglet, ONGLET_NOUVEAU };
 window.__V = V; initViewer(); appliquerTheme((() => { try { return localStorage.getItem('scene') || 'dark'; } catch { return 'dark'; } })()); initPolices(); initQualites(); chargerEtat();

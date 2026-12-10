@@ -29,7 +29,7 @@
 button.rt-lien { text-align: left; border-radius: 0; }
 
 /* ------------------------------------------------------------ bandeau : prochaine action + chiffres */
-.rt-bandeau { display: grid; grid-template-columns: minmax(300px, 1.15fr) 2fr; gap: 12px; margin-bottom: 12px; }
+.rt-bandeau { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
 .rt-hero { background: linear-gradient(135deg, rgba(255,100,16,.16), rgba(255,100,16,.04) 60%), var(--rt-fond);
   border: 1px solid var(--rt-acc); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
 .rt-hero .sur { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--rt-acc2); font-weight: 600; }
@@ -83,7 +83,7 @@ button.rt-lien { text-align: left; border-radius: 0; }
 .rt-groupe { margin-top: 18px; }
 .rt-groupe > h2 { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--rt-acc2); margin: 0 0 10px; }
 .rt-groupe > h2::after { content: ""; flex: 1; height: 1px; background: var(--rt-trait); }
-.rt-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.rt-grille { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .rt-carte { background: var(--rt-fond); border: 1px solid var(--rt-trait); border-radius: 14px; padding: 16px 18px; min-width: 0;
   scroll-margin-top: 84px; }
 .rt-carte.large { grid-column: 1 / -1; }

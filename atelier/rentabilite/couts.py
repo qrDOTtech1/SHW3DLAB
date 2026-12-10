@@ -163,7 +163,7 @@ def cout_revient(candidat: dict, etat: dict, rent: dict, reel: dict | None = Non
     if sans_prix:
         alertes.append({"niveau": "bloquant", "code": "prix_matiere_inconnu", "action": "confirmer_stock",
                         "message": f"Prix du filament inconnu pour {sans_prix} plateau(x) : la bobine n'est pas dans le stock. "
-                                   "La matière est comptée pour zéro : enregistre la bobine dans l'onglet Filaments."})
+                                   "La matière est comptée pour zéro : enregistre la bobine dans l'onglet Atelier (section Bobines)."})
     if not m.get("complet", True):
         alertes.append({"niveau": "bloquant", "code": "mesure_incomplete", "action": "mesurer",
                         "message": "Mesure incomplète : il manque le tranchage de " + ", ".join(m.get("plateaux_manquants") or ["?"])

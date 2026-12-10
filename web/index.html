@@ -28,8 +28,6 @@
     <button data-tab="sw">SHWork</button>
     <button data-tab="pj">Projets</button>
     <button data-tab="cfg" id="nav-cfg" hidden>Projet</button>
-    <button data-tab="filaments">Filaments</button>
-    <button data-tab="couts">Coûts &amp; prix</button>
     <button data-tab="imprimante">Impression</button>
     <button data-tab="rentabilite">Rentabilité</button>
     <button data-tab="atelier">Atelier</button>
@@ -459,37 +457,6 @@ Noah</textarea></label>
     </aside>
   </section>
 
-  <!-- ============================================================ FILAMENTS -->
-  <section id="tab-filaments" class="tab">
-    <div class="col">
-      <div class="row-head"><h2>Bobines</h2><button id="btn-add-bob">+ Ajouter une bobine</button></div>
-      <div id="bobines" class="bobines"></div>
-      <div id="stock-autres"></div><!-- stock des autres ateliers, lecture seule : web/ateliers.js -->
-      <h2>Historique de consommation</h2>
-      <table class="tbl" id="histo"></table>
-    </div>
-  </section>
-
-  <!-- ============================================================ COUTS -->
-  <section id="tab-couts" class="tab">
-    <div class="col two">
-      <div class="panel">
-        <h2>Calcul du prix</h2>
-        <label>Coût d'impression par pièce (EUR) <input type="number" id="p-cout" step="0.01" value="0.25"></label>
-        <p class="mute" id="p-cout-src">Valeur par défaut. Tranche un plateau : le coût réel par pièce est repris ici.</p>
-        <label>Prix de vente (EUR) <span class="mute">(vide = prix conseille)</span><input type="number" id="p-prix" step="0.1"></label>
-        <label>Quantité <input type="number" id="p-qte" value="10" min="1"></label>
-        <button class="primary" id="btn-prix">Calculer</button>
-        <div id="prix-res"></div>
-      </div>
-      <div class="panel">
-        <h2>Paramètres de coût</h2>
-        <div id="couts-form" class="grid2"></div>
-        <button id="btn-couts">Enregistrer</button>
-      </div>
-    </div>
-  </section>
-
   <!-- ============================================================ IMPRIMANTE -->
   <section id="tab-imprimante" class="tab">
     <!-- onglet IMPRESSION : construit par web/impression.js (routes : server/ext/impression.py) -->
@@ -507,6 +474,7 @@ Noah</textarea></label>
   <section id="tab-rentabilite" class="tab">
     <!-- onglet RENTABILITE : construit par web/rentabilite.js (routes : server/ext/rentabilite.py) -->
     <div id="rentabilite"></div>
+    <!-- ex-onglet « Coûts & prix » : les paramètres de coût (/api/couts) s’éditent dans la fenêtre « Coûts de l’atelier » de Rentabilité (web/rentabilite.js) -->
   </section>
   <section id="tab-atelier" class="tab">
     <!-- onglet ATELIER : construit par web/ateliers.js (routes : server/ext/ateliers.py) -->

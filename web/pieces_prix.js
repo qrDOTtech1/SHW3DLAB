@@ -87,21 +87,17 @@ function brancher(zone, noms) {
 }
 
 // ------------------------------------------------------------------ bobines (machine, emplacement AMS, poids)
-async function panneauBobines(zone) {
+async function panneauBobines(zone) {      // LECTURE du stock : la gestion se fait dans l'onglet Atelier (section Bobines)
   let r;
   try { r = await api('/api/bobines/suivi'); } catch (e) { zone.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
-  const empl = i => { const n = i.ams ? 4 : 0; return ['externe', ...Array.from({ length: n }, (_, k) => String(k))]; };
-  const lab = e => e === 'externe' ? 'porte-bobine' : `AMS ${+e + 1}`;
+  const noms = Object.fromEntries(r.imprimantes.map(i => [i.id, i.nom]));
+  const ou = b => !b.imprimante ? 'en réserve' : `${esc(noms[b.imprimante] || b.imprimante)} · ${b.emplacement && b.emplacement !== 'externe' ? 'AMS ' + (+b.emplacement + 1) : 'porte-bobine'}`;
   zone.innerHTML = (r.rachat.length ? r.rachat.map(a => `<div class="imp-av">⚠ ${esc(a.message)}</div>`).join('') : '')
     + `<table class="imp-tab pp-bob">${r.bobines.map(b => `<tr><td><i class="imp-pt" style="background:${esc(b.couleur || '#888')}"></i> ${esc(b.nom)}</td>
       <td>${esc(b.matiere || '')}</td><td><b>${Math.round(b.restant_g)} g</b> <span class="mute">(${b.pct} %)</span>${b.a_racheter ? ' <span class="imp-pas gris">à racheter</span>' : ''}</td>
-      <td><select data-bob="${esc(b.id)}"><option value="">non chargée</option>${r.imprimantes.flatMap(i => empl(i).map(e => `<option value="${esc(i.id)}|${e}" ${b.imprimante === i.id && b.emplacement === e ? 'selected' : ''}>${esc(i.nom)} · ${lab(e)}</option>`)).join('')}</select></td></tr>`).join('')}</table>
-    <p class="mute">Indique où chaque bobine est chargée : les grammes sont décomptés à la fin de chaque impression lancée d'ici, et la vérification avant lancement dit si la pièce tient dans le reste. Pèse une bobine pour recaler son poids (onglet Rentabilité).</p>`;
-  zone.querySelectorAll('[data-bob]').forEach(s => s.onchange = async () => {
-    const [imprimante, emplacement] = s.value ? s.value.split('|') : [null, null];
-    try { await api('/api/bobines/affecter', { bobine: s.dataset.bob, imprimante, emplacement }); panneauBobines(zone); }
-    catch (e) { toast(e.message); }
-  });
+      <td>${ou(b)}</td></tr>`).join('')}</table>
+    <p class="mute">Les grammes sont décomptés à la fin de chaque impression lancée d'ici, et la vérification avant lancement dit si la pièce tient dans le reste. <button class="rt-lien" data-gerer-atelier>Gérer dans Atelier</button> (ajout, chargement, pesée, bobine vide).</p>`;
+  zone.querySelector('[data-gerer-atelier]').onclick = () => document.querySelector('#tabs [data-tab="atelier"]')?.click();
 }
 
 // ------------------------------------------------------------------ impressions suivies + photo de fin

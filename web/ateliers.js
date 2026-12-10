@@ -1,6 +1,6 @@
 // ONGLET ATELIER : une carte par atelier (Steven, Hugo, partenaire Nico) : region, machines + etat (lecture), adresse
 // d'expedition, stock resume, travaux. Fenetre « Dossier d'envoi pour Nico » + suivi manuel. Routes : server/ext/ateliers.py
-// Aussi : stock des autres ateliers (lecture seule) sous les bobines de l'onglet Filaments.
+// Section « Bobines » = SEUL endroit de gestion du stock (atelier du poste) ; stock des autres ateliers en lecture seule ; Matières.
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const api = async (u, body) => {
@@ -27,17 +27,17 @@ function fenetre(titre) {
 function carte(a) {
   const st = a.stock, t = a.travaux;
   const stock = st.illimite ? '<b>stock illimité</b> <span class="mute">(partenaire : jamais de refus faute de matière)</span>'
-    : `${esc(st.texte)}${st.source === 'publie' ? ' <span class="mute">(publié par son poste, lecture seule)</span>' : ''}
-      ${st.bobines.length ? `<div class="at-bobs">${st.bobines.map(b => `<span title="${esc(b.matiere)}"><i class="pastille" style="background:${esc(b.couleur || '#888')}"></i>${esc(b.nom)} · ${Math.round(b.restant_g || 0)} g</span>`).join(' ')}</div>` : ''}`;
+    : a.local ? '<div data-stock-local class="mute">Lecture du stock…</div>'
+    : `${esc(st.texte)}${st.source === 'publie' ? ' <span class="mute">(publié par son poste, lecture seule)</span>' : ''}${listeLecture(st.bobines)}`;
   const trav = l => l.length ? l.map(x => `<li>${esc(x.nom)}${x.quantite ? ' ×' + x.quantite : ''} <span class="mute">${esc(ETATS[x.etat] || x.etat)}</span></li>`).join('') : '<li class="mute">rien</li>';
-  return `<div class="panel at-carte" data-a="${a.id}">
+  return `<div class="panel at-carte" data-a="${a.id}"${a.local ? ' style="grid-column:1/-1"' : ''}>
     <div class="row-head"><h2>${esc(a.nom)}${a.local ? ' <span class="badge ok">ce poste</span>' : ''}</h2>
       <span class="badge">${esc(a.type === 'partenaire' ? 'partenaire' : 'interne')}</span></div>
     <p>${esc(a.responsable)} · ${esc(a.ville ? a.ville + ', ' : '')}${esc(a.region)}</p>
     <p class="mute">${esc(a.note || '')}</p>
     <h3>Capacités</h3><p>${a.capacites_noms.map(esc).join(' · ')}</p>
     <h3>Machines</h3><ul>${a.machines.length ? a.machines.map(m => `<li><b>${esc(m.nom)}</b>${m.ams ? ' + AMS lite' : ''}${m.capacite ? ' <span class="mute">' + esc(m.capacite) + '</span>' : ''} · <span class="mute">${esc(m.etat)}</span></li>`).join('') : '<li class="mute">aucune machine connue</li>'}</ul>
-    <h3>Stock</h3><div>${stock}</div>
+    <h3>Bobines</h3><div>${stock}</div>${a.local ? '<h3>Matières</h3><div data-matieres class="mute">…</div><details><summary><b>Historique de consommation</b></summary><table class="tbl" data-histo></table></details>' : ''}
     <h3>Travaux</h3><div class="grid2"><div><b>En attente</b><ul>${trav(t.attente || [])}</ul></div><div><b>En cours</b><ul>${trav(t.en_cours || [])}</ul></div></div>
     <h3>Adresse d'expédition</h3>
     <textarea data-adr rows="3" placeholder="Nom, rue, code postal, ville (à remplir)" style="width:100%">${esc(a.adresse_expedition)}</textarea>
@@ -60,6 +60,7 @@ async function charger() {
         try { await api('/api/ateliers/' + id, { adresse_expedition: c.querySelector('[data-adr]').value, ville: c.querySelector('[data-ville]').value }); toast('Atelier enregistré'); charger(); }
         catch (e) { toast(e.message); }
       };
+      if (c.querySelector('[data-stock-local]')) stockLocal(c);
       c.querySelector('[data-envoi]')?.addEventListener('click', dossierNico);
       c.querySelector('[data-machines]')?.addEventListener('click', () => machinesNico(V.ateliers.find(a => a.id === 'nico'), V.capacites));
     });
@@ -139,17 +140,104 @@ async function dossierNico() {
   } catch (e) { z.innerHTML = `<div class="imp-pb">${esc(e.message)}</div>`; }
 }
 
-// Filaments : stock des autres ateliers, en lecture seule
-async function autresStocks() {
-  const z = $('#stock-autres'); if (!z) return;
+// ------------------------------------------------------------------ BOBINES : le seul endroit de gestion du stock
+// (Impression et Rentabilité le lisent). Routes : /api/ateliers/stock*, /api/bobines/affecter, /api/rentabilite/pesee.
+const barre = (pct, coul) => `<span class="at-barre" style="display:inline-block;width:90px;height:8px;border-radius:4px;background:#262c36;vertical-align:middle;overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct))}%;background:${coul}"></span></span>`;
+const coulPct = (p, c) => p < 15 ? 'var(--bad)' : p < 35 ? 'var(--warn)' : esc(c || '#888');
+const empl = b => (b.emplacement === null || b.emplacement === undefined || b.emplacement === '') ? 'externe' : String(b.emplacement);   // chargee sans emplacement = porte-bobine
+const lieu = (b, machines) => {
+  if (!b.imprimante) return 'en réserve';
+  const nom = (machines || []).find(m => m.id === b.imprimante)?.nom || b.imprimante, e = empl(b);
+  return `sur ${nom} · ${e === 'externe' ? 'porte-bobine' : /^\d+$/.test(e) ? 'AMS ' + (+e + 1) : e}`;
+};
+const badgeLieu = (b, machines) => `<span class="badge ${b.imprimante ? 'ok' : ''}" style="white-space:nowrap">${esc(lieu(b, machines))}</span>`;
+const marqueTxt = m => (!m || m === '?') ? '<span class="mute">marque inconnue</span>' : esc(m);
+
+function listeLecture(bobs) {          // stock d'un autre atelier : lecture seule
+  if (!bobs?.length) return '';
+  return `<div style="overflow-x:auto"><table class="tbl at-stock"><tr><th></th><th>Matière</th><th>Marque</th><th>Restant</th><th>Prix/kg</th><th>Emplacement</th></tr>${bobs.map(b => {
+    const p = 100 * (b.restant_g || 0) / (b.initial_g || 1000);
+    return `<tr><td><i class="pastille" style="background:${esc(b.couleur || '#888')}"></i> ${esc(b.nom)}</td><td>${esc(b.matiere || '')}</td><td>${marqueTxt(b.marque)}</td>
+      <td>${barre(p, coulPct(p, b.couleur))} ${Math.round(b.restant_g || 0)} g</td><td>${b.prix_kg != null ? esc(b.prix_kg) + ' €' : '–'}</td><td>${badgeLieu(b)}</td></tr>`;
+  }).join('')}</table></div>`;
+}
+
+async function stockLocal(c) {
+  const z = c.querySelector('[data-stock-local]'), zm = c.querySelector('[data-matieres]'), zh = c.querySelector('[data-histo]');
+  let s; try { s = await api('/api/ateliers/stock'); } catch (e) { z.innerHTML = `<div class="imp-pb">${esc(e.message)}</div>`; return; }
+  const places = [{ v: '', l: 'en réserve' }, ...s.machines.flatMap(m => [{ v: `${m.id}|externe`, l: `sur ${m.nom} · porte-bobine` },
+    ...(m.ams ? [0, 1, 2, 3].map(k => ({ v: `${m.id}|${k}`, l: `sur ${m.nom} · AMS ${k + 1}` })) : [])])];
+  // bobine chargee sur une machine hors liste (autre atelier, machine renommee) : son etat reste affiche tel quel
+  for (const b of s.bobines) if (b.imprimante && !places.some(p => p.v === `${b.imprimante}|${empl(b)}`)) places.push({ v: `${b.imprimante}|${empl(b)}`, l: lieu(b, s.machines) });
+  const mats = s.matieres.map(m => m.matiere);
+  z.classList.remove('mute');
+  z.innerHTML = `${s.alertes.map(a => `<div class="imp-av">⚠ ${esc(a.message)}</div>`).join('')}
+    <p class="mute">${s.bobines.length} bobine(s) · ${(s.total_g / 1000).toFixed(2).replace('.', ',')} kg · valeur ${String(s.valeur.toFixed(2)).replace('.', ',')} €</p>
+    ${s.bobines.length ? `<div class="at-stock">${s.bobines.map(b => `<div data-b="${esc(b.id)}" style="border:1px solid #2a313c;border-radius:10px;padding:8px 10px;margin:6px 0${b.vide ? ';opacity:.55' : ''}">
+      <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
+        <b style="min-width:160px"><i class="pastille" style="background:${esc(b.couleur || '#888')}"></i> ${esc(b.nom)}</b>
+        <span>${esc(b.matiere || '')}</span>
+        <span>${(!b.marque || b.marque === '?') ? `<span class="mute">marque inconnue</span> <input data-marque placeholder="corriger la marque" style="width:150px">` : `${esc(b.marque)} <button class="mini" data-marque-edit title="Corriger la marque">✎</button>`}</span>
+        <span>${barre(b.pct, coulPct(b.pct, b.couleur))} <b>${Math.round(b.restant_g)} g</b> <span class="mute">/ ${Math.round(b.initial_g)} g</span>${b.vide ? ' <span class="mute">vide</span>' : b.presque_vide ? ' <span class="badge bad">presque vide</span>' : ''}</span>
+        <span class="mute">${esc(b.prix_kg)} €/kg</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:6px">
+        ${badgeLieu(b, s.machines)}
+        <label style="margin:0;display:flex;gap:6px;align-items:center;white-space:nowrap">Changer : <select data-place>${places.map(p => `<option value="${esc(p.v)}" ${p.v === (b.imprimante ? `${b.imprimante}|${empl(b)}` : '') ? 'selected' : ''}>${esc(p.l)}</option>`).join('')}</select></label>
+        <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button data-peser title="Pèse la bobine (filament seul) pour recaler son poids">Pesée</button>${b.vide ? '' : '<button data-vide>Vide</button>'}<button data-dup title="Nouvelle bobine pleine identique">J’ai racheté la même</button></span>
+      </div></div>`).join('')}</div>` : '<p class="mute">Aucune bobine dans cet atelier.</p>'}
+    <details><summary class="primary">+ Ajouter une bobine</summary><form data-ajout class="grid2" style="margin-top:6px">
+      <label>Matière <input name="matiere" list="at-mats" value="PLA" required></label><datalist id="at-mats">${mats.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+      <label>Couleur <input name="couleur" type="color" value="#888888"></label>
+      <label>Nom de la couleur <input name="couleur_nom" placeholder="ex : noir"></label>
+      <label>Marque <input name="marque" placeholder="ex : Bambu, Creality"></label>
+      <label>Poids (g) <input name="poids_g" type="number" min="1" step="any" value="1000"></label>
+      <label>Prix (€/kg) <input name="prix_kg" type="number" min="0" step="any" value="20"></label>
+      <button class="primary">Ajouter au stock de cet atelier</button></form></details>`;
+  const re = () => { stockLocal(c); window.ATELIER?.chargerEtat?.(); };
+  z.querySelectorAll('[data-b]').forEach(r => {
+    const id = r.dataset.b, b = s.bobines.find(x => x.id === id);
+    r.querySelector('[data-place]').onchange = async e => {
+      const [imprimante, emplacement] = e.target.value ? e.target.value.split('|') : [null, null];
+      try { await api('/api/bobines/affecter', { bobine: id, imprimante, emplacement }); toast('Emplacement enregistré'); re(); } catch (er) { toast(er.message); re(); }
+    };
+    const corrigerMarque = async m => {
+      try { await api(`/api/ateliers/stock/${encodeURIComponent(id)}/corriger`, { marque: m }); toast('Marque enregistrée'); re(); } catch (er) { toast(er.message); }
+    };
+    r.querySelector('[data-marque]')?.addEventListener('change', e => { if (e.target.value.trim()) corrigerMarque(e.target.value.trim()); });
+    r.querySelector('[data-marque-edit]')?.addEventListener('click', () => { const m = prompt(`Marque de « ${b.nom} »`, b.marque || ''); if (m !== null) corrigerMarque(m.trim()); });
+    r.querySelector('[data-peser]').onclick = async () => {
+      const v = prompt(`Pesée de « ${b.nom} » : grammes de filament seul (moyeu vide déduit). L’appli compte ${Math.round(b.restant_g)} g.`, Math.round(b.restant_g));
+      if (v === null) return; const g = parseFloat(String(v).replace(',', '.')); if (!(g >= 0)) return toast('Poids invalide');
+      try { await api('/api/rentabilite/pesee', { bobine: id, grammes: g }); toast('Poids recalé'); re(); } catch (er) { toast(er.message); }
+    };
+    r.querySelector('[data-vide]')?.addEventListener('click', async () => {
+      if (!confirm(`Marquer « ${b.nom} » comme vide (0 g, retirée de sa machine) ?`)) return;
+      try { await api(`/api/ateliers/stock/${encodeURIComponent(id)}/vide`, {}); toast('Bobine marquée vide'); re(); } catch (er) { toast(er.message); }
+    });
+    r.querySelector('[data-dup]').onclick = async () => {
+      try { await api(`/api/ateliers/stock/${encodeURIComponent(id)}/dupliquer`, {}); toast('Nouvelle bobine ajoutée (en réserve)'); re(); } catch (er) { toast(er.message); }
+    };
+  });
+  z.querySelector('[data-ajout]').onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    try { await api('/api/ateliers/stock/ajouter', { ...f, poids_g: +f.poids_g || 1000, prix_kg: +f.prix_kg }); toast('Bobine ajoutée'); re(); } catch (er) { toast(er.message); }
+  };
+  // Matières : températures et réglages
+  zm.classList.remove('mute');
+  zm.innerHTML = `<table class="tbl"><tr><th>Matière</th><th>Buse (°C)</th><th>Plateau (°C)</th><th>Réglages</th><th>Bobines</th><th></th></tr>${s.matieres.map(m => `<tr data-m="${esc(m.matiere)}">
+    <td><b>${esc(m.matiere)}</b></td><td><input data-buse type="number" min="150" max="320" value="${m.buse ?? ''}" style="width:70px"></td>
+    <td><input data-plateau type="number" min="0" max="130" value="${m.plateau ?? ''}" style="width:70px"> <small class="mute" title="Origine de la valeur proposée">${esc(m.source || '')}</small></td><td><input data-note value="${esc(m.note || '')}" style="width:100%"></td>
+    <td>${m.bobines}</td><td><button data-ok>Enregistrer</button></td></tr>`).join('')}</table>`;
+  zm.querySelectorAll('[data-m]').forEach(r => r.querySelector('[data-ok]').onclick = async () => {
+    try { await api('/api/ateliers/matieres', { matiere: r.dataset.m, buse: +r.querySelector('[data-buse]').value, plateau: +r.querySelector('[data-plateau]').value, note: r.querySelector('[data-note]').value }); toast('Matière enregistrée'); re(); }
+    catch (er) { toast(er.message); }
+  });
   try {
-    const v = V || await api('/api/ateliers');
-    const autres = v.ateliers.filter(a => !a.local);
-    z.innerHTML = `<h2>Stock des autres ateliers <span class="mute">(lecture seule)</span></h2>${autres.map(a => `<p><b>${esc(a.nom)}</b> : ${a.stock.illimite ? 'stock illimité'
-      : esc(a.stock.texte) + (a.stock.bobines.length ? ' · ' + a.stock.bobines.map(b => `<i class="pastille" style="background:${esc(b.couleur || '#888')}"></i>${esc(b.nom)} ${Math.round(b.restant_g || 0)} g`).join(' · ') : '')}</p>`).join('')}`;
-  } catch { z.innerHTML = ''; }
+    const h = (await api('/api/etat')).historique.slice(-30).reverse();
+    zh.innerHTML = '<tr><th>Date</th><th>Bobine</th><th>Grammes</th><th>Impression</th></tr>' + (h.length ? h.map(x => `<tr><td>${esc(x.t)}</td><td>${esc(x.bobine)}</td><td>${esc(x.g)} g</td><td>${esc(x.libelle)}</td></tr>`).join('') : '<tr><td colspan=4 class="mute">Rien encore.</td></tr>');
+  } catch { }
 }
 
 document.querySelector('[data-tab="atelier"]')?.addEventListener('click', () => charger());
-document.querySelector('[data-tab="filaments"]')?.addEventListener('click', () => { V = null; autresStocks(); });
 window.__ATELIERS = { charger, dossierNico };

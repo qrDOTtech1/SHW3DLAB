@@ -69,7 +69,7 @@ def parc(etat: dict, rent: dict, agg: dict, analyses: list, t: datetime) -> dict
                             "message": f"{imp['nom']} : heures d'impression possibles par jour non saisies (capacité et délais indisponibles)."})
     if liste and liste[0]["origine"] == "couts":
         alertes.append({"niveau": "info", "code": "parc_depuis_couts", "action": "ouvrir_impression",
-                        "message": "Aucune imprimante déclarée : une machine unique est reconstituée depuis l'onglet Coûts et prix."})
+                        "message": "Aucune imprimante déclarée : une machine unique est reconstituée depuis les Coûts de l'atelier (onglet Rentabilité)."})
     return {"imprimantes": out, "alertes": alertes}
 
 

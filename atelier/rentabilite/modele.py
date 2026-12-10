@@ -10,7 +10,7 @@ VERSION = 1
 NATURES = {
     "tranchage": "estimation du trancheur (temps et grammes d'un G-code reel de l'atelier)",
     "mesure": "constate dans l'atelier (journal des impressions et des ventes, pesee, saisie d'une valeur reelle)",
-    "saisie": "donnee de l'atelier saisie par l'utilisateur (onglets Filaments, Couts et prix, fiche du candidat)",
+    "saisie": "donnee de l'atelier saisie par l'utilisateur (onglet Atelier, Reglages de couts, fiche du candidat)",
     "calcul": "resultat d'une formule affichee",
     "hypothese": "supposition saisie par l'utilisateur, modifiable",
     "reglage": "choix de fonctionnement (seuil, limite), modifiable",
@@ -67,7 +67,7 @@ CAUSES_ECHEC = ("decollement", "bouchage", "filament_fini", "defaut_visuel", "co
 
 CANAUX_DEFAUT = [
     {"id": "etsy", "nom": "Etsy", "source": "couts", "pct": None, "fixe_commande": None, "annonce": None, "verifie_le": None,
-     "note": "Frais lus dans l'onglet Coûts et prix (valeurs à vérifier sur la grille officielle)."},
+     "note": "Frais lus dans les Coûts de l'atelier (onglet Rentabilité) (valeurs à vérifier sur la grille officielle)."},
     {"id": "boutique", "nom": "Boutique SHWork", "source": "saisie", "pct": None, "fixe_commande": None, "annonce": 0.0,
      "verifie_le": None, "note": "Frais de paiement de la future boutique : à saisir."},
     {"id": "direct", "nom": "Vente directe", "source": "saisie", "pct": 0.0, "fixe_commande": 0.0, "annonce": 0.0,
@@ -189,7 +189,7 @@ def canal(rent, couts: dict, cid: str | None) -> dict:
         natures = {"pct": nat, "fixe_commande": nat, "annonce": nat}
         if nat == "a_confirmer":
             alertes.append({"niveau": "info", "code": "canal_a_verifier",
-                            "message": f"Frais {c.get('nom')} : valeurs de l'onglet Coûts et prix, jamais vérifiées sur la grille officielle."})
+                            "message": f"Frais {c.get('nom')} : valeurs des Coûts de l'atelier, jamais vérifiées sur la grille officielle."})
     else:
         natures = {}
         vals = {}

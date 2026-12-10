@@ -47,15 +47,15 @@ function dateFr(s, court) {
 const moisFr = s => { const m = /^(\d{4})-(\d\d)/.exec(s || ''); return m ? `${MOIS[m[2] - 1]} ${m[1]}` : esc(s); };
 const aujourdhui = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const nombre = v => { const x = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, '')); return isFinite(x) ? x : null; };
-const aller = t => document.querySelector(`#tabs [data-tab="${t}"]`)?.click();
-const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', filaments: 'Filaments', couts: 'Coûts & prix', imprimante: 'Impression', imprimer: 'Impression', atelier: 'Atelier' };
+const aller = t => t === 'couts' ? dlgConfirmer('couts') : window.ATELIER?.allerOnglet ? window.ATELIER.allerOnglet(t) : document.querySelector(`#tabs [data-tab="${t}"]`)?.click();   // filaments -> Atelier ; couts -> fenêtre « Coûts de l’atelier » (seul endroit d’édition)
+const ONGLETS = { creer: 'Créer', c3d: 'Création 3D', kc: 'Keycaps', sw: 'SHWork', pj: 'Projets', filaments: 'Atelier', couts: 'Coûts de l’atelier', imprimante: 'Impression', imprimer: 'Impression', atelier: 'Atelier' };
 
 // d'ou vient un chiffre : libelles et explications des natures
 const NAT = { tranchage: 'tranchage', mesure: 'mesuré', saisie: 'saisi', calcul: 'calcul', hypothese: 'hypothèse', reglage: 'réglage', a_confirmer: 'à confirmer', manquant: 'manquant' };
 const NAT_AIDE = {
   tranchage: 'Estimation du trancheur : temps et grammes d\'un G-code réel de l\'atelier.',
   mesure: 'Constaté dans l\'atelier : journal des impressions et des ventes, pesée, valeur réelle saisie.',
-  saisie: 'Donnée de l\'atelier saisie par toi (onglets Filaments, Coûts & prix, fiche du candidat).',
+  saisie: 'Donnée de l\'atelier saisie par toi (onglet Atelier, Coûts de l’atelier, fiche du candidat).',
   calcul: 'Résultat d\'une formule affichée.',
   hypothese: 'Supposition que tu as saisie. Modifiable à tout moment.',
   reglage: 'Choix de fonctionnement (seuil, limite). Modifiable.',
@@ -493,7 +493,7 @@ function carteConsommables() {
     return `<div class="rt-bob"><i class="c" style="background:${esc(b.couleur || '#888')}"></i>
       <div><b>${esc(b.nom)}</b> <span class="rt-sous">${esc(b.matiere || '')} · ${eur(b.prix_kg)}/kg</span> ${b.a_commander ? badge(`à commander${b.bobines_a_commander > 1 ? ' × ' + b.bobines_a_commander : ''}`, 'bad') : ''}${b.fin_de_bobine ? ' ' + badge('fin de bobine', 'att') : ''}</div>
       ${jauge(b.pct, cls, `${gr(b.restant_g)} sur ${gr(b.initial_g)}`)}
-      <div style="text-align:right;white-space:nowrap"><b>${gr(b.restant_g)}</b> <span class="rt-sous">${eur(b.valeur)}</span> ${btn('dlg-pesee', 'Peser', `data-id="${esc(b.id)}" title="Recaler le stock sur une pesée réelle"`, 'mini')}</div>
+      <div style="text-align:right;white-space:nowrap"><b>${gr(b.restant_g)}</b> <span class="rt-sous">${eur(b.valeur)}</span> ${btn('aller-onglet', 'Gérer dans Atelier', 'data-onglet="atelier" title="Pesée, chargement, bobine vide : onglet Atelier, section Bobines"', 'mini')}</div>
       <div class="d">${infos}${b.raisons.length ? `<br><span style="color:var(--rt-att)">${b.raisons.map(fr).join(' ; ')}</span>` : ''}
         ${b.finir_avec.length ? `<br>Pour finir la bobine : ${b.finir_avec.map(f => `<button class="rt-lien" data-act="fiche" data-id="${esc(f.id)}">${esc(f.nom)}</button> (${f.jeux} jeu${f.jeux > 1 ? 'x' : ''}, ${f.unites} pièce${f.unites > 1 ? 's' : ''}, reste ${gr(f.reste_apres_g)})`).join(' · ')}` : ''}</div></div>`;
   }).join('');
@@ -513,7 +513,7 @@ function carteConsommables() {
       <label class="court">Seuil d'alerte<input name="seuil" type="number" step="any" min="0"></label><button class="rt-b">Ajouter</button></form>`;
   return {
     acts: conf ? `<span class="rt-badge ok" title="Tu as attesté que ce stock est le tien">stock confirmé le ${dateFr(conf, true)}</span>${btn('dlg-confirmer', 'Revoir', 'data-quoi="stock"', 'mini')}` : btn('dlg-confirmer', 'Confirmer le stock', 'data-quoi="stock"', 'acc'),
-    corps: `${alertes(d.alertes)}${bobines || vide('Aucune bobine enregistrée.', btn('aller-onglet', 'Ouvrir Filaments', 'data-onglet="filaments"'))}
+    corps: `${alertes(d.alertes)}${bobines || vide('Aucune bobine enregistrée.', btn('aller-onglet', 'Gérer dans Atelier', 'data-onglet="atelier"'))}
       <div class="rt-chiffres">${chiffre('Stock total (filament, accessoires, produits finis)', eur(d.valeur.total), nat(d.valeur.nature))}
         ${chiffre('Consommation', d.rythme.disponible ? nf(d.rythme.total_g_j, 1) + ' g/j' : '–', d.rythme.disponible ? `sur ${d.rythme.fenetre_j} j, ${d.rythme.n} déductions` : 'historique insuffisant')}
         ${chiffre('À commander', ent(d.courses.length), d.courses.length ? 'voir la liste ci-dessous' : 'rien d\'après les données')}</div>
@@ -532,7 +532,7 @@ function carteParc() {
     const propre = S.syn.hypotheses && hd.valeur != null && hd.source !== 'hypothèse générale';
     return `<div style="padding:4px 0 12px;border-bottom:1px solid var(--rt-trait);margin-bottom:10px">
       <div style="font-weight:600;font-size:14.5px">${esc(i.nom)} <span class="rt-sous">${esc(i.modele || '')}${i.couleurs > 1 ? ` · ${i.couleurs} couleurs` : ''}</span>
-        ${i.origine === 'couts' ? `<span class="rt-badge" title="Aucune imprimante déclarée : reconstituée depuis l'onglet Coûts & prix">depuis Coûts & prix</span>` : ''}</div>
+        ${i.origine === 'couts' ? `<span class="rt-badge" title="Aucune imprimante déclarée : reconstituée depuis les Coûts de l’atelier">depuis Coûts de l’atelier</span>` : ''}</div>
       <div class="rt-chiffres">${chiffre('Coût de l\'heure', nf(ch.total, 3) + ' €/h', Object.values(i.natures || {}).includes('a_confirmer') ? nat('a_confirmer') : nat('saisie'))}
         ${chiffre('Occupation sur 7 j', o ? pct(o.sur_7j_pct, 0) : '–', o ? `${duree(i.journal.heures_7j)} déclarées` : 'heures disponibles à saisir')}
         ${chiffre('Occupation sur 30 j', o ? pct(o.sur_30j_pct, 0) : '–', o ? `${duree(i.journal.heures_30j)} déclarées` : '')}
@@ -548,7 +548,7 @@ function carteParc() {
       ${calcul('parc:' + i.id, `<p>Coût de l'heure : <code>${fr(ch.formule)}</code> = ${nf(ch.amortissement, 4)} + ${nf(ch.usure, 4)} + ${nf(ch.energie, 4)} €/h, avec ${eur(i.prix_achat)} d'achat, ${ent(i.vie_h)} h de vie et ${ent(i.puissance_w)} W.</p>
         ${o ? `<p>Occupation : <code>${fr(o.formule)}</code></p>` : ''}<p>Remboursement : ${fr(r.note)}${r.pour_finir ? ` <code>${fr(r.pour_finir.formule)}</code>` : ''}</p>`)}</div>`;
   }).join('');
-  return { acts: btn('aller-onglet', 'Coûts & prix', 'data-onglet="couts"', 'mini'), corps: corps + alertes(d.alertes) };
+  return { acts: btn('dlg-confirmer', 'Coûts de l’atelier', 'data-quoi="couts"', 'mini'), corps: corps + alertes(d.alertes) };
 }
 function carteLot() {
   const d = S.lot || S.syn.lot, imps = S.syn.parc.imprimantes;
@@ -658,7 +658,7 @@ function blocPrix(a, ou) {
       <div class="rt-chiffres" data-sim-res>${resultatsSim(r, pr, a.base_resultat === 'fixe' ? 'au prix fixé' : 'au prix conseillé')}</div>
       ${pr.arrondis.length ? `<div class="rt-arrondis">Prix ronds proches du conseillé : ${pr.arrondis.map(x => `<button class="rt-b mini" data-act="sim-arrondi" data-prix="${x.prix}" title="marge ${pct(x.marge_pct)}">${eur(x.prix)}</button>`).join('')}</div>` : ''}
     </div>
-    <div class="rt-hyps">${champHyp('cotisations_pct', 'Cotisations et impôts')}<span class="rt-hyp"><span>Marge nette visée</span><b>${pct(pr.marge_cible_pct, 0)}</b>${btn('aller-onglet', 'modifier', 'data-onglet="couts"', 'rt-lien')}</span></div>
+    <div class="rt-hyps">${champHyp('cotisations_pct', 'Cotisations et impôts')}<span class="rt-hyp"><span>Marge nette visée</span><b>${pct(pr.marge_cible_pct, 0)}</b>${btn('dlg-confirmer', 'modifier', 'data-quoi="couts"', 'rt-lien')}</span></div>
     ${a.par_canal?.length ? bloc(`prix:canaux:${ou}`, `Comparer les canaux de vente <span>(${a.par_canal.length})</span>`, `<div class="rt-defile"><table class="rt-tbl"><tr><th>Canal</th><th class="n">Frais</th><th class="n">Plancher</th><th class="n">Conseillé</th><th class="n">Prix fixé</th><th class="n">Net</th><th class="n">€/h machine</th></tr>
       ${a.par_canal.map(k => `<tr><td><b>${esc(k.nom)}</b>${k.canal === canal.id ? ' ' + badge('canal du candidat', 'acc') : ''}</td>
         <td class="n">${pct(k.pct, 1)} + ${eur((k.fixe_commande || 0) + (k.annonce || 0))} ${natCanal(k)}</td>
@@ -792,7 +792,7 @@ function sectionMesure(c, a) {
             ${btn('mesure-trancher', 'Trancher maintenant', '', 'mini acc')}</div><div class="rt-sous" id="rtf-tranche-etat">Le tranchage se fait sur ce poste (aucune imprimante n'est contactée) et prend de quelques secondes à quelques minutes.</div>` : ''}
           <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${ap.plateaux.length ? btn('mesure-rattacher', ap.complet ? 'Rattacher cette mesure' : 'Rattacher quand même (incomplète)', '', ap.complet ? 'acc' : '') : ''}
             <span class="rt-sous">${fr(ap.note || '')}</span></div></div>` : ''}`;
-  const manuel = `${S.syn.consommables.bobines.length ? '' : alertes([{ niveau: 'attention', message: "Aucune bobine dans le stock : sans prix au kilo, la matière sera comptée pour zéro. Enregistre d'abord la bobine dans l'onglet Filaments." }])}<div data-manuel>${f.m.manuel.map((r, i) => `<div class="rt-form" style="margin-bottom:6px" data-ligne="${i}"><label class="court">Heures<input type="number" min="0" step="1" data-mm="h" value="${esc(r.h ?? '')}"></label><label class="court">Minutes<input type="number" min="0" max="59" step="1" data-mm="min" value="${esc(r.min ?? '')}"></label>
+  const manuel = `${S.syn.consommables.bobines.length ? '' : alertes([{ niveau: 'attention', message: "Aucune bobine dans le stock : sans prix au kilo, la matière sera comptée pour zéro. Enregistre d'abord la bobine dans l'onglet Atelier (section Bobines)." }])}<div data-manuel>${f.m.manuel.map((r, i) => `<div class="rt-form" style="margin-bottom:6px" data-ligne="${i}"><label class="court">Heures<input type="number" min="0" step="1" data-mm="h" value="${esc(r.h ?? '')}"></label><label class="court">Minutes<input type="number" min="0" max="59" step="1" data-mm="min" value="${esc(r.min ?? '')}"></label>
       <label class="court">Filament (g)<input type="number" min="0" step="any" data-mm="g" value="${esc(r.g ?? '')}"></label>
       <label>Bobine<select data-mm="bobine">${S.syn.consommables.bobines.map(b => `<option value="${esc(b.id)}" ${b.id === r.bobine ? 'selected' : ''}>${esc(b.nom)} (${eur(b.prix_kg)}/kg)</option>`).join('')}</select></label>
       ${f.m.manuel.length > 1 ? btn('manuel-moins', '&#10005;', `data-i="${i}" title="Retirer ce plateau"`, 'mini danger') : ''}</div>`).join('')}
@@ -1017,7 +1017,7 @@ function dlgAchat() {
         <label>Montant payé (€)<input name="montant" type="number" min="0" step="any" required autofocus></label>
         <label>Libellé<input name="libelle" maxlength="120" placeholder="ex. PLA+ blanc 1 kg"></label><label>Grammes achetés (bobine)<input name="grammes" type="number" min="0" step="any" placeholder="facultatif"></label>
         <label>Date<input name="date" type="date" value="${aujourdhui()}" max="${aujourdhui()}"></label></div>
-      <p class="rt-sous">Un achat sort de la trésorerie du journal. Il n'ajoute rien au stock : une nouvelle bobine s'enregistre dans l'onglet Filaments.</p>`,
+      <p class="rt-sous">Un achat sort de la trésorerie du journal. Il n'ajoute rien au stock : une nouvelle bobine s'enregistre dans l'onglet Atelier (section Bobines).</p>`,
     surOk: d => modifier(() => appel('/api/rentabilite/journal/achat', { nature: d.nature, montant: nombre(d.montant), libelle: d.libelle, grammes: nombre(d.grammes) ?? undefined, t: horodate(d.date) }), 'Achat enregistré'),
   });
 }
@@ -1044,22 +1044,34 @@ function dlgCandidat(pre = {}) {
 }
 const COUTS_LAB = { electricite_kwh: ['Électricité', '€/kWh'], puissance_w: ['Puissance moyenne de l\'imprimante', 'W'], machine_prix: ['Prix de la machine', '€'], machine_vie_h: ['Durée de vie de la machine', 'h'],
   buse_eur_h: ['Usure buse et plateau', '€/h'], emballage: ['Emballage par commande', '€'], etsy_annonce: ['Etsy : mise en annonce', '€'], etsy_transaction_pct: ['Etsy : commission de transaction', '%'],
-  etsy_paiement_pct: ['Etsy : frais de paiement', '%'], etsy_paiement_fixe: ['Etsy : fixe de paiement', '€'], main_oeuvre_h: ['Ta main d\'œuvre', '€/h'], marge_cible_pct: ['Marge nette visée', '%'] };
+  etsy_paiement_pct: ['Etsy : frais de paiement', '%'], etsy_paiement_fixe: ['Etsy : fixe de paiement', '€'], main_oeuvre_h: ['Ta main d\'œuvre', '€/h'], anneau: ['Anneau par pièce', '€'], colle: ['Colle par pièce', '€'], temps_assemblage_min: ['Assemblage par pièce', 'min'], marge_cible_pct: ['Marge nette visée', '%'] };
 function dlgConfirmer(quoi) {
   const conf = S.syn.confirmations?.[quoi], stock = quoi === 'stock';
   const corps = stock
     ? `<p style="margin-top:0">Ces bobines sont-elles bien celles de ton étagère, avec le bon poids et le bon prix ? Tout le chiffrage matière en dépend.</p>
       <table class="rt-tbl"><tr><th>Bobine</th><th class="n">Restant</th><th class="n">Prix</th><th class="n">Valeur</th></tr>${S.syn.consommables.bobines.map(b => `<tr><td><i class="rt-pt" style="background:${esc(b.couleur || '#888')}"></i><b>${esc(b.nom)}</b> <small>${esc(b.matiere || '')} ${esc(b.marque || '')}</small></td>
         <td class="n">${gr(b.restant_g)} / ${gr(b.initial_g)}</td><td class="n">${eur(b.prix_kg)}/kg</td><td class="n">${eur(b.valeur)}</td></tr>`).join('')}</table>
-      <p class="rt-sous">Pour corriger : onglet Filaments (poids, prix, nouvelle bobine), ou le bouton « Peser » de la carte Consommables.</p>`
-    : `<p style="margin-top:0">Ces valeurs sont-elles les tiennes ? Elles entrent dans chaque coût de revient. Celles que l'application a posées par défaut ne sont que des points de départ.</p>
-      <table class="rt-tbl">${Object.entries(COUTS_LAB).map(([k, [l, u]]) => S.syn.couts[k] != null ? `<tr><td>${l}</td><td class="n"><b>${nf(S.syn.couts[k], String(S.syn.couts[k]).includes('.') ? Math.min(4, String(S.syn.couts[k]).split('.')[1].length) : 0)}</b> ${u}</td></tr>` : '').join('')}</table>
-      <p class="rt-sous">Les frais Etsy sont à vérifier sur la grille officielle d'Etsy : l'application ne les a pas contrôlés. Pour corriger : onglet Coûts & prix.</p>`;
+      <p class="rt-sous">Pour corriger : onglet Atelier, section Bobines (pesée, prix, nouvelle bobine).</p>`
+    : `<p style="margin-top:0">Ces valeurs entrent dans chaque coût de revient et chaque prix conseillé : c’est le SEUL endroit où elles se modifient. Celles posées par défaut par l’application ne sont que des points de départ.</p>
+      <table class="rt-tbl">${Object.entries(COUTS_LAB).map(([k, [l, u]]) => `<tr><td>${l}</td><td class="n" style="white-space:nowrap"><input class="rt-mini" type="number" step="any" min="0" name="k:${k}" value="${S.syn.couts[k] ?? ''}"> ${u}</td></tr>`).join('')}</table>
+      <label class="chk"><input type="checkbox" name="confirme" ${conf ? '' : 'checked'}> Je confirme : ce sont mes valeurs</label>
+      <p class="rt-sous">Les frais Etsy sont à vérifier sur la grille officielle d’Etsy : l’application ne les a pas contrôlés.</p>`;
   dialogue({
-    titre: stock ? 'Confirmer le stock de filament' : 'Confirmer les coûts de l\'atelier', okLabel: conf ? 'Confirmer à nouveau' : 'Je confirme : ce sont mes valeurs',
+    titre: stock ? 'Confirmer le stock de filament' : 'Coûts de l’atelier', okLabel: stock ? (conf ? 'Confirmer à nouveau' : 'Je confirme : ce sont mes valeurs') : 'Enregistrer',
     corps: corps + (conf ? `<p class="rt-sous">Confirmé le ${dateFr(conf)}.</p>` : ''),
-    pied: `${btn('aller-onglet', stock ? 'Corriger dans Filaments' : 'Corriger dans Coûts & prix', `data-onglet="${stock ? 'filaments' : 'couts'}" data-ferme="1"`)}${conf ? btn('confirmation-annuler', 'Retirer la confirmation', `data-quoi="${quoi}"`) : ''}`,
-    surOk: () => modifier(() => appel('/api/rentabilite/confirmer', { quoi }), stock ? 'Stock confirmé' : 'Coûts confirmés'),
+    pied: `${stock ? btn('aller-onglet', 'Gérer dans Atelier', 'data-onglet="atelier" data-ferme="1"') : ''}${conf ? btn('confirmation-annuler', 'Retirer la confirmation', `data-quoi="${quoi}"`) : ''}`,
+    surOk: stock ? () => modifier(() => appel('/api/rentabilite/confirmer', { quoi }), 'Stock confirmé') : async d => {
+      const c = {}, bad = [];
+      for (const k of Object.keys(COUTS_LAB)) { const x = nombre(d['k:' + k]); if (x == null || x < 0) bad.push(COUTS_LAB[k][0]); else if (x !== S.syn.couts[k]) c[k] = x; }
+      if (bad.length) { dire('Valeur manquante ou invalide : ' + bad.join(', '), true); return false; }
+      const r = await modifier(async () => {
+        if (Object.keys(c).length) await appel('/api/couts', { couts: c });
+        if (d.confirme) await appel('/api/rentabilite/confirmer', { quoi });
+        return true;
+      }, d.confirme ? 'Coûts enregistrés et confirmés' : 'Coûts enregistrés');
+      if (!r) return false;
+      try { await A().chargerEtat?.(); } catch { }
+    },
   });
 }
 function dlgPesee(bid) {
@@ -1081,8 +1093,8 @@ function dlgHypotheses(cle) {
   const ligne = ([k, h]) => `<tr id="rth-${esc(k)}"><td><b>${esc(h.label)}</b><br><small>${esc(h.aide)}</small></td>
     <td class="n" style="white-space:nowrap"><input class="rt-mini" type="number" step="any" min="0" name="h:${esc(k)}" value="${h.saisie || h.genre === 'reglage' ? h.valeur ?? '' : ''}" placeholder="${h.defaut ?? 'à saisir'}"> ${esc(h.unite)}</td><td>${nat(h.nature)}</td></tr>`;
   const lCanal = (k, i) => `<tr data-canal="${esc(k.id)}"><td><input name="c:${i}:nom" value="${esc(k.nom)}" maxlength="60" style="margin:0;min-width:120px"><input type="hidden" name="c:${i}:id" value="${esc(k.id)}">
-      <br><small>${k.source === 'couts' ? 'frais lus dans Coûts & prix' : fr(k.note || '')}${k.verifie_le ? ` · vérifié le ${dateFr(k.verifie_le, true)}` : ' · jamais vérifié'}</small></td>
-    ${['pct', 'fixe_commande', 'annonce'].map(c => `<td class="n"><input class="rt-mini" type="number" step="any" min="0" name="c:${i}:${c}" value="${k.source === 'couts' || k.natures?.[c] !== 'manquant' ? k[c] ?? '' : ''}" ${k.source === 'couts' ? 'disabled title="À modifier dans l\'onglet Coûts & prix"' : ''} placeholder="à saisir"></td>`).join('')}
+      <br><small>${k.source === 'couts' ? 'frais lus dans Coûts de l’atelier' : fr(k.note || '')}${k.verifie_le ? ` · vérifié le ${dateFr(k.verifie_le, true)}` : ' · jamais vérifié'}</small></td>
+    ${['pct', 'fixe_commande', 'annonce'].map(c => `<td class="n"><input class="rt-mini" type="number" step="any" min="0" name="c:${i}:${c}" value="${k.source === 'couts' || k.natures?.[c] !== 'manquant' ? k[c] ?? '' : ''}" ${k.source === 'couts' ? 'disabled title="À modifier dans Coûts de l’atelier"' : ''} placeholder="à saisir"></td>`).join('')}
     <td><label class="chk" style="margin:0;white-space:nowrap"><input type="checkbox" name="c:${i}:verifie"> vérifié aujourd'hui</label></td>
     <td>${['etsy', 'boutique', 'direct'].includes(k.id) ? '' : btn('canal-supprimer', '&#10005;', `data-id="${esc(k.id)}" title="Supprimer ce canal"`, 'mini danger')}</td></tr>`;
   const lCharge = (x, i) => `<div class="rt-form" style="margin-bottom:6px"><label>Charge mensuelle<input name="f:${i}:nom" maxlength="60" value="${esc(x.nom || '')}" placeholder="ex. abonnement, assurance"></label><label class="court">Montant (€ / mois)<input name="f:${i}:montant" type="number" step="any" min="0" value="${esc(x.montant ?? '')}"></label></div>`;
@@ -1090,6 +1102,7 @@ function dlgHypotheses(cle) {
   const v = dialogue({
     titre: 'Hypothèses et réglages', large: true, okLabel: 'Enregistrer',
     corps: `<p class="rt-sous" style="margin-top:0">Rien n'est supposé à ta place : une hypothèse vide compte pour zéro et l'onglet le signale partout où elle joue. Efface une valeur pour revenir à « manquant ».</p>
+      <p class="rt-sous">Électricité, machine, emballage, frais Etsy, main d’œuvre, marge : ${btn('dlg-confirmer', 'Coûts de l’atelier', 'data-quoi="couts"', 'rt-lien')}.</p>
       <h2 id="rth-hyp">Hypothèses</h2><table class="rt-tbl">${hs.filter(([, h]) => h.genre === 'hypothese').map(ligne).join('')}</table>
       ${imps.length ? `<h2>Heures d'impression possibles par imprimante</h2><table class="rt-tbl">${imps.map(i => `<tr><td><b>${esc(i.nom)}</b><br><small>${esc(i.heures_dispo_jour.source || '')}</small></td>
         <td class="n"><input class="rt-mini" type="number" step="any" min="0" max="24" name="i:${esc(i.id)}" value="${i.heures_dispo_jour.valeur != null && i.heures_dispo_jour.source !== 'hypothèse générale' ? i.heures_dispo_jour.valeur : ''}" placeholder="générale"> h / jour</td></tr>`).join('')}</table>` : ''}
@@ -1378,4 +1391,4 @@ document.addEventListener('click', e => {
 // ================================================================== DEMARRAGE
 rendre();
 if (visible()) charger();
-window.RENTABILITE = Object.assign(window.RENTABILITE || {}, { ouvrir: () => aller('rentabilite'), recharger: () => charger(), fiche: id => ouvrirFiche(id) });
+window.RENTABILITE = Object.assign(window.RENTABILITE || {}, { ouvrir: () => aller('rentabilite'), recharger: () => charger(), fiche: id => ouvrirFiche(id), couts: async () => { if (!S.syn) await charger(); if (S.syn) dlgConfirmer('couts'); } });

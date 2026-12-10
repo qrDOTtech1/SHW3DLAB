@@ -245,6 +245,57 @@ def monter(app, ctx):
             raise HTTPException(404, "étiquette absente")
         return FileResponse(f, media_type="text/html")
 
+    # ------------------------------------------------------------ stock de l'atelier (seul endroit de gestion)
+    from atelier.ateliers import stock as ST
+
+    def seuil_fin(d):
+        try:
+            from atelier.rentabilite import modele as rmod
+            return rmod.hyp(rmod.normaliser(d.get("rentabilite")), "seuil_fin_bobine_g", ST.SEUIL_PRESQUE_VIDE) or ST.SEUIL_PRESQUE_VIDE
+        except Exception:
+            return ST.SEUIL_PRESQUE_VIDE
+
+    def modif_stock(fn):
+        def go():
+            with ctx.verrou:
+                d = ctx.lire()
+                try:
+                    r = fn(d)
+                except PermissionError as e:
+                    raise HTTPException(403, str(e))
+                ctx.ecrire(d)
+            if M.publier_stock(DATA, d, local(), poste):
+                partager()
+            return r
+        return appel(go)
+
+    @app.get("/api/ateliers/stock", dependencies=garde)
+    def stock_local():
+        def go():
+            d = migrer_publier()
+            return {**ST.vue(d, local(), seuil_fin(d)), "matieres": ST.matieres(d)}
+        return appel(go)
+
+    @app.post("/api/ateliers/stock/ajouter", dependencies=garde)
+    def stock_ajouter(p: dict):
+        return modif_stock(lambda d: ST.nouvelle(d, p, local()))
+
+    @app.post("/api/ateliers/stock/{bid}/dupliquer", dependencies=garde)
+    def stock_dupliquer(bid: str):
+        return modif_stock(lambda d: ST.dupliquer(d, bid, local()))
+
+    @app.post("/api/ateliers/stock/{bid}/vide", dependencies=garde)
+    def stock_vide(bid: str):
+        return modif_stock(lambda d: ST.marquer_vide(d, bid, local()))
+
+    @app.post("/api/ateliers/stock/{bid}/corriger", dependencies=garde)
+    def stock_corriger(bid: str, p: dict):
+        return modif_stock(lambda d: ST.corriger_bobine(d, bid, p, local()))
+
+    @app.post("/api/ateliers/matieres", dependencies=garde)
+    def matiere_regler(p: dict):
+        return modif_stock(lambda d: ST.regler_matiere(d, p, local()))
+
     @app.post("/api/ateliers/{aid}", dependencies=garde)
     def modifier(aid: str, p: dict):
         def go():

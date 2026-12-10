@@ -95,25 +95,17 @@ function liste() {
   S.imprimantes.filter(i => i.ams).forEach(i => editeurAms(i));
 }
 
-// « Bobines dans l'AMS » : l'utilisateur declare quelle bobine du stock est dans quel emplacement (1-4) ;
-// l'appli en tire la correspondance des couleurs au lancement. Routes existantes /api/bobines/suivi et /affecter.
+// « Bobines dans l'AMS » : LECTURE du stock (le chargement se declare dans l'onglet Atelier, section Bobines) ;
+// l'appli en tire la correspondance des couleurs au lancement. Route /api/bobines/suivi.
 async function editeurAms(i) {
   const z = document.getElementById('imp-ams-' + i.id); if (!z) return;
   let d; try { d = await api('/api/bobines/suivi'); } catch (e) { z.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
   const B = d.bobines || [], dans = k => B.find(b => b.imprimante === i.id && b.emplacement === String(k));
-  z.innerHTML = `<details open><summary><b>Bobines dans l’AMS</b> <span class="mute">(dis à l’appli ce qui est chargé : elle choisit l’emplacement de chaque couleur)</span></summary>
-    <div class="imp-ams-grille">${[0, 1, 2, 3].map(k => { const b = dans(k); return `<label class="imp-ams-slot"><span class="imp-ams-pastille" style="background:${esc(b?.couleur || '#3a3d42')}"></span> AMS ${k + 1}
-      <select data-ams="${k}"><option value="">— vide —</option>${B.map(x => `<option value="${esc(x.id)}"${b && b.id === x.id ? ' selected' : ''}>${esc(x.nom)} · ${esc(x.matiere || '')} · ${Math.round(x.restant_g)} g</option>`).join('')}</select>
-      <span class="mute">${b ? esc((b.matiere || '') + ' ' + (b.couleur || '')) : ''}</span></label>`; }).join('')}</div></details>`;
-  z.querySelectorAll('[data-ams]').forEach(sel => sel.onchange = async () => {
-    const k = sel.dataset.ams, avant = dans(k);
-    try {
-      if (sel.value) await api('/api/bobines/affecter', { bobine: sel.value, imprimante: i.id, emplacement: k });
-      else if (avant) await api('/api/bobines/affecter', { bobine: avant.id, imprimante: null });
-      toast(`AMS ${+k + 1} : ${sel.value ? 'bobine déclarée' : 'vidé'}`);
-    } catch (e) { toast(e.message); }
-    editeurAms(i); PP()?.panneauBobines($('#imp-bobines'));
-  });
+  z.innerHTML = `<details open><summary><b>Bobines dans l’AMS</b> <span class="mute">(ce qui est déclaré chargé : l’appli choisit l’emplacement de chaque couleur)</span></summary>
+    <div class="imp-ams-grille">${[0, 1, 2, 3].map(k => { const b = dans(k); return `<div class="imp-ams-slot"><span class="imp-ams-pastille" style="background:${esc(b?.couleur || '#3a3d42')}"></span> AMS ${k + 1}
+      <b>${b ? esc(b.nom) : '— vide —'}</b> <span class="mute">${b ? esc(b.matiere || '') + ' · ' + Math.round(b.restant_g) + ' g' : ''}</span></div>`; }).join('')}</div>
+    <button class="rt-lien" data-gerer-atelier>Gérer dans Atelier</button></details>`;
+  z.querySelector('[data-gerer-atelier]').onclick = () => document.querySelector('#tabs [data-tab="atelier"]')?.click();
 }
 
 async function action(id, a) {
