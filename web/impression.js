@@ -33,11 +33,10 @@ function rendre() {
       <p class="mute">Fichiers déjà tranchés (plateaux préparés plus bas, ou clic droit Imprimer…). Le lancement demande toujours une confirmation.</p>
       <div id="imp-fichiers"></div><div id="imp-recap"></div></div>
     <div class="panel"><h2>Mes bobines</h2><div id="imp-bobines" class="mute">…</div></div>
-    <div class="panel"><h2>Impressions suivies</h2><div id="imp-suivi" class="mute">…</div></div>
-    <div class="panel imp-large"><h2>Journal des envois <button id="imp-retours" style="float:right">Retours d'impression</button></h2><div id="imp-journal" class="mute">…</div></div>
+    <div class="panel imp-large"><h2>Suivi des impressions <button id="imp-retours" style="float:right">Retours d'impression</button></h2><div id="imp-journal" class="mute">…</div></div>
   </div>`;
   formulaire(); liste(); fichiers(); journal(); enCours();
-  PP()?.panneauBobines($('#imp-bobines')); PP()?.panneauSuivi($('#imp-suivi'));
+  PP()?.panneauBobines($('#imp-bobines'));
   $('#imp-retours').onclick = () => window.__IMPRIMER?.retours();
 }
 
@@ -265,16 +264,95 @@ async function preparer(opts = {}) {
   } catch (e) { z.innerHTML = `<div class="imp-recap ko">${esc(e.message)}</div>`; }
 }
 
-async function journal() {
-  try {
-    const j = await api('/api/impression/journal?n=30'), L = Array.isArray(j) ? j : (j.lignes || j.entrees || []);
-    $('#imp-journal').innerHTML = L.length ? '<table class="imp-tab">' + L.slice().reverse().map(e => `<tr><td>${esc(new Date((e.t || e.date || 0) * 1000).toLocaleString('fr-FR'))}</td><td>${esc(e.imprimante_nom || e.imprimante || '')}</td><td>${esc(e.evenement || e.type || '')}</td><td>${esc(e.fichier || e.motif || '')}</td></tr>`).join('') + '</table>' : 'Aucun envoi pour l\'instant.';
-  } catch { $('#imp-journal').textContent = 'Journal indisponible.'; }
+// SUIVI DES IMPRESSIONS (remplace « Journal des envois » + « Impressions suivies ») : route /api/impression/historique
+const H = { f: { machine: '', atelier: '', produit: '', resultat: '', periode: '', q: '' }, lignes: [], total: 0, raisons: null };
+const RCLS = { reussie: 'vert', a_noter: 'vert', ratee: 'rouge', annulee: 'gris', en_cours: '', inconnue: 'gris' };
+const gr = g => g == null ? '–' : Math.round(g) + ' g';
+async function journal(plus) {
+  const z = $('#imp-journal'); if (!z) return;
+  if (!$('#hi-liste')) {
+    z.classList.remove('mute');
+    z.innerHTML = `<div id="hi-chiffres" class="hi-chiffres"></div>
+      <div class="imp-outils"><input id="hi-q" type="search" placeholder="Rechercher par nom…">
+        <select data-hf="periode"><option value="">Toute période</option><option value="aujourdhui">Aujourd’hui</option><option value="semaine">7 derniers jours</option><option value="mois">30 derniers jours</option></select>
+        <select data-hf="machine"></select><select data-hf="atelier"></select><select data-hf="produit"></select><select data-hf="resultat"></select></div>
+      <table class="imp-tab hi-tab"><thead><tr><th></th><th>Fichier</th><th>Machine</th><th>Matière</th><th>Qualité</th><th>Temps prévu / réel</th><th>Grammes prévus / réels</th><th>Coût</th><th>Résultat</th><th>Note</th><th>Faits</th></tr></thead><tbody id="hi-liste"></tbody></table>
+      <div id="hi-plus"></div><div id="hi-fiche"></div>`;
+    let tq; $('#hi-q').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { H.f.q = e.target.value; journal(); }, 250); };
+    z.querySelectorAll('[data-hf]').forEach(s => s.onchange = () => { H.f[s.dataset.hf] = s.value; journal(); });
+    $('#hi-liste').onclick = e => {
+      const b = e.target.closest('[data-note]');
+      if (b) { e.stopPropagation(); noter(b.dataset.cid, b.dataset.note); return; }
+      const tr = e.target.closest('tr[data-id]'); if (tr) fiche(tr.dataset.id);
+    };
+  }
+  const p = new URLSearchParams({ n: 30, depuis: plus ? H.lignes.length : 0 });
+  Object.entries(H.f).forEach(([k, v]) => v && p.set(k, v));
+  let r; try { r = await api('/api/impression/historique?' + p); } catch (e) { $('#hi-liste').innerHTML = `<tr><td colspan="11" class="mute">Suivi indisponible : ${esc(e.message)}</td></tr>`; return; }
+  H.lignes = plus ? [...H.lignes, ...r.lignes] : r.lignes; H.total = r.total;
+  const c = r.chiffres;
+  $('#hi-chiffres').innerHTML = `<span><b>${c.impressions}</b> impression(s) sur 7 jours</span><span>Réussite <b>${c.reussite_pct == null ? '–' : c.reussite_pct + ' %'}</b>${c.jugees ? ` <span class="mute">(${c.jugees} jugée(s))</span>` : ''}</span><span><b>${c.heures} h</b> machine</span><span><b>${c.grammes} g</b> de filament</span><span>Écart temps prévu/réel <b>${c.ecart_temps_pct == null ? '–' : (c.ecart_temps_pct > 0 ? '+' : '') + c.ecart_temps_pct + ' %'}</b></span>`;
+  const opt = (k, tous, L) => { const s = $(`[data-hf="${k}"]`); s.innerHTML = `<option value="">${tous}</option>` + L.map(([v, t]) => `<option value="${esc(v)}" ${v === H.f[k] ? 'selected' : ''}>${esc(t)}</option>`).join(''); };
+  opt('machine', 'Toutes machines', r.choix.machines); opt('atelier', 'Tous ateliers', r.choix.ateliers.map(a => [a, a]));
+  opt('produit', 'Tous produits', r.choix.produits.map(a => [a, a])); opt('resultat', 'Tous résultats', Object.entries(r.choix.resultats));
+  $('#hi-liste').innerHTML = H.lignes.length ? H.lignes.map(ligne).join('') : `<tr><td colspan="11" class="mute">${Object.values(H.f).some(Boolean) ? 'Aucune impression ne correspond.' : 'Aucune impression lancée depuis l’application pour l’instant.'}</td></tr>`;
+  $('#hi-plus').innerHTML = H.lignes.length < H.total ? `<button id="hi-more">Afficher plus (${H.total - H.lignes.length} restantes)</button>` : '';
+  if ($('#hi-more')) $('#hi-more').onclick = () => journal(true);
+}
+function mini(x) {
+  if (x.photo) return `<img class="hi-mini" loading="lazy" alt="photo de fin" src="/api/impression/suivi/${x.photo}/photo">`;
+  if (!x.job) return '';
+  return `<img class="hi-mini" loading="lazy" alt="" src="/api/impression/vignette/${encodeURIComponent(x.job)}/${encodeURIComponent(x.fichier)}${x.couleurs[0] ? '?couleur=' + encodeURIComponent(x.couleurs[0]) : ''}" onerror="this.remove()">`;
+}
+function ligne(x) {
+  const res = x.resultat === 'en_cours' && x.progression != null ? `En cours ${x.progression} %` : x.resultat_txt + (x.raison ? ` : ${H.raisons?.[x.raison] || x.raison}` : '');
+  const note = x.note ? '★'.repeat(x.note) + '☆'.repeat(5 - x.note) : x.a_noter ? `<span class="hi-noter" title="Noter en un clic (réussie)">${[1, 2, 3, 4, 5].map(n => `<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="${n}">${n}★</button>`).join('')}<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="ratee">Ratée</button></span>` : '–';
+  const faits = [x.calibration ? 'calibration' : '', x.pauses ? `${x.pauses} pause(s)` : '', x.changements_couleur ? `${x.changements_couleur} chgt couleur` : '', x.ejection ? 'éjection' : ''].filter(Boolean).join(', ') || '–';
+  return `<tr data-id="${esc(x.id)}" style="cursor:pointer" title="Voir la fiche détaillée">
+    <td>${mini(x)}</td><td><b>${esc(x.nom)}</b><br><span class="mute">${esc(x.date || '')}${x.produit ? ' · ' + esc(x.produit) : ''}</span></td>
+    <td>${esc(x.imprimante_nom || '')}${x.atelier ? `<br><span class="mute">${esc(x.atelier)}</span>` : ''}</td>
+    <td>${x.couleurs.map(c => `<i class="imp-pt" style="background:${esc(c)}"></i>`).join('')} ${esc(x.matiere || '')}</td><td>${esc(x.qualite || '–')}</td>
+    <td>${hm(x.temps_prevu_s)} / <b>${hm(x.temps_reel_s)}</b></td><td>${gr(x.grammes_prevus)} / <b>${gr(x.grammes_reels)}</b></td>
+    <td>${x.cout == null ? '–' : x.cout.toFixed(2) + ' €'}</td><td><span class="imp-pas ${RCLS[x.resultat] || ''}">${esc(res)}</span></td><td>${note}</td><td class="mute">${esc(faits)}</td></tr>`;
+}
+async function noter(cid, n) {
+  let corps;
+  if (n === 'ratee') {
+    if (!H.raisons) { try { H.raisons = (await api('/api/imprimer/retours')).raisons; } catch { H.raisons = {}; } }
+    const L = Object.entries(H.raisons), choix = prompt('Raison de l’échec :\n' + L.map(([, t], i) => `${i + 1}. ${t}`).join('\n'), String(L.length));
+    if (choix == null) return;
+    corps = { id: cid, reussie: false, raison: L[(+choix || L.length) - 1]?.[0] || 'autre' };
+  } else corps = { id: cid, reussie: true, note: +n };
+  try { await api('/api/imprimer/retour', corps); toast('Retour enregistré.'); journal(); } catch (e) { toast(e.message); }
+}
+async function fiche(id) {
+  const z = $('#hi-fiche');
+  let d; try { d = await api('/api/impression/historique/' + encodeURIComponent(id)); } catch (e) { toast(e.message); return; }
+  const h = t => t ? new Date(t * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' }) : '';
+  const regl = Object.entries({ ...d.reglages, ...d.options }).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
+  z.innerHTML = `<div class="imp-recap"><button class="imp2-x" style="float:right" id="hi-x">✕</button><h3>${esc(d.nom)} · ${esc(d.imprimante_nom || '')}</h3>
+    <p>${esc(d.resultat_txt)} · ${hm(d.temps_prevu_s)} prévu / ${hm(d.temps_reel_s)} réel · ${gr(d.grammes_prevus)} prévus / ${gr(d.grammes_reels)} réels${d.cout != null ? ` · ${d.cout.toFixed(2)} €` : ''}</p>
+    <h4>Chronologie</h4><ol>${d.chronologie.map(c => `<li><span class="mute">${esc(h(c.t))}</span> <b>${esc(c.etape)}</b>${c.texte ? ' : ' + esc(c.texte) : ''}</li>`).join('') || '<li class="mute">rien au journal</li>'}</ol>
+    ${regl.length ? `<h4>Réglages utilisés</h4><p>${regl.map(([k, v]) => `${esc(k)} = <b>${esc(v)}</b>`).join(' · ')}</p>` : ''}
+    ${d.deduction.length ? `<p class="mute">${d.deduction.map(x => `−${x.g} g ${esc(x.nom)}`).join(' · ')}</p>` : ''}
+    <details><summary>Journal brut (${d.journal.length})</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(d.journal.map(e => JSON.stringify(e)).join('\n'))}</pre></details>
+    <div class="ec-actions">${d.job ? '<button class="primary" id="hi-reimp">Réimprimer pareil</button>' : ''}${d.job && PP() ? '<button id="hi-bout">Ajouter à la boutique</button>' : ''}</div></div>`;
+  $('#hi-x').onclick = () => { z.innerHTML = ''; };
+  if ($('#hi-bout')) $('#hi-bout').onclick = () => PP().boutique(d.job, d.fichier, d.nom);
+  if ($('#hi-reimp')) $('#hi-reimp').onclick = () => {        // repasse par la verification + confirmation habituelles
+    const k = d.job + '/' + d.fichier;
+    if (!S.fichiers.some(f => cle(f) === k)) { toast('Ce fichier n’est plus dans la galerie des fichiers prêts.'); return; }
+    G.sel = [k]; galerie();
+    if ([...$('#imp-i').options].some(o => o.value === d.imprimante)) $('#imp-i').value = d.imprimante;
+    else toast('Connexion de ' + (d.imprimante_nom || 'cette machine') + ' non activée : vérification sur l’imprimante choisie.');
+    $('#imp-recap').scrollIntoView({ behavior: 'smooth', block: 'center' }); preparer();
+  };
+  z.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function charger() {
   [S.modeles, S.imprimantes, S.fichiers, S.photos] = await Promise.all([api('/api/impression/modeles'), api('/api/impression/imprimantes'), api('/api/impression/fichiers'), api('/api/impression/photos').catch(() => ({}))]);
-  if (!$('#imp-liste')) rendre(); else { liste(); fichiers(); PP()?.panneauBobines($('#imp-bobines')); PP()?.panneauSuivi($('#imp-suivi')); }
+  if (!$('#imp-liste')) rendre(); else { liste(); fichiers(); PP()?.panneauBobines($('#imp-bobines')); journal(); }
   if (PP()) PP().chiffrer(S.fichiers.map(f => ({ job: f.job, fichier: f.fichier }))).then(() => { if ($('#imp-gal')) galerie(); });
 }
 // chargement quand on ouvre l'onglet (rien n'est contacte : seules les imprimantes ACTIVEES sont interrogees, a la demande)

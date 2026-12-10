@@ -230,3 +230,47 @@ def monter(app, ctx):
     @app.get("/api/impression/photos", dependencies=garde)
     def photos():
         return {f"{j}/{f}": i for (j, f), i in suivi.photos_par_fichier().items()}
+
+    # ------------------------------------------------------------ historique (panneau de suivi des impressions)
+    def historique_lignes():
+        from atelier.ateliers import modele as AT
+        from atelier.impression import historique as H
+        d = ctx.lire() or {}
+        try:
+            loc = AT.atelier_local(ctx.DATA)
+            noms = {a.get("id"): a.get("nom") or a.get("id") for a in AT.fiches(ctx.DATA) if isinstance(a, dict)}
+            ateliers = {}
+            for i in d.get("imprimantes") or []:
+                if isinstance(i, dict):
+                    aid = AT.atelier_imprimante(d, i.get("id"), loc, ctx.DATA)
+                    ateliers[i.get("id")] = noms.get(aid) or aid or ""
+        except Exception:
+            ateliers = {}
+        col = getattr(ctx, "collecte", None)
+        try:
+            cartes = galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500)
+        except Exception:
+            cartes = []
+        return H, H.construire(svc.journal.lire(2000), suivi._lire(), col.tout() if col else [], cartes, d, ateliers)
+
+    @app.get("/api/impression/historique", dependencies=garde)
+    def historique(n: int = 30, depuis: int = 0, machine: str | None = None, atelier: str | None = None,
+                   produit: str | None = None, resultat: str | None = None, periode: str | None = None,
+                   q: str | None = None):
+        H, tout = historique_lignes()
+        L = H.filtrer(tout, machine, atelier, produit, resultat, periode, q)
+        n, depuis = max(1, min(int(n), 200)), max(0, int(depuis))
+        return ctx.pur({"chiffres": H.chiffres(tout), "total": len(L), "depuis": depuis,
+                        "lignes": [H.publique(x) for x in L[depuis:depuis + n]],
+                        "choix": {"machines": sorted({(x["imprimante"], x["imprimante_nom"]) for x in tout if x["imprimante"]}),
+                                  "ateliers": sorted({x["atelier"] for x in tout if x["atelier"]}),
+                                  "produits": sorted({x["produit"] for x in tout if x["produit"]}),
+                                  "resultats": H.RESULTATS}})
+
+    @app.get("/api/impression/historique/{hid}", dependencies=garde)
+    def historique_detail(hid: str):
+        H, tout = historique_lignes()
+        x = next((x for x in tout if x["id"] == hid), None)
+        if x is None:
+            raise HTTPException(404, "impression inconnue")
+        return ctx.pur(H.detail(x))
