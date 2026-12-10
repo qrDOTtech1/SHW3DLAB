@@ -74,6 +74,7 @@ function pastille(e) {
 
 function liste() {
   const z = $('#imp-liste');
+  const aj = document.querySelector(".imp-ajout"); if (aj && !aj.dataset.vu) { aj.open = !S.imprimantes.length; aj.dataset.vu = "1"; }
   if (!S.imprimantes.length) { z.innerHTML = '<p class="mute">Aucune imprimante. Ajoute la tienne ci-dessous.</p>'; return; }
   z.innerHTML = S.imprimantes.map(i => {
     const e = S.etats[i.id], m = S.modeles[i.modele] || {};
