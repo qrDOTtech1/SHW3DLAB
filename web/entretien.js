@@ -30,7 +30,7 @@ async function charger(annoncer) {
 function badges() {
   if (!E.etat) return;
   for (const m of E.etat.machines) {
-    const tete = document.querySelector(`#impression .imp-carte[data-id="${CSS.escape(m.imprimante)}"] .imp-tete`);
+    const tete = document.querySelector(`#impression .imp-carte[data-id="${window.CSS.escape(m.imprimante)}"] .imp-tete`);
     if (!tete) continue;
     let b = tete.querySelector('.ent-badge');
     if (!m.dues) { b?.remove(); continue; }
