@@ -241,6 +241,11 @@ def _emballer(out, couleurs):
 def _finir(out, j, produit, els, cmd, res):
     (out / "elements.json").write_text(json.dumps(els), encoding="utf8")
     (out / "meta.json").write_text(json.dumps({"produit": produit}), encoding="utf8")   # galerie Impression : projet
+    try:                                         # reference de piece + client pre-rempli (atelier/impression/references.py)
+        from atelier.impression import references as REF
+        res["reference"] = REF.assurer_job(REF.registre(DATA), out, produit, {"noms": list(cmd.noms or [])})["reference"]
+    except Exception as e:
+        j["log"].append(f"reference non attribuee : {e}")
     c = _couleurs_defaut(produit, cmd.couleurs)
     res["couleurs"] = c
     res["elements"] = [{"type": t, "label": l} for t, l in ELEMENTS[produit]
@@ -623,6 +628,16 @@ def _trancher(j, t: Tranche):
                   pause_z=(PZ.normaliser(pz) + ps) or None)
     out.with_name(out.name + ".meta.json").write_text(json.dumps({"matiere": b["matiere"], "couleur": b.get("couleur"),
                                                                   "bobine": b["id"], "qualite": t.qualite}), encoding="utf8")
+    try:                                         # reference + client en tete du G-code, nom court + reference au fichier
+        from atelier.impression import references as REF
+        info = REF.assurer_job(REF.registre(DATA), JOBS_DIR / t.job)
+        info["nom"] = REF.nom_lisible(info, t.qualite)
+        out = REF.etiqueter(out, info)
+        fm = out.with_name(out.name + ".meta.json")
+        fm.write_text(json.dumps(dict(json.loads(fm.read_text(encoding="utf8")), **info)), encoding="utf8")
+        st["gcode"], st["reference"] = out.name, info["reference"]
+    except Exception as e:
+        j["log"].append(f"reference non ecrite dans le G-code : {e}")
     st["cout"] = cout_impression(st, b, d["couts"])
     st["bobine"] = b["id"]
     st["stock_suffisant"] = b["restant_g"] >= st["filament_g"]

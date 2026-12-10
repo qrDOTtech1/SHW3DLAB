@@ -602,6 +602,24 @@ def monter(app, ctx):
                                        "changements": [{"piece": x["piece"], "z_objet_mm": x["z_objet"],
                                                         "de": x["de"].get("nom"), "vers": x["vers"].get("nom")}
                                                        for x in chg_couleur]}}
+        try:                       # reference de piece + client (atelier/impression/references.py) : meta, en-tete, nom
+            from atelier.impression import references as REF
+            g = next((o.gen for o in objs if o.gen), None)
+            nom_p = None
+            if d.projet:
+                try:
+                    nom_p = json.loads((ctx.DATA / "projets" / f"{d.projet}.json").read_text(encoding="utf8")).get("nom")
+                except (OSError, ValueError):
+                    pass
+            info = REF.assurer_job(REF.registre(ctx.DATA), dossier, "carte_nfc" if g else "creation",
+                                   (g or {}).get("params"), source=f"projet:{d.projet}" if d.projet else "",
+                                   perso=None if g else nom_p)
+            info["nom"] = REF.nom_lisible(info, d.qualite)
+            meta.update(info)
+            res["fichier"] = REF.etiqueter(dossier / res["fichier"], info).name
+            j["log"].append(f"Référence {info['reference']} : {info['nom']}")
+        except Exception as e:
+            j["log"].append(f"référence non écrite : {e}")
         (dossier / (res["fichier"] + ".meta.json")).write_text(json.dumps(meta), encoding="utf8")
         with verrou:
             attente[(j["id"], res["fichier"])] = {"modele": imp["modele"], "qualite": d.qualite, "reglages": r,

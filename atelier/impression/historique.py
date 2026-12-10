@@ -146,7 +146,8 @@ def construire(journal: list, suivi: dict, collecte: list, cartes: list, etat: d
             "id": f.get("id") or f"j{int(t * 1000):x}", "t": t, "date": datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
             if t else None, "fin": fin, "imprimante": iid, "imprimante_nom": (e or {}).get("nom") or f.get("imprimante_nom") or iid,
             "atelier": ateliers.get(iid) or "", "job": job, "fichier": fichier, "nom": carte.get("nom") or fichier,
-            "produit": carte.get("projet_nom") or "", "matiere": carte.get("matiere") or "", "couleurs": couleurs[:4],
+            "produit": carte.get("projet_nom") or "", "reference": carte.get("reference") or "",
+            "client": carte.get("client") or "", "entreprise": carte.get("entreprise") or "", "matiere": carte.get("matiere") or "", "couleurs": couleurs[:4],
             "qualite": col.get("qualite") if col.get("qualite") not in (None, "?") else (m["q"] if m else ""),
             "temps_prevu_s": prevu_s, "temps_reel_s": reel_s, "grammes_prevus": round(prevu_g, 1) if prevu_g else None,
             "grammes_reels": round(reel_g, 1) if reel_g else None, "cout": cout, "resultat": resultat,
@@ -178,13 +179,15 @@ def _periode(p: str | None, now: float) -> float | None:
 
 
 def filtrer(lignes: list, machine=None, atelier=None, produit=None, resultat=None, periode=None, q=None,
-            maintenant: float | None = None) -> list:
+            maintenant: float | None = None, client=None) -> list:
     depuis = _periode(periode, maintenant or time.time())
     q = (q or "").strip().lower()
     return [x for x in lignes if (not machine or x["imprimante"] == machine) and (not atelier or x["atelier"] == atelier)
             and (not produit or x["produit"] == produit) and (not resultat or x["resultat"] == resultat)
             and (depuis is None or x["t"] >= depuis)
-            and (not q or q in f"{x['nom']} {x['fichier']} {x['produit']}".lower())]
+            and (not client or client.strip().lower() in f"{x.get('client', '')} {x.get('entreprise', '')}".lower())
+            and (not q or q in f"{x['nom']} {x['fichier']} {x['produit']} {x.get('reference', '')} "
+                               f"{x.get('client', '')} {x.get('entreprise', '')}".lower())]
 
 
 def chiffres(lignes: list, maintenant: float | None = None) -> dict:

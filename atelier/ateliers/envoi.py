@@ -151,7 +151,8 @@ def preparer_piece(ligne: dict, dest: Path) -> dict:
     return {"nom": ligne.get("nom") or src.stem, "machine": machine, "machine_nom": MACHINES.get(machine, machine),
             "quantite": max(int(ligne.get("quantite") or 1), 1), "matiere": ligne.get("matiere") or "",
             "couleurs": ligne.get("couleurs") or "", "finitions": ligne.get("finitions") or "",
-            "dimensions_mm": dims, "fichiers": list(dict.fromkeys(fichiers)), "notes": notes}
+            "dimensions_mm": dims, "fichiers": list(dict.fromkeys(fichiers)), "notes": notes,
+            "reference": ligne.get("reference") or "", "client": ligne.get("client") or ""}
 
 
 def _readme(meta: dict, pieces: list) -> str:
@@ -166,7 +167,8 @@ def _readme(meta: dict, pieces: list) -> str:
          "|---|---|---|---|---|---|---|---|"]
     for p in pieces:
         d = " × ".join(str(x).replace(".", ",") for x in p["dimensions_mm"]) if p["dimensions_mm"] else "?"
-        l.append(f"| {p['nom']} | {p['machine_nom']} | {p['quantite']} | {p['matiere'] or '-'} | {p['couleurs'] or '-'} "
+        l.append(f"| {p['nom']}{' (réf. ' + p['reference'] + ')' if p.get('reference') and p['reference'] not in p['nom'] else ''}"
+                 f"{' · client ' + p['client'] if p.get('client') else ''} | {p['machine_nom']} | {p['quantite']} | {p['matiere'] or '-'} | {p['couleurs'] or '-'} "
                  f"| {d} | {p['finitions'] or '-'} | {', '.join('fichiers/' + f for f in p['fichiers'])} |")
     l += ["", f"Total : {sum(p['quantite'] for p in pieces)} pièce(s).", ""]
     notes = [(p["nom"], n) for p in pieces for n in p["notes"]]

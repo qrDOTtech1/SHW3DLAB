@@ -38,6 +38,12 @@ _GCODE_NOM = re.compile(r"^(?P<plateau>.+)_(?P<qualite>rapide|normal|fin|art|[a-
 VERSION_CACHE = 2
 
 
+def _sans_ref(nom: str) -> str:
+    """Nom d'origine d'un fichier etiquete « <nom court>_<reference>_b1_1_normal.gcode » (references.py)."""
+    m = re.match(r"^[A-Za-z0-9-]*_SHW-[A-Z]-\d{4,}_(.+)$", nom)
+    return m.group(1) if m else nom
+
+
 def est_tranche(nom: str) -> bool:
     n = nom.lower()
     return (n.endswith(".gcode") or n.endswith(".gcode.3mf")) and not n.endswith(".bloque.gcode")
@@ -135,7 +141,7 @@ def projet_de(dossier: Path) -> str | None:
 
 
 def nom_lisible(dossier: Path, fichier: str) -> str:
-    m = _GCODE_NOM.match(fichier)
+    m = _GCODE_NOM.match(_sans_ref(fichier))
     if not m:
         return re.sub(r"\.gcode(\.3mf)?$", "", fichier)
     plateau, qualite = m["plateau"], m["qualite"]
@@ -258,7 +264,7 @@ def lister(jobs_dir: Path, journal: list, bobines: list | None = None, n: int = 
             infos = infos_fichier(f, bobines)
         except OSError:
             continue
-        m = _GCODE_NOM.match(f.name)
+        m = _GCODE_NOM.match(_sans_ref(f.name))
         plateau = m["plateau"] if m else None
         matiere, source, couleurs = infos.get("matiere"), infos.get("matiere_source"), list(infos.get("couleurs") or [])
         b = bob.get(_bobine_plateau(f.parent, plateau))
@@ -471,7 +477,7 @@ def vignette(f: Path, couleur: str | None = None) -> tuple[bytes, str]:
         debut, _ = _lire_bornes(f, 1 << 20, 0)
         data, source = vignette_gcode(debut), "gcode"
         if data is None:
-            m = _GCODE_NOM.match(f.name)
+            m = _GCODE_NOM.match(_sans_ref(f.name))
             stl = f.parent / f"plateau_{m['plateau']}.stl" if m else None
             if stl is not None and stl.is_file():
                 try:

@@ -135,14 +135,15 @@ async function tester(id) {
 }
 
 // ------------------------------------------------------------------ galerie des fichiers prets
-const G = { q: '', etat: 'tous', projet: '', imp: '', sel: [] };          // sel : cles "job/fichier" dans l'ordre des clics
+const G = { q: '', etat: 'tous', projet: '', imp: '', client: '', sel: [] };          // sel : cles "job/fichier" dans l'ordre des clics
 const cle = f => f.job + '/' + f.fichier;
 const duree = s => { if (!s) return null; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`; };
 const taille = o => o >= 1e6 ? (o / 1e6).toFixed(1) + ' Mo' : Math.max(1, Math.round(o / 1e3)) + ' ko';
 
 function filtres(L) {
   const q = G.q.trim().toLowerCase(), imp = S.imprimantes.find(i => i.id === G.imp);
-  return L.filter(f => (!q || (f.nom + ' ' + f.fichier + ' ' + (f.projet_nom || '')).toLowerCase().includes(q))
+  return L.filter(f => (!q || (f.nom + ' ' + f.fichier + ' ' + (f.projet_nom || '') + ' ' + (f.reference || '') + ' ' + (f.client || '') + ' ' + (f.entreprise || '')).toLowerCase().includes(q))
+    && (!G.client || ((f.client || '') + ' · ' + (f.entreprise || '')) === G.client)
     && (G.etat === 'tous' || (G.etat === 'imprime') === !!f.imprime)
     && (!G.projet || (f.projet || '?') === G.projet)
     && (!imp || (f.compatibles || []).includes(imp.modele)));
@@ -159,6 +160,7 @@ function carte(f, vedette) {
     ${rang >= 0 ? `<div class="imp-rang">${rang + 1}</div>` : ''}
     <div class="imp-mini">${photo ? `<img loading="lazy" alt="photo de fin" title="Photo prise à la fin de l'impression" src="/api/impression/suivi/${photo}/photo">` : ''}<img ${photo ? 'hidden ' : ''}loading="lazy" alt="" src="/api/impression/vignette/${encodeURIComponent(f.job)}/${encodeURIComponent(f.fichier)}${coul ? '?couleur=' + encodeURIComponent(coul) : ''}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'mute',textContent:'pas d\'aperçu'}))"></div>
     <div class="imp-fn">${esc(f.nom)}</div>
+    ${f.reference ? `<div class="imp-fi"><b>${esc(f.reference)}</b> · ${f.client || f.entreprise ? esc([f.client, f.entreprise].filter(Boolean).join(' · ')) : '<span class="mute">client ?</span>'} <button class="rt-lien" data-cli="${esc(f.job)}" title="Client / entreprise de cette pièce">✎</button></div>` : ''}
     <div class="imp-fi">${info}</div>
     <div class="imp-fi mute">${taille(f.taille)} · ${esc(new Date(f.date * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}${f.projet_nom ? ' · ' + esc(f.projet_nom) : ''}</div>
     <div class="imp-fi">${f.imprime ? `<span class="imp-pas vert" title="${esc(f.imprime_sur || '')}">imprimé ${esc((f.imprime_le || '').slice(0, 10))}</span>` : '<span class="imp-pas gris">à imprimer</span>'}
@@ -174,18 +176,21 @@ function fichiers() {
   const projets = [...new Map(S.fichiers.map(f => [f.projet || '?', f.projet_nom || 'Projet inconnu'])).entries()];
   if (!$('#imp-gal')) {
     z.innerHTML = `<div class="imp-outils">
-      <input id="imp-q" type="search" placeholder="Rechercher par nom…">
+      <input id="imp-q" type="search" placeholder="Rechercher (nom, référence, client)…">
       <select id="imp-etat"><option value="tous">Tous</option><option value="a_imprimer">À imprimer</option><option value="imprime">Déjà imprimés</option></select>
-      <select id="imp-projet"></select><select id="imp-fimp"></select></div>
+      <select id="imp-projet"></select><select id="imp-client"></select><select id="imp-fimp"></select></div>
       <div id="imp-gal" class="imp-gal"></div>
       <div class="imp-selbar"><span id="imp-selinfo" class="mute"></span>
         <label>Imprimante <select id="imp-i"></select></label>
         <button class="primary" id="imp-prep">Vérifier avant lancement</button></div>
-      <p class="mute">Clic : choisir un fichier · Ctrl+clic : en ajouter plusieurs (vérifiés et lancés un par un, chacun avec sa confirmation). Bambu A1 : <code>.gcode.3mf</code> · K2 SE : <code>.gcode</code>.</p>`;
+      <p class="mute">Clic : choisir un fichier · Ctrl+clic : en ajouter plusieurs (vérifiés et lancés un par un, chacun avec sa confirmation). Bambu A1 : <code>.gcode.3mf</code> · K2 SE : <code>.gcode</code>.</p>
+      <details id="imp-clients"><summary class="mute">Clients</summary><div class="mute">…</div></details>`;
+    $('#imp-clients').ontoggle = async e => { if (!e.target.open) return; const z = e.target.querySelector('div'); try { const L = (await api('/api/references/clients')).clients; z.innerHTML = L.length ? `<table class="imp-tab"><thead><tr><th>Client</th><th>Entreprise</th><th>Pièces</th></tr></thead><tbody>${L.map(c => `<tr data-cl="${esc((c.client || '') + ' · ' + (c.entreprise || ''))}" style="cursor:pointer" title="Filtrer la galerie"><td>${esc(c.client || '—')}</td><td>${esc(c.entreprise || '—')}</td><td>${c.pieces}</td></tr>`).join('')}</tbody></table>` : 'Aucun client renseigné.'; z.onclick = ev => { const tr = ev.target.closest('[data-cl]'); if (tr) { G.client = tr.dataset.cl; fichiers(); } }; } catch (er) { z.textContent = er.message; } };
     $('#imp-q').oninput = e => { G.q = e.target.value; galerie(); };
     $('#imp-etat').onchange = e => { G.etat = e.target.value; galerie(); };
     $('#imp-projet').onchange = e => { G.projet = e.target.value; galerie(); };
     $('#imp-fimp').onchange = e => { G.imp = e.target.value; galerie(); };
+    $('#imp-client').onchange = e => { G.client = e.target.value; galerie(); };
     $('#imp-prep').onclick = () => preparer();
     PP()?.brancher($('#imp-gal'), (j, fi) => S.fichiers.find(x => x.job === j && x.fichier === fi)?.nom);
     $('#imp-gal').oncontextmenu = e => {                 // clic droit : "Imprimer..." la ou les cartes choisies
@@ -195,6 +200,7 @@ function fichiers() {
       window.__IMPRIMER.menuContextuel(e, [{ libelle: fs.length > 1 ? `Imprimer ces ${fs.length} fichiers…` : 'Imprimer…', action: () => window.__IMPRIMER.imprimerFichiers(fs) }]);
     };
     $('#imp-gal').onclick = e => {
+      const cb = e.target.closest('[data-cli]'); if (cb) { changerClient(cb.dataset.cli); return; }
       const c = e.target.closest('.imp-fc'); if (!c || e.target.closest('[data-ppb]')) return;
       const k = c.dataset.k;
       if (e.ctrlKey || e.metaKey) G.sel = G.sel.includes(k) ? G.sel.filter(x => x !== k) : [...G.sel, k];
@@ -203,6 +209,8 @@ function fichiers() {
     };
   }
   $('#imp-projet').innerHTML = '<option value="">Tous les projets</option>' + projets.map(([k, n]) => `<option value="${esc(k)}" ${k === G.projet ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  const clients = [...new Set(S.fichiers.filter(f => f.client || f.entreprise).map(f => (f.client || '') + ' · ' + (f.entreprise || '')))].sort();
+  $('#imp-client').innerHTML = '<option value="">Tous les clients</option>' + clients.map(c => `<option value="${esc(c)}" ${c === G.client ? 'selected' : ''}>${esc(c.replace(/^ · | · $/g, ''))}</option>`).join('');
   $('#imp-fimp').innerHTML = '<option value="">Toutes imprimantes</option>' + S.imprimantes.map(i => `<option value="${i.id}" ${i.id === G.imp ? 'selected' : ''}>Compatible ${esc(i.nom)}</option>`).join('');
   const avant = $('#imp-i').value;
   $('#imp-i').innerHTML = actives.length ? actives.map(i => `<option value="${i.id}" ${i.id === avant ? 'selected' : ''}>${esc(i.nom)}</option>`).join('') : '<option value="">aucune connexion active</option>';
@@ -211,7 +219,7 @@ function fichiers() {
 
 function galerie() {
   const L = filtres(S.fichiers), dernier = S.fichiers[0];
-  const filtre = G.q || G.etat !== 'tous' || G.projet || G.imp;
+  const filtre = G.q || G.etat !== 'tous' || G.projet || G.imp || G.client;
   const vedette = !filtre && dernier ? carte(dernier, true) : '';
   const reste = (vedette ? L.filter(f => f !== dernier) : L).map(f => carte(f, false)).join('');
   $('#imp-gal').innerHTML = vedette + reste || '<p class="mute">Aucun fichier ne correspond.</p>';
@@ -266,7 +274,7 @@ async function preparer(opts = {}) {
 }
 
 // SUIVI DES IMPRESSIONS (remplace « Journal des envois » + « Impressions suivies ») : route /api/impression/historique
-const H = { f: { machine: '', atelier: '', produit: '', resultat: '', periode: '', q: '' }, lignes: [], total: 0, raisons: null };
+const H = { f: { machine: '', atelier: '', produit: '', client: '', resultat: '', periode: '', q: '' }, lignes: [], total: 0, raisons: null };
 const RCLS = { reussie: 'vert', a_noter: 'vert', ratee: 'rouge', annulee: 'gris', en_cours: '', inconnue: 'gris' };
 const gr = g => g == null ? '–' : Math.round(g) + ' g';
 async function journal(plus) {
@@ -274,9 +282,9 @@ async function journal(plus) {
   if (!$('#hi-liste')) {
     z.classList.remove('mute');
     z.innerHTML = `<div id="hi-chiffres" class="hi-chiffres"></div>
-      <div class="imp-outils"><input id="hi-q" type="search" placeholder="Rechercher par nom…">
+      <div class="imp-outils"><input id="hi-q" type="search" placeholder="Rechercher (nom, référence, client)…">
         <select data-hf="periode"><option value="">Toute période</option><option value="aujourdhui">Aujourd’hui</option><option value="semaine">7 derniers jours</option><option value="mois">30 derniers jours</option></select>
-        <select data-hf="machine"></select><select data-hf="atelier"></select><select data-hf="produit"></select><select data-hf="resultat"></select></div>
+        <select data-hf="machine"></select><select data-hf="atelier"></select><select data-hf="produit"></select><select data-hf="client"></select><select data-hf="resultat"></select></div>
       <table class="imp-tab hi-tab"><thead><tr><th></th><th>Fichier</th><th>Machine</th><th>Matière</th><th>Qualité</th><th>Temps prévu / réel</th><th>Grammes prévus / réels</th><th>Coût</th><th>Résultat</th><th>Note</th><th>Faits</th></tr></thead><tbody id="hi-liste"></tbody></table>
       <div id="hi-plus"></div><div id="hi-fiche"></div>`;
     let tq; $('#hi-q').oninput = e => { clearTimeout(tq); tq = setTimeout(() => { H.f.q = e.target.value; journal(); }, 250); };
@@ -295,7 +303,7 @@ async function journal(plus) {
   $('#hi-chiffres').innerHTML = `<span><b>${c.impressions}</b> impression(s) sur 7 jours</span><span>Réussite <b>${c.reussite_pct == null ? '–' : c.reussite_pct + ' %'}</b>${c.jugees ? ` <span class="mute">(${c.jugees} jugée(s))</span>` : ''}</span><span><b>${c.heures} h</b> machine</span><span><b>${c.grammes} g</b> de filament</span><span>Écart temps prévu/réel <b>${c.ecart_temps_pct == null ? '–' : (c.ecart_temps_pct > 0 ? '+' : '') + c.ecart_temps_pct + ' %'}</b></span>`;
   const opt = (k, tous, L) => { const s = $(`[data-hf="${k}"]`); s.innerHTML = `<option value="">${tous}</option>` + L.map(([v, t]) => `<option value="${esc(v)}" ${v === H.f[k] ? 'selected' : ''}>${esc(t)}</option>`).join(''); };
   opt('machine', 'Toutes machines', r.choix.machines); opt('atelier', 'Tous ateliers', r.choix.ateliers.map(a => [a, a]));
-  opt('produit', 'Tous produits', r.choix.produits.map(a => [a, a])); opt('resultat', 'Tous résultats', Object.entries(r.choix.resultats));
+  opt('produit', 'Tous produits', r.choix.produits.map(a => [a, a])); opt('client', 'Tous clients', (r.choix.clients || []).map(a => [a, a])); opt('resultat', 'Tous résultats', Object.entries(r.choix.resultats));
   $('#hi-liste').innerHTML = H.lignes.length ? H.lignes.map(ligne).join('') : `<tr><td colspan="11" class="mute">${Object.values(H.f).some(Boolean) ? 'Aucune impression ne correspond.' : 'Aucune impression lancée depuis l’application pour l’instant.'}</td></tr>`;
   $('#hi-plus').innerHTML = H.lignes.length < H.total ? `<button id="hi-more">Afficher plus (${H.total - H.lignes.length} restantes)</button>` : '';
   if ($('#hi-more')) $('#hi-more').onclick = () => journal(true);
@@ -310,11 +318,17 @@ function ligne(x) {
   const note = x.note ? '★'.repeat(x.note) + '☆'.repeat(5 - x.note) : x.a_noter ? `<span class="hi-noter" title="Noter en un clic (réussie)">${[1, 2, 3, 4, 5].map(n => `<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="${n}">${n}★</button>`).join('')}<button class="rt-lien" data-cid="${esc(x.collecte_id)}" data-note="ratee">Ratée</button></span>` : '–';
   const faits = [x.calibration ? 'calibration' : '', x.pauses ? `${x.pauses} pause(s)` : '', x.changements_couleur ? `${x.changements_couleur} chgt couleur` : '', x.ejection ? 'éjection' : ''].filter(Boolean).join(', ') || '–';
   return `<tr data-id="${esc(x.id)}" style="cursor:pointer" title="Voir la fiche détaillée">
-    <td>${mini(x)}</td><td><b>${esc(x.nom)}</b><br><span class="mute">${esc(x.date || '')}${x.produit ? ' · ' + esc(x.produit) : ''}</span></td>
+    <td>${mini(x)}</td><td><b>${esc(x.nom)}</b><br><span class="mute">${esc(x.date || '')}${x.produit ? ' · ' + esc(x.produit) : ''}${x.reference ? ' · ' + esc(x.reference) : ''}</span></td>
     <td>${esc(x.imprimante_nom || '')}${x.atelier ? `<br><span class="mute">${esc(x.atelier)}</span>` : ''}</td>
     <td>${x.couleurs.map(c => `<i class="imp-pt" style="background:${esc(c)}"></i>`).join('')} ${esc(x.matiere || '')}</td><td>${esc(x.qualite || '–')}</td>
     <td>${hm(x.temps_prevu_s)} / <b>${hm(x.temps_reel_s)}</b></td><td>${gr(x.grammes_prevus)} / <b>${gr(x.grammes_reels)}</b></td>
     <td>${x.cout == null ? '–' : x.cout.toFixed(2) + ' €'}</td><td><span class="imp-pas ${RCLS[x.resultat] || ''}">${esc(res)}</span></td><td>${note}</td><td class="mute">${esc(faits)}</td></tr>`;
+}
+async function changerClient(job) {            // client / entreprise d'une piece (reference gardee) ; rend true si change
+  const f = S.fichiers.find(x => x.job === job) || {};
+  const c = prompt('Client (nom) :', f.client || ''); if (c == null) return false;
+  const e = prompt('Entreprise :', f.entreprise || ''); if (e == null) return false;
+  try { await api('/api/references/client', { job, client: c, entreprise: e }); toast('Client enregistré.'); S.fichiers = await api('/api/impression/fichiers'); fichiers(); journal(); return true; } catch (er) { toast(er.message); return false; }
 }
 async function noter(cid, n) {
   let corps;
@@ -332,6 +346,7 @@ async function fiche(id) {
   const h = t => t ? new Date(t * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' }) : '';
   const regl = Object.entries({ ...d.reglages, ...d.options }).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
   z.innerHTML = `<div class="imp-recap"><button class="imp2-x" style="float:right" id="hi-x">✕</button><h3>${esc(d.nom)} · ${esc(d.imprimante_nom || '')}</h3>
+    ${d.reference ? `<p><b>${esc(d.reference)}</b> · Client : ${esc([d.client, d.entreprise].filter(Boolean).join(' · ') || '—')} ${d.job ? `<button class="rt-lien" id="hi-cli">Modifier le client</button>` : ''}</p>` : ''}
     <p>${esc(d.resultat_txt)} · ${hm(d.temps_prevu_s)} prévu / ${hm(d.temps_reel_s)} réel · ${gr(d.grammes_prevus)} prévus / ${gr(d.grammes_reels)} réels${d.cout != null ? ` · ${d.cout.toFixed(2)} €` : ''}</p>
     <h4>Chronologie</h4><ol>${d.chronologie.map(c => `<li><span class="mute">${esc(h(c.t))}</span> <b>${esc(c.etape)}</b>${c.texte ? ' : ' + esc(c.texte) : ''}</li>`).join('') || '<li class="mute">rien au journal</li>'}</ol>
     ${regl.length ? `<h4>Réglages utilisés</h4><p>${regl.map(([k, v]) => `${esc(k)} = <b>${esc(v)}</b>`).join(' · ')}</p>` : ''}
@@ -339,6 +354,7 @@ async function fiche(id) {
     <details><summary>Journal brut (${d.journal.length})</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(d.journal.map(e => JSON.stringify(e)).join('\n'))}</pre></details>
     <div class="ec-actions">${d.job ? '<button class="primary" id="hi-reimp">Réimprimer pareil</button>' : ''}${d.job && PP() ? '<button id="hi-bout">Ajouter à la boutique</button>' : ''}</div></div>`;
   $('#hi-x').onclick = () => { z.innerHTML = ''; };
+  if ($('#hi-cli')) $('#hi-cli').onclick = async () => { if (await changerClient(d.job)) fiche(id); };
   if ($('#hi-bout')) $('#hi-bout').onclick = () => PP().boutique(d.job, d.fichier, d.nom);
   if ($('#hi-reimp')) $('#hi-reimp').onclick = () => {        // repasse par la verification + confirmation habituelles
     const k = d.job + '/' + d.fichier;

@@ -174,7 +174,7 @@ def monter(app, ctx):
         return appel(svc.commande, iid, "reprendre", c.confirme)
 
     @app.get("/api/impression/fichiers", dependencies=garde)
-    def imp_fichiers(n: int = 200):
+    def imp_fichiers(n: int = 200, q: str = "", client: str = ""):
         """Galerie : fichiers deja tranches (G-code K2 SE, .gcode.3mf Bambu) dans sortie/jobs, du plus recent au plus
         ancien, avec matiere, temps, grammes, projet, imprimantes compatibles et « deja imprime » (journal). Les grammes
         d'un G-code Cura sont calcules en arriere-plan (cache partage avec Ary) et arrivent au rechargement suivant."""
@@ -184,6 +184,11 @@ def monter(app, ctx):
         except Exception:
             bobines = []
         cartes = galerie.lister(ctx.JOBS_DIR, svc.journal.lire(2000), bobines, n)
+        try:                                   # reference + client + nom lisible ; job sans reference : migration a la volee
+            from atelier.impression import references as REF
+            cartes = REF.filtrer_cartes(REF.completer_cartes(REF.registre(ctx.DATA), ctx.JOBS_DIR, cartes), q, client)
+        except Exception:
+            pass
         manquants = galerie.grammes_a_calculer(ctx.JOBS_DIR, cartes)
         if manquants:
             try:

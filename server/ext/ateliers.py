@@ -159,8 +159,13 @@ def monter(app, ctx):
             jd = ctx.JOBS_DIR
             if jd.exists():
                 fichiers = [f for f in jd.glob("*/*") if f.suffix.lower() in (".stl", ".3mf")]
+                from atelier.impression import references as REF
                 for f in sorted(fichiers, key=lambda f: -f.stat().st_mtime)[:200]:
-                    out.append({"id": f"job:{f.parent.name}/{f.name}", "nom": f.stem, "projet": f.parent.name,
+                    mj = REF.lire_job(f.parent)              # reference + client de la piece (deja attribues)
+                    ref = mj.get("reference") or ""
+                    out.append({"id": f"job:{f.parent.name}/{f.name}", "nom": f"{ref} {f.stem}".strip(),
+                                "projet": REF.nom_lisible(mj) if ref else f.parent.name, "reference": ref,
+                                "client": " · ".join(x for x in (mj.get("client"), mj.get("entreprise")) if x),
                                 "type": "Plateau / fichier généré"})
             return {"sources": out, "machines": [m for m in M.fiche(DATA, M.NICO).get("machines_manuelles") or []],
                     "capacites": M.CAPACITES}
@@ -198,7 +203,14 @@ def monter(app, ctx):
             for x in p.get("lignes") or []:
                 if not isinstance(x, dict):
                     continue
-                lignes.append({**x, "chemin": chemin_source(str(x.get("source") or ""))})
+                ch = chemin_source(str(x.get("source") or ""))
+                plus = {}
+                if str(x.get("source") or "").startswith("job:"):        # reference + client suivent la piece chez Nico
+                    from atelier.impression import references as REF
+                    mj = REF.lire_job(ch.parent)
+                    plus = {"reference": mj.get("reference") or "",
+                            "client": " · ".join(v for v in (mj.get("client"), mj.get("entreprise")) if v)}
+                lignes.append({**plus, **x, "chemin": ch})
             loc = local()
             exp = M.fiche(DATA, loc)
             res = E.generer(sortie_nico, lignes, exp, M.fiche(DATA, M.NICO), p.get("reference"),

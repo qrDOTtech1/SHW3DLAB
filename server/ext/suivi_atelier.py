@@ -90,10 +90,17 @@ def monter(app, ctx):
     svc.apres_lancement.append(apres_lancement)
     svc.apres_etat.append(lambda imp, e, pilote: suivi.observer(imp, e, pilote))
 
+    def _refs(cartes):                          # reference + client + nom lisible (atelier/impression/references.py)
+        try:
+            from atelier.impression import references as REF
+            return REF.completer_cartes(REF.registre(ctx.DATA), svc.jobs_dir, cartes)
+        except Exception:
+            return cartes
+
     # ------------------------------------------------------------ prix des pieces
     def cartes_de(cles):
         d = ctx.lire()
-        tout = galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500)
+        tout = _refs(galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500))
         index = {(c["job"], c["fichier"]): c for c in tout}
         return d, [(k, index.get(k)) for k in cles]
 
@@ -175,6 +182,12 @@ def monter(app, ctx):
                 raise HTTPException(409, str(e))
             except (ValueError, KeyError) as e:
                 raise HTTPException(400, str(e))
+            if c.get("reference"):                     # la reference de la piece suit la fiche boutique et le candidat
+                extra = {"reference": c["reference"], "client": c.get("client") or "", "entreprise": c.get("entreprise") or ""}
+                for x in (r.get("fiche"), (rent.get("candidats") or {}).get(r.get("candidat"))):
+                    if isinstance(x, dict):
+                        x.update(extra)
+                r.update(extra)
             ctx.ecrire(d)
         return ctx.pur(r)
 
@@ -248,7 +261,7 @@ def monter(app, ctx):
             ateliers = {}
         col = getattr(ctx, "collecte", None)
         try:
-            cartes = galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500)
+            cartes = _refs(galerie.lister(svc.jobs_dir, svc.journal.lire(2000), d.get("bobines") or [], 500))
         except Exception:
             cartes = []
         return H, H.construire(svc.journal.lire(2000), suivi._lire(), col.tout() if col else [], cartes, d, ateliers)
@@ -256,15 +269,16 @@ def monter(app, ctx):
     @app.get("/api/impression/historique", dependencies=garde)
     def historique(n: int = 30, depuis: int = 0, machine: str | None = None, atelier: str | None = None,
                    produit: str | None = None, resultat: str | None = None, periode: str | None = None,
-                   q: str | None = None):
+                   q: str | None = None, client: str | None = None):
         H, tout = historique_lignes()
-        L = H.filtrer(tout, machine, atelier, produit, resultat, periode, q)
+        L = H.filtrer(tout, machine, atelier, produit, resultat, periode, q, client=client)
         n, depuis = max(1, min(int(n), 200)), max(0, int(depuis))
         return ctx.pur({"chiffres": H.chiffres(tout), "total": len(L), "depuis": depuis,
                         "lignes": [H.publique(x) for x in L[depuis:depuis + n]],
                         "choix": {"machines": sorted({(x["imprimante"], x["imprimante_nom"]) for x in tout if x["imprimante"]}),
                                   "ateliers": sorted({x["atelier"] for x in tout if x["atelier"]}),
                                   "produits": sorted({x["produit"] for x in tout if x["produit"]}),
+                                  "clients": sorted({x.get("client") for x in tout if x.get("client")}),
                                   "resultats": H.RESULTATS}})
 
     @app.get("/api/impression/historique/{hid}", dependencies=garde)
