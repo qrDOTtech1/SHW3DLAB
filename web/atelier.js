@@ -579,7 +579,7 @@ function ouvrirShop() {
     <label style="grid-template-columns:62px 1fr 26px"><span>Versions</span><input type="range" min="1" max="7" value="${SH.n}" data-n><b data-vn>${SH.n}</b></label>
     <div class="at-seg">${FONDS.map(([n, c]) => `<button data-fond="${c}" title="${n}" style="background:${c};color:${c === '#16181d' ? '#fff' : '#14171d'}">${n}</button>`).join('')}</div>
     <label style="grid-template-columns:18px 1fr"><input type="checkbox" data-t><span>Plateau tournant</span></label>
-    <div class="act"><button class="ok" data-photo>Photo pour l’annonce</button></div>
+    <div class="act"><button class="ok" data-photo title="Images produit HD (trois quarts, face, dessus, détail) à copier ou enregistrer">Générer image store</button></div>
     <small style="color:#8b919c">Les versions n’existent que dans cette vue : ton projet ne change pas. Formes : pour les modèles issus d’un générateur.</small></div>`);
   document.body.appendChild(d);
   d.addEventListener('click', e => {
@@ -603,9 +603,11 @@ function fermerShop() {
   $('#at-shop')?.remove(); I().selectionner(C().sel); annonceShop();
 }
 function photoShop() {
-  const { ren, scene, cam } = I(); ren.render(scene, cam);
-  const a = document.createElement('a'); a.download = `shop_${Date.now()}.png`; a.href = ren.domElement.toDataURL('image/png'); a.click();
-  toast('Photo enregistrée. Vendue d’avance. Probablement.');
+  // images store : la pièce réelle (sélection ou toute la scène), couleurs des bobines, rendu HD côté serveur
+  const sel = (C().sel.length ? C().sel : C().objets).filter(o => !o.trou && o.fichier);
+  const objets = sel.map(o => { o.mesh.updateMatrixWorld(); return { fichier: o.fichier, matrice: o.mesh.matrixWorld.toArray(), bobine: o.bobine, trou: false }; });
+  if (!window.__RB) return toast('Module d’images store pas encore chargé, réessaie dans une seconde.');
+  window.__RB.fenetre(objets, sel.map(o => o.mesh), sel[0]?.nom || 'piece');
 }
 
 // ------------------------------------------------------------------ PETITES VANNES : discretes, rares, jamais sur le chemin
