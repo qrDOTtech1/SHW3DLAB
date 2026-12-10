@@ -248,6 +248,13 @@ def routes():
         assert mach(a5)["compatible"], mach(a5)
         assert any("incrust" in w for w in mach(a5)["avertissements"]), mach(a5)
         INCRUSTE = inc_objs
+        # pieces ETALEES dans la scene (plus larges que le plateau) : rangement automatique, assemblages gardes
+        I_ = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; T_ = I_[:12] + [250, 0, 0, 1]
+        loin = [{"fichier": base_id, "nom": "carte A", "bobine": "b1", "matrice": I_}, {"fichier": deco_id, "nom": "decor A", "bobine": "b2", "matrice": I_},
+                {"fichier": base_id, "nom": "carte B", "bobine": "b1", "matrice": T_}, {"fichier": deco_id, "nom": "decor B", "bobine": "b2", "matrice": T_}]
+        a6 = c.post("/api/imprimer/analyser", json={"objets": loin}).json()
+        assert a6.get("rangement") and "rangée" in a6["rangement"] and mach(a6)["compatible"], (a6.get("rangement"), mach(a6))
+        assert max(a6["traits"]["dimensions_mm"][:2]) < 214, a6["traits"]
         # trop grand
         big = os.urandom(6).hex()
         trimesh.creation.box([300, 20, 20]).export(c3d / f"{big}.stl")

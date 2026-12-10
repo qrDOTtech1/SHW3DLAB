@@ -99,6 +99,7 @@ function rendreAnalyse(z) {
   z.innerHTML = `
     <p class="mute">${a.pieces.length} pièce(s) · ${t.dimensions_mm.map(Math.round).join(' × ')} mm · ${t.volume_cm3} cm³
       · surplombs ${t.surplombs_cm2} cm² · paroi mini ${t.epaisseur_min_mm ?? '?'} mm · ${a.couleurs} couleur(s)</p>
+    ${a.rangement ? `<p class="imp-av">🧩 ${esc(a.rangement)}</p>` : ''}
     <div class="imp2-ligne"><label>Usage de la pièce <select id="imp2-f">${Object.entries(FONCTIONS).map(([k, v]) => `<option value="${k}" ${k === F.fonction ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       ${a.modele ? `<span class="mute" title="${esc(a.modele.raison)}">Réglages : ${a.modele.actif ? 'modèle appris (' + a.modele.moteur + ')' : `règles (${a.modele.n}/${a.modele.seuil} impressions notées)`}</span>` : ''}</div>
     <h3>Machines</h3>

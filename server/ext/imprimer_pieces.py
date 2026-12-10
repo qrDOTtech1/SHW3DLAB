@@ -187,6 +187,55 @@ def monter(app, ctx):
             out["entretien"] = None
         return out
 
+    def arranger(ms):
+        """Pieces etalees dans la scene (plus larges que le plateau) : rangement AUTOMATIQUE sur le plateau. Les pieces
+        qui se chevauchent en XY (carte + son decor, corps + details) restent un seul bloc, a la meme hauteur relative.
+        Si la disposition de la scene tient deja, rien ne bouge. -> (ms, tout, note)."""
+        import numpy as np
+        import trimesh
+        from atelier.noyau.emballage import ranger
+        tout = trimesh.util.concatenate(ms)
+        vols = [reg.MODELES.get(i.get("modele"), {}).get("volume_mm") for i in svc.liste()]
+        vols = [v for v in vols if v] or [[220, 215, 245]]
+        W, H = min(v[0] for v in vols) - 6, min(v[1] for v in vols) - 6
+        ext = tout.extents
+        if sorted(ext[:2]) <= sorted([W, H]) and ext[0] <= max(W, H) and ext[1] <= max(W, H):
+            return ms, tout, None
+        # groupes : chevauchement des emprises XY (union-find)
+        n, par = len(ms), list(range(len(ms)))
+        def chef(i):
+            while par[i] != i:
+                par[i] = par[par[i]]
+                i = par[i]
+            return i
+        bb = [m.bounds for m in ms]
+        for i in range(n):
+            for k in range(i + 1, n):
+                if bb[i][0][0] < bb[k][1][0] and bb[k][0][0] < bb[i][1][0] and bb[i][0][1] < bb[k][1][1] and bb[k][0][1] < bb[i][1][1]:
+                    par[chef(i)] = chef(k)
+        groupes = {}
+        for i in range(n):
+            groupes.setdefault(chef(i), []).append(i)
+        gl = list(groupes.values())
+        gm = [trimesh.util.concatenate([ms[i] for i in g]) for g in gl]
+        try:
+            poses, _nb = ranger(gm, W, H, 4.0)
+        except ValueError as e:
+            return ms, tout, f"rangement automatique impossible : {e}"
+        if any(p is None or p[0] != 0 for p in poses):
+            return ms, tout, f"les pièces ne tiennent pas sur un seul plateau ({len(gl)} bloc(s)) : imprime-les en plusieurs fois"
+        out = list(ms)
+        for g, gmesh, (_, rot, dx, dy) in zip(gl, gm, poses):
+            T = trimesh.transformations.rotation_matrix(np.radians(rot), [0, 0, 1])
+            zmin = float(gmesh.bounds[0][2])
+            for i in g:
+                m = ms[i].copy()
+                m.apply_transform(T)
+                m.apply_translation([dx, dy, -zmin])
+                out[i] = m
+        tout = trimesh.util.concatenate(out)
+        return out, tout, f"{n} pièce(s) rangée(s) automatiquement sur le plateau ({len(gl)} bloc(s), assemblages gardés)"
+
     def empilement(objs, ms, cols, z0: float):
         """Couleurs empilees par HAUTEUR (ex : carte noire 0-2,2 mm, decor blanc pose dessus 2,2-2,6 mm) : une machine
         sans changeur les fait par changement MANUEL a chaque hauteur. Rend la liste des changements (z au plateau, de,
@@ -444,6 +493,7 @@ def monter(app, ctx):
                 raise ValueError(f"fonction inconnue : {d.fonction}")
             with ctx.cao:
                 objs, ms, tout = pieces(d)
+                ms, tout, note_rang = arranger(ms)
                 traits = R.mesurer(tout)
                 pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
             d.indices = indices_de(d, objs)
@@ -494,7 +544,7 @@ def monter(app, ctx):
                 lancement = apercu_lancement(choisie, traits, q, d.qualite)
             except Exception:
                 lancement = None
-            return {"lancement": lancement,
+            return {"lancement": lancement, "rangement": note_rang,
                     "pieces": [{"index": i, "nom": o.nom or f"pièce {i + 1}", "bobine": cols[i]} for i, o in enumerate(objs)],
                     "traits": traits, "machines": mach, "imprimante": choisie["imprimante"]["id"] if choisie else None,
                     "qualites": q, "modele": mdl, "stock": stock_l, "couleurs": n_coul,
@@ -512,6 +562,9 @@ def monter(app, ctx):
             if n:
                 tout = trimesh.util.concatenate(ms)
                 j["log"].append(f"{n} pièce(s) NFC régénérée(s) en couches de {couche:.2f} mm (logement et pause calés)")
+        ms, tout, note_rang = arranger(ms)
+        if note_rang:
+            j["log"].append(note_rang)
         traits = R.mesurer(tout)
         pauses = pauses_de(objs, ms, float(tout.bounds[0][2]))
         d.indices = indices_de(d, objs)
@@ -775,7 +828,8 @@ def monter(app, ctx):
             plats = []
         if plats:
             base = re.sub(r"\.gcode(\.3mf)?$", "", fichier)
-            p = next((x for x in plats if base.startswith(str(x.get("id")) + "_") or base == str(x.get("id"))), None)
+            # « b1_1_rapide » ou, renomme avec la reference, « Porte-cles-…_SHW-S-0001_b1_1_rapide »
+            p = next((x for x in plats if re.search(r"(?:^|_)" + re.escape(str(x.get("id"))) + r"(?:_[a-z]+)?$", base)), None)
             if p is None and len(plats) == 1:
                 p = plats[0]
             if p:

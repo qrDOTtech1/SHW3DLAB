@@ -195,7 +195,12 @@ function fichiers() {
     $('#imp-fimp').onchange = e => { G.imp = e.target.value; galerie(); };
     $('#imp-client').onchange = e => { G.client = e.target.value; galerie(); };
     $('#imp-prep').onclick = () => preparer();
-    $('#imp-qual').onclick = () => { const f = S.fichiers.find(x => cle(x) === G.sel[0]); if (!f) { $('#imp-qualz').innerHTML = '<div class="mute">Choisis un fichier dans la galerie.</div>'; return; } carteQualiteFichier($('#imp-qualz'), f.job, f.fichier, f.nom); };
+    $('#imp-qual').onclick = () => {                     // une carte Qualité / Retrancher PAR fichier choisi
+      const fs = G.sel.map(k => S.fichiers.find(x => cle(x) === k)).filter(Boolean), z = $('#imp-qualz');
+      if (!fs.length) { z.innerHTML = '<div class="mute">Choisis un fichier dans la galerie.</div>'; return; }
+      z.innerHTML = fs.map((f, i) => `<div class="imp-qualf"><b>${esc(f.nom || f.fichier)}</b><div data-qf="${i}"></div></div>`).join('');
+      fs.forEach((f, i) => carteQualiteFichier(z.querySelector(`[data-qf="${i}"]`), f.job, f.fichier, f.nom));
+    };
     PP()?.brancher($('#imp-gal'), (j, fi) => S.fichiers.find(x => x.job === j && x.fichier === fi)?.nom);
     $('#imp-gal').oncontextmenu = e => {                 // clic droit : "Imprimer..." la ou les cartes choisies
       const c = e.target.closest('.imp-fc'); if (!c || !window.__IMPRIMER) return;
