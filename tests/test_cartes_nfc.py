@@ -734,8 +734,17 @@ def test_revue():
     check("QR plus grand que la face : pas genere (ni reduit ni rogne) + remarque", "qr" not in inf and _rem(inf, "ne tient pas"),
           str(inf.get("qr")))
     # --- texte trop fin : signale, jamais efface en silence
-    ms, inf, _ = _gen({"objet": "carte", "texte_taille": 1.2})
-    check("texte plus fin que la buse : chaque ligne effacee est signalee", _rem(inf, "effacée"), inf["remarques"][:2])
+    ms, inf, _ = _gen({"objet": "carte", "texte_taille": 1.2, "texte_ratio": 0.3})
+    caps = [t["capitales_mm"] for t in inf["texte"]]
+    check("texte demande minuscule : remonte a une taille lisible (nom >= 4 mm, lignes >= 3 mm)",
+          caps[0] >= 4.0 - 1e-6 and min(caps) >= 3.0 - 1e-6, str(caps))
+    ms, inf, _ = _gen({"objet": "carte", "police": "georgia_gras", "texte_taille": 3.0, "texte_lignes": 1})
+    check("police a empattements : nom impose a >= 6 mm (aucun trait perdu)", inf["texte"][0]["capitales_mm"] >= 6.0 - 1e-6
+          and not _rem(inf, "incomplets"), str(inf["texte"]))
+    ms, inf, _ = _gen({"objet": "carte", "nom": "Steven Franco Steven Franco Steven Franco", "texte_lignes": 1,
+                       "texte_taille": 5.0})
+    check("nom trop long : jamais reduit sous 4 mm, remarque claire", inf["texte"][0]["capitales_mm"] >= 4.0 - 1e-6
+          and _rem(inf, "lisible"), inf["remarques"][:1])
     # --- motif nettoye : pas d'ilot ni de lame plus fins que la buse
     for mot, rendu in (("alveoles", "relief"), ("voronoi", "grave"), ("bruit", "relief")):
         ms, inf, _ = _gen({"objet": "carte", "motif": mot, "motif_taille": 2.5, "motif_rendu": rendu, "couleurs": "une",

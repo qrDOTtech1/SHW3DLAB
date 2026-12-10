@@ -102,6 +102,11 @@ COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Stand
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
+CAP_MIN = 3.0                # capitales des lignes secondaires (et de la phrase sous l'icone) : jamais moins (lisible)
+CAP_NOM_MIN = 4.0            # capitales du nom : jamais moins
+POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5, "constantia_gras": 6.0,
+              "cambria_gras": 5.0, "lobster": 4.5, "gabriola": 6.0, "script": 5.0, "manuscrite": 5.0}
+# polices a traits fins (empattements, calligraphie) : capitales mini pour qu'aucun trait ne disparaisse (mesure)
 ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : elles s'appuient toujours sur le dossier
 
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
@@ -113,7 +118,7 @@ COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
 }
 _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
     "logo_dx": 0.0, "logo_dy": 0.0, "texte_dx": 0.0, "texte_dy": 0.0, "qr": 0, "qr_dx": 0.0, "qr_dy": 0.0,
-    "qr_rendu": "grave", "icone_dx": 0.0, "icone_dy": 0.0, "icone_rendu": "grave", "texte_ratio": 0.55,
+    "qr_rendu": "grave", "icone_dx": 0.0, "icone_dy": 0.0, "icone_rendu": "grave", "texte_ratio": 0.62,
     "interligne": 0.8, "motif": "aucun", "motif_zone": "fond", "motif_rendu": "grave", "motif_taille": 5.0,
     "motif_rotation": 0.0, "motif_profondeur": 0.3, "cadre": "aucun", "cadre_largeur": 1.0, "nfc_x": 0.0, "nfc_y": 0.0,
     "logo_picto": "", "texte_filet": 0, "texte_angle": 0, "bande": "aucune", "bande_taille": 12.0, "bande_rendu": "relief",
@@ -122,7 +127,7 @@ DEFAUTS = {
     "carte": {**_ELEMENTS, "format": "eu", "orientation": "paysage", "largeur": 85.0, "hauteur": 55.0, "coins": 3.0,
               "epaisseur": 1.8, "bord": "chanfrein", "trou": "aucun", "marge": 3.5,
               "logo_face": "recto", "logo_pos": "g", "logo_taille": 26.0, "logo_rendu": "relief",
-              "texte_lignes": 3, "texte_face": "recto", "texte_pos": "d", "texte_taille": 4.2, "texte_align": "gauche",
+              "texte_lignes": 3, "texte_face": "recto", "texte_pos": "d", "texte_taille": 5.0, "texte_align": "gauche",
               "texte_rendu": "relief", "qr_face": "verso", "qr_pos": "d", "qr_taille": 24.0,
               "icone": "verso", "icone_pos": "pastille", "icone_taille": 13.0, "appel": "Approchez votre téléphone",
               "motif_face": "recto", "relief": 0.4, "gravure": 0.4},
@@ -461,7 +466,12 @@ def _ligne(texte, police, h_cap):
         return Polygon()
     k = h_cap / _capitale(chemin)
     u = affinity.scale(unary_union(formes).buffer(0), k, k, origin=(0, 0))
-    return _propre(u, 0.2, 0.05)
+    net = _propre(u, 0.2, 0.05)
+    _PERTE[(texte, police, h_cap)] = 1.0 - net.area / u.area if u.area > 0 else 0.0
+    return net
+
+
+_PERTE = {}   # part des traits perdus au nettoyage (trop fins pour la buse), par ligne
 
 
 def _bloc_texte(q):
@@ -471,8 +481,9 @@ def _bloc_texte(q):
     for i, t in enumerate(textes):
         if not t:
             continue
-        h = q["texte_taille"] * (1.0 if i == 0 else q["texte_ratio"])
         pol = q["police"] if i == 0 else q["police2"]
+        h = max(CAP_NOM_MIN if i == 0 else CAP_MIN, POLICE_MIN.get(pol, 0.0),
+                q["texte_taille"] * (1.0 if i == 0 else q["texte_ratio"]))
         if h_prec is not None:
             y -= h + q["interligne"] * h_prec + 0.35 * h_prec          # jambages de la ligne du dessus
         u = _ligne(t, pol, round(h, 3))
@@ -481,6 +492,8 @@ def _bloc_texte(q):
             continue
         lignes.append((u, y))
         info.append({"texte": t, "police": pol, "capitales_mm": round(h, 2)})
+        if _PERTE.get((t, pol, round(h, 3)), 0.0) > 0.06:    # des traits fins disparaissent : caracteres incomplets
+            perdues.append(("abime", t, pol))
         h_prec = h
     if not lignes:
         return None, None, perdues
@@ -633,7 +646,7 @@ def _icone_net(s, appel, police):
     ic = affinity.scale(_centrer(ic), k, k, origin=(0, 0))
     out, info = [ic], {"taille_mm": round(s, 1)}
     if appel:
-        h = max(2.2, s * 0.17)
+        h = max(CAP_MIN, s * 0.17)
         mots = appel.split()
         lignes = [appel]
         t = _ligne(appel, police, round(h, 3))
@@ -958,7 +971,7 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     els, info = [], {}
     det = q["couleurs"] == "details"
 
-    def poser(nom, g, face, ancre, dx, dy, rendu, h, centre=None, reduire=True):
+    def poser(nom, g, face, ancre, dx, dy, rendu, h, centre=None, reduire=True, echelle_min=0.5):
         f = faces[face]
         pl = (-pastille_monde[0], pastille_monde[1]) if f.miroir else pastille_monde
         place = lambda x: _placer(x, f.zone, "pastille", 0.0, 0.0, centre) if centre is not None \
@@ -971,8 +984,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             return 0.0
         if not zone.contains(p):                           # trop grand pour la zone : on reduit plutot que de rogner
             env = g.simplify(0.05)                         # dichotomie sur un contour leger, nettoyage une seule fois
-            if zone.contains(place(affinity.scale(env, 0.5, 0.5, origin=(0, 0)))):
-                lo, hi = 0.5, 1.0
+            emin = min(1.0, max(0.5, echelle_min))          # texte : jamais reduit sous la taille lisible
+            if emin < 1.0 and zone.contains(place(affinity.scale(env, emin, emin, origin=(0, 0)))):
+                lo, hi = emin, 1.0
                 for _ in range(7):
                     m = (lo + hi) / 2
                     lo, hi = (m, hi) if zone.contains(place(affinity.scale(env, m, m, origin=(0, 0)))) else (lo, m)
@@ -981,7 +995,14 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 p = place(gs)
                 rem.append(f"Taille {_DU[nom]} réduite à {round(echelle * 100)} % pour tenir sur le {face}.")
             else:
-                rem.append(f"{_NOMS_EL[nom].capitalize()} dépasse de la zone utile ({face}) : réduis ou déplace l'élément.")
+                if echelle_min > 0.5:
+                    rem.append(f"{_NOMS_EL[nom].capitalize()} trop long pour rester lisible ({face}) : raccourcis-le, "
+                               "enlève une ligne, ou agrandis l'objet (les lettres ne descendent pas sous 3 mm).")
+                else:
+                    rem.append(f"{_NOMS_EL[nom].capitalize()} dépasse de la zone utile ({face}) : réduis ou déplace l'élément.")
+                if emin < 1.0:
+                    p = place(_propre(affinity.scale(g, emin, emin, origin=(0, 0)), 0.2, 0.05))
+                    echelle = emin
                 p = _propre(p.intersection(f.plat.buffer(-0.6)), 0.2, 0.05)     # pas d'ilot plus fin que la buse
         if p.is_empty:
             return 1.0
@@ -1004,14 +1025,19 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     if tx is not None and q["texte_angle"]:                # texte vertical (le long d'une bande, d'un bord)
         tx = affinity.rotate(tx, q["texte_angle"], origin=(0, 0))
     for t in perdues:
-        rem.append(f"Ligne « {t} » effacée : ses traits sont plus fins que la buse à cette taille "
-                   "(agrandis le texte ou change de police).")
+        if isinstance(t, tuple):
+            rem.append(f"Ligne « {t[1]} » : des traits de la police sont trop fins pour la buse, certains caractères "
+                       "seront incomplets (prends une police plus grasse ou agrandis le texte).")
+        else:
+            rem.append(f"Ligne « {t} » effacée : ses traits sont plus fins que la buse à cette taille "
+                       "(agrandis le texte ou change de police).")
     if tx is not None:
         s = poser("texte", tx, q["texte_face"], q["texte_pos"], q["texte_dx"], q["texte_dy"], q["texte_rendu"],
-                  hauteur(q["texte_rendu"]))
+                  hauteur(q["texte_rendu"]), echelle_min=max(CAP_MIN / min(x["capitales_mm"] for x in ti),
+                                                             CAP_NOM_MIN / ti[0]["capitales_mm"]))
         info["texte"] = [{**x, "capitales_mm": round(x["capitales_mm"] * s, 2)} for x in ti]
         petit = min(x["capitales_mm"] for x in info["texte"])
-        if petit < 2.2:
+        if petit < CAP_MIN - 0.05:
             rem.append(f"Lettres de {_fr(petit, 1)} mm : à la limite de la lisibilité avec une buse de 0,4.")
     if q["qr"]:
         if not q["lien"]:
@@ -1040,12 +1066,12 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             face_ic = "recto"
             rem.append("Icône passée au recto : au verso, le logement de la pastille est ouvert.")
         s = poser("icone", g, face_ic, q["icone_pos"], q["icone_dx"], q["icone_dy"], q["icone_rendu"],
-                  hauteur(q["icone_rendu"]))
+                  hauteur(q["icone_rendu"]), echelle_min=CAP_MIN / ii["appel_capitales_mm"] if "appel_capitales_mm" in ii else 0.5)
         if s and s < 1.0:                                  # bilan aux tailles reellement imprimees
             ii["taille_mm"] = round(ii["taille_mm"] * s, 1)
             if "appel_capitales_mm" in ii:
                 ii["appel_capitales_mm"] = round(ii["appel_capitales_mm"] * s, 2)
-        if s and ii.get("appel_capitales_mm", 9) < 2.2:
+        if s and ii.get("appel_capitales_mm", 9) < CAP_MIN - 0.05:
             rem.append(f"Phrase sous l'icône en lettres de {_fr(ii['appel_capitales_mm'], 1)} mm : à la limite de la "
                        "lisibilité, raccourcis-la ou agrandis la zone.")
     # cadre (dessus seulement)
