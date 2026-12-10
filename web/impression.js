@@ -223,18 +223,22 @@ async function preparer(opts = {}) {
       ${(r.avertissements || []).map(p => `<div class="imp-av">⚠ ${esc(p)}</div>`).join('')}
       ${cal && cal.option ? `<div class="imp-calib"><label class="coche"><input type="checkbox" id="imp-calib"${cal.calibrer ? ' checked' : ''}> Calibrer le plateau avant l’impression (${cal.option === 'auto_test' ? 'auto-test K2' : 'nivellement A1'})</label>
         <div class="mute">${esc(cal.raison || '')}${cal.compte != null ? ` · ${cal.compte} calibration(s) au journal${cal.derniere ? `, dernière ${esc(cal.derniere)}` : ''}` : ''}</div></div>` : ''}
+      ${r.ejection ? `<div class="imp-calib"><label class="coche"${r.ejection.eligible ? '' : ' style="opacity:.5"'}><input type="checkbox" id="imp-eject"${r.ejection.active ? ' checked' : ''}${r.ejection.eligible || r.ejection.active ? '' : ' disabled'}> Éjecter la pièce à la fin (série)</label>
+        <div class="mute">${esc(r.ejection.raison || '')}${r.ejection.eligible ? ` · ${esc(r.ejection.consigne || '')}` : ''}</div>
+        ${r.ejection.eligible ? `<div class="mute">⚠ ${esc(r.ejection.avertissement || '')}</div>` : ''}</div>` : ''}
       ${r.entretien ? `<details class="imp-entretien"${r.entretien.a_faire.length ? ' open' : ''}><summary>🔧 Entretien${r.entretien.a_faire.length ? ` : ${r.entretien.a_faire.length} rappel(s)` : ''} · ${r.entretien.impressions} impression(s) lancée(s) sur cette machine</summary>
         ${(r.entretien.a_faire.length ? r.entretien.a_faire : r.entretien.tutos).map(x => `<div class="imp-av"><b>${esc(x.titre)}</b> <span class="mute">(toutes les ${x.tous_les} impressions${x.dans ? `, dans ${x.dans}` : ', maintenant'})</span><br>${esc(x.texte)}</div>`).join('')}</details>` : ''}
       ${r.ok ? `<label class="coche"><input type="checkbox" id="imp-vide"> J'ai vérifié : plateau vide et propre, bon filament chargé</label>
         <button class="primary" id="imp-go" disabled>Lancer l'impression</button>
         <span class="mute">confirmation valable ${r.expire_dans_s} s</span>` : ''}
       ${r.repli?.bambu_connect ? `<p class="mute">Si l'A1 refuse (mode développeur coupé) : <a href="${esc(r.repli.bambu_connect)}">ouvrir dans Bambu Connect</a> (non essayé).</p>` : ''}</div>`;
+    if ($('#imp-eject')) $('#imp-eject').onchange = e => preparer({ ...opts, ejection: e.target.checked });
     if ($('#imp-calib')) $('#imp-calib').onchange = e => preparer({ ...opts, [cal.option]: e.target.checked });
     if (r.ok) {
       $('#imp-vide').onchange = e => { $('#imp-go').disabled = !e.target.checked; };
       $('#imp-go').onclick = async () => {
         if (!confirm(`Lancer « ${r.fichier.nom} » sur ${r.imprimante.nom} ?`)) return;
-        try { const l = await api('/api/impression/lancer', { jeton: r.jeton, plateau_vide: true }); G.sel = G.sel.slice(1); z.innerHTML = `<div class="imp-recap ok"><h3>Envoyé</h3><p>${esc(l.message || 'Impression lancée.')}</p>${suite ? `<p>${suite} fichier(s) encore choisi(s). Le suivant se vérifie quand le plateau est de nouveau vide.</p><button id="imp-suiv">Vérifier le suivant</button>` : ''}</div>`; if ($('#imp-suiv')) $('#imp-suiv').onclick = () => preparer(); tester(iid); journal(); charger().catch(() => {}); }
+        try { const l = await api('/api/impression/lancer', { jeton: r.jeton, plateau_vide: true }); G.sel = G.sel.slice(1); z.innerHTML = `<div class="imp-recap ok"><h3>Envoyé</h3><p>${esc(l.message || 'Impression lancée.')}</p>${suite ? `<p>${suite} fichier(s) encore choisi(s). Le suivant se vérifie quand le plateau est de nouveau vide.${r.ejection?.active ? ' Éjection prévue : attends l’état « Terminé » de l’imprimante et regarde que le plateau est vide avant le suivant.' : ''}</p><button id="imp-suiv">Vérifier le suivant</button>` : ''}</div>`; if ($('#imp-suiv')) $('#imp-suiv').onclick = () => preparer(); tester(iid); journal(); charger().catch(() => {}); }
         catch (e) { toast(e.message); preparer(); }
       };
     }

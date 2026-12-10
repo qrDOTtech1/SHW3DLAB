@@ -30,7 +30,7 @@ from atelier.impression.pilotes.base import LIBRE, ConnexionInactive, ErreurPilo
 DUREE_JETON_S = 120.0
 A_CONFIRMER = ["Le plateau est vide et propre.", "La bonne bobine est chargée et le filament est sec.",
                "Personne ne touche à l'imprimante."]
-OPTIONS = {"commun": ("plateau", "nom"),
+OPTIONS = {"commun": ("plateau", "nom", "ejection"),
            "bambu": ("correspondance", "plateau_type", "timelapse", "nivellement", "calibrage_debit",
                      "compensation_vibrations", "inspection_couche"),
            "creality_k2": ("auto_test",)}
@@ -459,9 +459,30 @@ class Service:
         plateau = options.get("plateau", 1)
         if not isinstance(plateau, int) or isinstance(plateau, bool) or not 1 <= plateau <= 64:
             raise Refuse(400, "plateau : entier attendu")
+        # ejection automatique (serie) : jamais par defaut, eligibilite calculee depuis la geometrie du G-code
+        from atelier.impression import ejection as EJ
+        voulu_ej = options.pop("ejection", False)
+        if not isinstance(voulu_ej, bool):
+            raise Refuse(400, "option ejection : vrai ou faux attendu")
+        ej = EJ.evaluer(chemin, m["volume_mm"], plateau)
+        ej.update({"active": False, "consigne": EJ.MACHINES[m["pilote"]]["consigne"], "avertissement": EJ.AVERTISSEMENT,
+                   "incertitude": "Sens « avant = Y 0 » et attente du refroidissement jamais vérifiés sur la machine réelle."})
+        pb_ej = []
+        if voulu_ej:
+            if not ej["eligible"]:
+                pb_ej.append("éjection automatique impossible : " + ej["raison"] + " (décoche l’option)")
+            else:
+                try:
+                    chemin, _ = EJ.ecrire_copie(chemin, m["volume_mm"], m["pilote"], plateau)
+                    ej["active"] = True
+                    ej["fichier"] = chemin.name
+                except Exception as ex:
+                    pb_ej.append(f"éjection : copie du G-code impossible ({ex})")
         ctrl = controle.controler(chemin, imp["modele"], plateau)
-        problemes = list(ctrl["problemes"])
+        problemes = list(ctrl["problemes"]) + pb_ej
         avertissements = list(ctrl["avertissements"])
+        if ej["active"]:
+            avertissements += [ej["consigne"], EJ.AVERTISSEMENT]
         e = self.etat(iid, frais=True)
         if not (e.get("liaison") or {}).get("ok"):
             problemes.append("imprimante injoignable : " + ((e.get("liaison") or {}).get("message") or "état inconnu"))
@@ -487,6 +508,7 @@ class Service:
                                             calibrer=cal["calibrer"])
         problemes += pb
         avertissements += av
+        eff["ejection"] = ej["active"]
         for f in list(self.controles_preparation):     # ex. le poids restant des bobines : avertit, ne bloque pas
             try:
                 avertissements += [str(x) for x in (f(imp, job, chemin.name, detail, ctrl["resume"]) or [])]
@@ -500,7 +522,7 @@ class Service:
             "ok": not problemes, "imprimante": reg.publique(imp),
             "fichier": {"job": job, "nom": chemin.name, "type": ctrl["type"], "taille": ctrl["taille"],
                         "sha256": ctrl["sha256"], "nom_sur_imprimante": distant},
-            "controle": ctrl["resume"], "calibration": cal, "entretien": self._entretien(imp, m), "etat": e, "bobines": b, "correspondance": detail, "options": eff,
+            "controle": ctrl["resume"], "calibration": cal, "entretien": self._entretien(imp, m), "etat": e, "bobines": b, "correspondance": detail, "options": eff, "ejection": ej,
             "problemes": problemes, "avertissements": avertissements, "incertitudes": m.get("incertitudes", []),
             "a_confirmer": A_CONFIRMER, "jeton": None, "expire_dans_s": None,
         }
