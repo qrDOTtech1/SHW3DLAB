@@ -224,10 +224,16 @@
 "estimation": {},
 "temps_tranche_s": null,
 "fichier": "Carte-NFC-Steven-Franco_SHW-S-0006_piece_standard_ejection.gcode",
-"retour": null
+"retour": {
+"reussie": true,
+"raison": null,
+"note": 3,
+"temps_reel_s": null,
+"date": 1796950705.454838
+}
 }
 ],
-"date": 1796950699.087452,
+"date": 1796950705.454838,
 "poste": "SUPER",
 "version": 1
 }
