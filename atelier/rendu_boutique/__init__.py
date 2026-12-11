@@ -5,6 +5,7 @@ Contrat :
            dossier=CACHE) -> Path du PNG (mis en cache par empreinte geometrie + couleurs + vue + fond + taille)
         maillages : trimesh en mm, Z vers le haut ; le 1er = corps (couleurs[0]), les suivants = decor (couleurs[1], [2]...)
         vue       : "trois_quarts" | "face" | "dessus" | "detail" (gros plan du 3/4) | "situation" (posee sur du bois)
+                    | "dos" (piece retournee, vue de 3/4 : verso, QR code au dos)
         fond      : "blanc" (studio clair) | "transparent" (PNG RGBA, ombre douce conservee en transparence)
     moteur() -> "blender" | "interne" : Blender en ligne de commande s'il est installe (jamais installe par nous),
         sinon le rendu interne de atelier/produits/rendu_cartes.py (lancer de rayons embree, PLA mat-satine,
@@ -36,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFilter
 ICI = Path(__file__).resolve().parents[2]
 CACHE = ICI / "sortie" / "rendus_boutique"
 VUES = {"trois_quarts": "Trois quarts", "face": "Face", "dessus": "Dessus", "detail": "Détail",
-        "situation": "En situation"}
+        "situation": "En situation", "dos": "Dos"}
 VUES_DEFAUT = ("trois_quarts", "face", "dessus", "detail")
 FONDS = ("blanc", "transparent")
 BLANC = "#ffffff"
@@ -259,6 +260,7 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
            coupe_z=None, dossier: Path | None = None, finitions=None) -> Path:
     """finitions (rendu interne) : une par couleur, "pla" | "mat" | "soie" | "paillete" | ["multicolore", [#hex...]]."""
     vue = vue if vue in VUES else "trois_quarts"
+    rendu_vue = "trois_quarts" if vue == "dos" else vue
     fond = fond if fond in FONDS else "blanc"
     taille = (max(64, min(4096, int(taille[0]))), max(64, min(4096, int(taille[1]))))
     maillages = [m for m in (maillages or []) if m is not None and len(getattr(m, "faces", [])) > 0]
@@ -266,6 +268,20 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
         raise ValueError("aucun maillage à rendre")
     couleurs = [c if isinstance(c, str) and c.startswith("#") and len(c) == 7 else "#e8e3d8" for c in (couleurs or [])] or ["#e8e3d8"]
     entree = list(couleurs)
+    if vue == "dos":                                   # on retourne la piece (axe Y, sens de lecture du verso), posee a z = 0
+        import numpy as _np
+        zmax = max(float(m.bounds[1][2]) for m in maillages)
+        R = _np.diag([-1.0, 1.0, -1.0, 1.0]); R[2, 3] = zmax
+        retournes = []
+        for m in maillages:
+            m = m.copy(); m.apply_transform(R); retournes.append(m)
+        maillages = retournes
+        if coupe_z is not None:                        # changement de couleur a la hauteur : dessus et dessous s'inversent
+            coupe_z = zmax - float(coupe_z)
+            if len(couleurs) >= 2:
+                couleurs = [couleurs[1], couleurs[0]] + list(couleurs[2:])
+                if finitions and len(finitions) >= 2:
+                    finitions = [finitions[1], finitions[0]] + list(finitions[2:])
     maillages, couleurs = grouper(maillages, couleurs)
     if coupe_z is not None and len(couleurs) == len(maillages) and len(entree) > len(couleurs):
         couleurs = couleurs + [entree[len(couleurs)]]   # changement a la hauteur : le dessus prend la couleur suivante
@@ -274,16 +290,16 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
         finitions = [fmap.get(c, "pla") for c in couleurs]
     dossier = Path(dossier or CACHE)
     dossier.mkdir(parents=True, exist_ok=True)
-    cle = empreinte(maillages, couleurs, vue, fond, taille, coupe_z, finitions)
+    cle = empreinte(maillages, couleurs, rendu_vue, fond, taille, coupe_z, finitions)
     f = dossier / f"{cle}_{vue}_{fond}.png"
     if f.exists():
         return f
     img = None
     exe = trouver_blender()
     if exe:
-        img = _rendu_blender(exe, maillages, couleurs, vue, fond, taille)
+        img = _rendu_blender(exe, maillages, couleurs, rendu_vue, fond, taille)
     if img is None:
-        img = _rendu_interne(maillages, couleurs, vue, fond, taille, coupe_z, finitions)
+        img = _rendu_interne(maillages, couleurs, rendu_vue, fond, taille, coupe_z, finitions)
     tmp = f.with_suffix(".tmp.png")
     img.save(tmp, optimize=True)
     os.replace(tmp, f)

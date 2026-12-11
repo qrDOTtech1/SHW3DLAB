@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from server.ext.impression import locale
 
 CLE_ETAT = "boutique_shw3d"
-VUES = ("trois_quarts", "face", "dessus", "detail", "situation")   # toutes les vues de rendu_boutique
+VUES = ("trois_quarts", "face", "dessus", "detail", "situation", "dos")   # toutes les vues de rendu_boutique
 TAILLE = (1000, 750)
 _FIL = {"lance": False}
 
