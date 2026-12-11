@@ -169,7 +169,50 @@ def stock_pour_machine(etat: dict, iid: str | None, local: str, data: Path | Non
 
 
 # ------------------------------------------------------------------ publication / lecture des stocks
-CHAMPS_BOBINE = ("id", "nom", "marque", "matiere", "couleur", "restant_g", "initial_g", "prix_kg", "imprimante", "emplacement")
+CHAMPS_BOBINE = ("id", "nom", "marque", "matiere", "couleur", "couleurs", "restant_g", "initial_g", "prix_kg", "imprimante",
+                 "emplacement")   # couleurs : filament multicolore (bicolore rouge/noir...), couleur = teinte dominante
+
+
+# ------------------------------------------------------------------ depot de bobines pour l'atelier d'un autre poste
+# Steven saisit des bobines achetees par Hugo : elles vont dans a_importer_<atelier>.json (synchronise) et sont visibles
+# tout de suite dans stock_<atelier>.json ; le poste de l'atelier les integre a SON stock au demarrage (sans doublon).
+def deposer_bobines(data: Path, atelier: str, bobines: list, poste: str) -> list:
+    boite = dossier(data) / f"a_importer_{atelier}.json"
+    b0 = _lire(boite, {}) if isinstance(_lire(boite, {}), dict) else {}
+    deja = list(b0.get("bobines") or [])
+    ids = {x.get("id") for x in deja}
+    nouv = [{k: b.get(k) for k in CHAMPS_BOBINE if b.get(k) is not None} for b in bobines if b.get("id") not in ids]
+    _ecrire(boite, {"atelier": atelier, "depose_par": poste, "maj": time.time(), "bobines": deja + nouv,
+                    "importees": b0.get("importees") or []})
+    st = dossier(data) / f"stock_{atelier}.json"         # visibles tout de suite (lecture) avant l'import par Hugo
+    s = _lire(st, None)
+    s = s if isinstance(s, dict) else {"atelier": atelier, "poste": "(depot)", "machines": [], "bobines": []}
+    sid = {x.get("id") for x in s.get("bobines") or []}
+    s["bobines"] = list(s.get("bobines") or []) + [b for b in nouv if b["id"] not in sid]
+    s["maj"] = time.time()
+    _ecrire(st, s)
+    return nouv
+
+
+def importer_depot(data: Path, etat: dict, local: str) -> int:
+    """Au demarrage du poste de l'atelier : integre les bobines deposees pour lui (une seule fois chacune)."""
+    boite = dossier(data) / f"a_importer_{local}.json"
+    b0 = _lire(boite, None)
+    if not isinstance(b0, dict):
+        return 0
+    faites = set(b0.get("importees") or [])
+    presentes = {b.get("id") for b in etat.get("bobines") or []}
+    n = 0
+    for b in b0.get("bobines") or []:
+        if b.get("id") in faites:
+            continue
+        if b.get("id") not in presentes:
+            etat.setdefault("bobines", []).append({**b, "atelier": local})
+            n += 1
+        faites.add(b.get("id"))
+    if faites != set(b0.get("importees") or []):
+        _ecrire(boite, {**b0, "importees": sorted(x for x in faites if x)})
+    return n
 
 
 def publier_stock(data: Path, etat: dict, local: str, poste: str) -> bool:

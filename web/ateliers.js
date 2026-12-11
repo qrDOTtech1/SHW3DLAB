@@ -157,7 +157,7 @@ function listeLecture(bobs) {          // stock d'un autre atelier : lecture seu
   if (!bobs?.length) return '';
   return `<div style="overflow-x:auto"><table class="tbl at-stock"><tr><th></th><th>Matière</th><th>Marque</th><th>Restant</th><th>Prix/kg</th><th>Emplacement</th></tr>${bobs.map(b => {
     const p = 100 * (b.restant_g || 0) / (b.initial_g || 1000);
-    return `<tr><td><i class="pastille" style="background:${esc(b.couleur || '#888')}"></i> ${esc(b.nom)}</td><td>${esc(b.matiere || '')}</td><td>${marqueTxt(b.marque)}</td>
+    return `<tr><td><i class="pastille" style="background:${esc((b.couleurs || []).length > 1 ? `linear-gradient(135deg, ${b.couleurs[0]} 50%, ${b.couleurs[1]} 50%)` : (b.couleur || '#888'))}"></i> ${esc(b.nom)}</td><td>${esc(b.matiere || '')}</td><td>${marqueTxt(b.marque)}</td>
       <td>${barre(p, coulPct(p, b.couleur))} ${Math.round(b.restant_g || 0)} g</td><td>${b.prix_kg != null ? esc(b.prix_kg) + ' €' : '–'}</td><td>${badgeLieu(b)}</td></tr>`;
   }).join('')}</table></div>`;
 }
@@ -175,7 +175,7 @@ async function stockLocal(c) {
     <p class="mute">${s.bobines.length} bobine(s) · ${(s.total_g / 1000).toFixed(2).replace('.', ',')} kg · valeur ${String(s.valeur.toFixed(2)).replace('.', ',')} €</p>
     ${s.bobines.length ? `<div class="at-stock">${s.bobines.map(b => `<div data-b="${esc(b.id)}" style="border:1px solid #2a313c;border-radius:10px;padding:8px 10px;margin:6px 0${b.vide ? ';opacity:.55' : ''}">
       <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
-        <b style="min-width:160px"><i class="pastille" style="background:${esc(b.couleur || '#888')}"></i> ${esc(b.nom)}</b>
+        <b style="min-width:160px"><i class="pastille" style="background:${esc((b.couleurs || []).length > 1 ? `linear-gradient(135deg, ${b.couleurs[0]} 50%, ${b.couleurs[1]} 50%)` : (b.couleur || '#888'))}"></i> ${esc(b.nom)}</b>
         <span>${esc(b.matiere || '')}</span>
         <span>${(!b.marque || b.marque === '?') ? `<span class="mute">marque inconnue</span> <input data-marque placeholder="corriger la marque" style="width:150px">` : `${esc(b.marque)} <button class="mini" data-marque-edit title="Corriger la marque">✎</button>`}</span>
         <span>${barre(b.pct, coulPct(b.pct, b.couleur))} <b>${Math.round(b.restant_g)} g</b> <span class="mute">/ ${Math.round(b.initial_g)} g</span>${b.vide ? ' <span class="mute">vide</span>' : b.presque_vide ? ' <span class="badge bad">presque vide</span>' : ''}</span>

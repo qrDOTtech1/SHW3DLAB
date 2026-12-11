@@ -51,7 +51,9 @@ def monter(app, ctx):
         """Migration des bobines (sans perte) puis publication du stock de l'atelier du poste."""
         with ctx.verrou:
             d = ctx.lire()
-            if M.migrer_bobines(d, local()):
+            chg = M.migrer_bobines(d, local())
+            chg = M.importer_depot(DATA, d, local()) or chg   # bobines deposees pour cet atelier par l'autre poste
+            if chg:
                 ctx.ecrire(d)
         if M.publier_stock(DATA, d, local(), poste):
             partager()

@@ -220,7 +220,7 @@ def routes():
         ok(c.get("/api/ateliers/nico/envois").json()["envois"][0]["etat"] == "envoye")
         ok(c.post("/api/ateliers/nico/dossier", json={"lignes": [{"source": "job:../x/y.stl"}]}).status_code == 400)
         h = (ICI / "web" / "index.html").read_text(encoding="utf8")
-        ok('data-tab="imprimer"' not in h and 'id="tab-imprimer"' not in h and 'data-tab="atelier"' in h and 'id="plateaux-imp"' in h)
+        ok('data-tab="imprimer"' not in h and 'id="tab-imprimer"' not in h and 'data-tab="atelier"' in h and 'id="plateaux-imp"' not in h)   # ancien bloc « Plateaux préparés » supprimé : une seule fenêtre Imprimer
     finally:
         if avant is not None:
             ok(vrai.read_bytes() == avant, "le vrai data/atelier.json n'a pas bouge")
