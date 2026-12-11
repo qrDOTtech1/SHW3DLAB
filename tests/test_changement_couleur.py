@@ -57,8 +57,13 @@ def test_k2():
     check("K2 : rapport de changement manuel (noir -> blanc, purge 50 mm)", cc and cc["fait"] and cc["de"] == "PLA noir"
           and cc["vers"] == "PLA blanc" and cc["purge_mm"] >= 49, cc)
     dech = sum(-float(m.group(1)) for x in avant for m in [re.search(r"^G1 E(-[0-9.]+) F1500", x)] if m)
-    check("K2 : dechargement 75 mm par pas de 25 (Klipper : extrusion seule <= 50 mm) AVANT la PAUSE",
-          abs(dech - 75) < 1e-6 and all(abs(float(m)) <= 50 for x in l for m in re.findall(r"^G1 E(-?[0-9.]+)", x)), dech)
+    if CC.COUPE_K2:                                   # coupe automatique (macro Creality du bouton « Rétracter »)
+        check("K2 : coupe automatique du fil (" + CC.COUPE_K2 + ") AVANT la PAUSE, une seule fois, buse levee avant",
+              sum(1 for x in avant if x.split(" ;")[0].strip() == CC.COUPE_K2) == 1 and dech == 0
+              and all(abs(float(m)) <= 50 for x in l for m in re.findall(r"^G1 E(-?[0-9.]+)", x)), avant)
+    else:
+        check("K2 : dechargement 75 mm par pas de 25 (Klipper : extrusion seule <= 50 mm) AVANT la PAUSE",
+              abs(dech - 75) < 1e-6 and all(abs(float(m)) <= 50 for x in l for m in re.findall(r"^G1 E(-?[0-9.]+)", x)), dech)
     check("K2 : Z leve et buse garee avant le dechargement", any("Z au-dessus" in x for x in avant)
           and any("garee" in x for x in avant))
     check("K2 : apres la pause chauffe confirmee M109 S220 puis purge", any(x.startswith("M109 S220") for x in apres)

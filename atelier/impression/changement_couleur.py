@@ -37,6 +37,10 @@ from atelier.impression import nettoyage as NT
 
 AUTO, MANUEL = "auto", "manuel"
 MARQUE = ";ATELIER-3D COULEUR"          # ;ATELIER-3D COULEUR couche N z Z : DE -> VERS (une ligne par changement)
+# Coupe AUTOMATIQUE du fil par la macro Creality du bouton « Rétracter » de l'ecran (firmware Klipper officiel serie K2 :
+# QUIT_MATERIAL = position de coupe, coupe-fil, recul de 10 mm, tete a l'abri). Confirmee par Steven le 11/12/2026 pour
+# sa K2 SE ; si la macro manquait, Klipper arreterait l'impression -> repasser COUPE_K2 a None (dechargement par retraits).
+COUPE_K2 = "QUIT_MATERIAL"
 DECHARGE_MM = 75.0                       # retraction totale pour sortir le fil des engrenages de l'extrudeur
 PAS_DECHARGE = 25.0
 PURGE_MIN_MM, PURGE_MAX_MM = 30.0, 50.0  # nouvelle couleur poussee a la reprise
@@ -104,6 +108,13 @@ def _propre(t: str) -> str:
     return re.sub(r"[{}\[\]\r\n]", " ", str(t))
 
 
+def _decharge() -> list[str]:
+    """Sortir l'ancien fil avant la pause : coupe automatique (macro Creality) ou, a defaut, retraits longs a chaud."""
+    if COUPE_K2:
+        return ["M400", f"{COUPE_K2} ; coupe automatique du fil (bouton « Rétracter » de l'écran K2)", "M400"]
+    return [f"G1 E-{_f(PAS_DECHARGE)} F1500 ; dechargement par retraction longue a chaud"] * int(DECHARGE_MM // PAS_DECHARGE)
+
+
 def sequence_k2(et: dict, emprise, de: dict | None, vers: dict | None, temp: float | None, couche: int,
                 z_couche: float, message: str = "") -> tuple[list[str], list[str], dict]:
     """-> (lignes AVANT la commande PAUSE, lignes APRES, compte rendu). Jamais de purge sur la piece : sans couloir
@@ -129,7 +140,7 @@ def sequence_k2(et: dict, emprise, de: dict | None, vers: dict | None, temp: flo
                              "en hauteur, aucune purge automatique (pousse le nouveau fil à la main jusqu'à la bonne "
                              "couleur)")
         avant = [entete, "G90", "M83", f"G1 E-{_f(NT.RETRAIT_MM)} F2100", f"G1 Z{_f(z_trajet)} F600"]
-        avant += [f"G1 E-{_f(PAS_DECHARGE)} F1500 ; dechargement par retraction longue a chaud"] * int(DECHARGE_MM // PAS_DECHARGE)
+        avant += _decharge()
         apres = [f"{NT.DEBUT} (creality_k2_se) changement de couleur sans purge : {rapport['raison'][:60]}",
                  "G90", "M83"] + ([f"M109 S{_f(temp)} ; chauffe confirmee avant de repartir"] if temp else [])
         apres += NT._retour(et, z_trajet, 600) + [NT.FIN]
@@ -147,7 +158,7 @@ def sequence_k2(et: dict, emprise, de: dict | None, vers: dict | None, temp: flo
              f"G1 Z{_f(z_trajet)} F600 ; Z au-dessus de tout ce qui est imprime",
              f"G1 X{_f(c['x0'])} Y{_f(c['y0'])} F12000 ; buse garee au-dessus du couloir de purge (bord {c['bord']})",
              "M400"]
-    avant += [f"G1 E-{_f(PAS_DECHARGE)} F1500 ; dechargement par retraction longue a chaud"] * int(DECHARGE_MM // PAS_DECHARGE)
+    avant += _decharge()
     avant += ["M400"]
     n_pas = int(-(-rapport["purge_mm"] // PAS_PURGE))
     pas = round(rapport["purge_mm"] / n_pas, 2)
@@ -166,7 +177,7 @@ def sequence_k2(et: dict, emprise, de: dict | None, vers: dict | None, temp: flo
               f"G1 Z{_f(z_trajet)} F600"]
     apres += NT._retour(et, z_trajet, 600) + [NT.FIN]
     rapport.update({"fait": True, "purge": True, "zone": f"bord {c['bord']} du plateau ({_f(c['x0'])}, {_f(c['y0'])})",
-                    "raison": f"déchargement {_f(DECHARGE_MM)} mm, purge {_f(rapport['purge_mm'])} mm + amorce et "
+                    "raison": (f"coupe automatique du fil ({COUPE_K2})" if COUPE_K2 else f"déchargement {_f(DECHARGE_MM)} mm") + f", purge {_f(rapport['purge_mm'])} mm + amorce et "
                               f"essuyage à plus de {_f(NT.MARGE_MM)} mm de la pièce"})
     return avant, apres, rapport
 
