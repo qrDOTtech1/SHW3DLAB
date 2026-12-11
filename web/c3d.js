@@ -846,13 +846,13 @@ async function ouvrirMarquePage(cible = null) {
 // décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
 let _nfcCat = null;
 const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
-  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau'];
+  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau', 'lien_verso', 'nfc_ecran', 'appel_verso'];
 // réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
 // + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
 function _nfcModele(cat, v, cle, nouveau) {
   const m = cat.modeles[cle], o = v.objet, df = cat.defauts[o];
   const q = { ...df, ...m[o] };
-  for (const k of _NFC_IDENTITE) if (k in v) q[k] = v[k];
+  for (const k of _NFC_IDENTITE) if (k in v && !(k in m[o])) q[k] = v[k];   // sauf ce que le modèle impose
   if (v.logo === 'image' && v.logo_image) q.logo = 'image';
   const vierge = ['nom', 'ligne2', 'ligne3'].every(k => v[k] === cat.defauts.carte[k]) || Object.values(cat.modeles).some(x => x.exemple?.nom === v.nom || x.identite?.nom === v.nom);
   if (m.identite) Object.assign(q, m.identite);
@@ -906,10 +906,11 @@ async function ouvrirCartesNfc(cible = null) {
     S('nfc_modele', 'Modèle du commerce', [['', '(réglage manuel)'], ...ent(cat.pastilles)]),
     S('nfc_forme', 'Forme de la pastille', [['rond', 'Ronde'], ['carre', 'Carrée']]),
     R('nfc_taille', 'Diamètre ou côté', 8, 45, 0.5), R('nfc_epaisseur', 'Épaisseur de la pastille', 0.08, 2, 0.01), R('nfc_jeu', 'Jeu autour', 0.1, 1, 0.05),
-    S('nfc_mode', 'Intégration', [['noyee', 'Noyée (pause pendant l\'impression)'], ['dessous', 'Par dessous (autocollante, sans pause)']]),
+    S('nfc_mode', 'Intégration', ent(cat.modes_nfc || { noyee: 'Noyée', dessous: 'Par dessous' })),
+    R('nfc_ecran', 'Écran ferrite + alu + ferrite (épaisseur)', 0, 3, 0.05),
     R('nfc_plafond', 'Plastique au-dessus (lecture)', 0.4, 3, 0.1), R('nfc_x', 'Position X de la pastille', -60, 60, 0.5), R('nfc_y', 'Position Y de la pastille', -60, 60, 0.5),
     S('couche', 'Hauteur de couche (cale la pause)', cat.couches.map(c => [String(c), fr(c) + ' mm'])),
-    T('lien', 'Lien à écrire dans la pastille (et le QR)'),
+    T('lien', 'Lien à écrire dans la pastille (et le QR)'), T('lien_verso', 'Lien de la pastille du verso'),
     G('texte', 'Nom et texte'),
     R('texte_lignes', 'Nombre de lignes', 0, 3, 1, ''), T('nom', 'Nom'), T('ligne2', 'Ligne 2 (fonction, société)'), T('ligne3', 'Ligne 3 (téléphone, site)'),
     S('police', 'Police du nom', ent(cat.polices)), S('police2', 'Police des autres lignes', ent(cat.polices)),
@@ -929,7 +930,8 @@ async function ouvrirCartesNfc(cible = null) {
     X('qr', 'QR code (même lien, pour les téléphones sans NFC)'), R('qr_taille', 'Côté du QR', 8, 80, 0.5), S('qr_face', 'Face', faces), S('qr_pos', 'Position', anc),
     R('qr_dx', 'Décalage X', pos.min, pos.max, pos.step), R('qr_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('qr_rendu', 'Rendu', rendus),
     G('icone', 'Icône « sans contact »'),
-    S('icone', 'Icône', [['aucune', 'Aucune'], ['recto', 'Au recto'], ['verso', 'Au verso']]), T('appel', 'Phrase sous l\'icône'),
+    S('icone', 'Icône', [['aucune', 'Aucune'], ['recto', 'Au recto'], ['verso', 'Au verso'], ['les_deux', 'Sur les 2 faces']]), T('appel', 'Phrase sous l\'icône'),
+    T('appel_verso', 'Phrase sous l\'icône du verso'),
     R('icone_taille', 'Taille', 5, 40, 0.5), S('icone_pos', 'Position', anc), R('icone_dx', 'Décalage X', pos.min, pos.max, pos.step),
     R('icone_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('icone_rendu', 'Rendu', rendus),
     G('motif', 'Motif de surface et cadre'),
@@ -960,7 +962,10 @@ async function ouvrirCartesNfc(cible = null) {
     lab(d, 'epaisseur', sup ? 'Épaisseur de la tablette' : pc ? 'Épaisseur du porte-clé' : 'Épaisseur de la carte');
     lab(d, 'capacite', `Épaisseur de la pile (≈ ${Math.floor(P.capacite / 0.4)} cartes de 350 g)`);
     lab(d, 'nfc_taille', P.nfc_forme === 'rond' ? 'Diamètre de la pastille' : 'Côté de la pastille');
-    voir(d, 'nfc_plafond', P.nfc_mode === 'noyee');
+    voir(d, 'nfc_plafond', P.nfc_mode !== 'dessous');
+    const dbl = P.nfc_mode === 'double';
+    for (const k of ['nfc_ecran', 'lien_verso']) voir(d, k, dbl); voir(d, 'appel_verso', P.icone === 'les_deux');
+    const gb = d.querySelector('.nfc-gabarit'); if (gb) gb.style.display = dbl ? '' : 'none';
     const lg = P.logo !== 'aucun';
     for (const k of ['logo_taille', 'logo_face', 'logo_pos', 'logo_dx', 'logo_dy', 'logo_rendu']) voir(d, k, lg);
     for (const k of ['logo_methode', 'logo_seuil', 'logo_inverser']) voir(d, k, P.logo === 'image');
@@ -1146,6 +1151,19 @@ async function ouvrirCartesNfc(cible = null) {
         w.document.close();
       } catch (e) { toast(_mpErr(e)); }
       ph.disabled = false; ph.textContent = 'Photos boutique';
+    };
+  }
+  {                                                       // mode recto / verso : gabarit de découpe de l'écran
+    const gb = document.createElement('button'); gb.className = 'ghost nfc-gabarit'; gb.textContent = 'Gabarit de découpe';
+    gb.title = 'Petite plaque percée à la cote exacte des disques d\'alu et de ferrite : pose-la sur l\'alu aplati et découpe au cutter le long du trou';
+    d.querySelector('.pied').prepend(gb);
+    gb.onclick = async () => {
+      try {
+        const r = await api('/api/c3d/generer', { nom: 'carte_nfc', params: { ...P, gabarit: 1 } }), x = r.objets[0];
+        await ajouterObjet({ type: 'gen_gabarit_nfc', params: {}, fichier: x.fichier, nom: 'Gabarit de découpe NFC', bobine: $('#c3-bob-defaut')?.value },
+          { placer: { x: xLibre(x.analyse.dimensions_mm[0]), y: 0 } });
+        toast('Gabarit ajouté à la scène : imprime-le avec la carte (2 min)');
+      } catch (e) { toast(_mpErr(e)); }
     };
   }
   if (!cible) {

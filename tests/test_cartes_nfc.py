@@ -875,8 +875,38 @@ def test_modeles():
           f"{trous} trous dans la bande")
 
 
+# ====================================================================== 9. NFC recto / verso (2 pastilles + ecran)
+def test_double():
+    cn = _cn()
+    from atelier.produits import cartes_nfc_modeles as MO
+    for o in ("carte", "porte_cle"):
+        p = MO.appliquer({"objet": o}, "recto_verso", cn.defauts(o), exemple=True)
+        ms, inf, _ = _gen(p)
+        n, q = inf["nfc"], inf["reglages"]
+        pile = 2 * q["nfc_epaisseur"] + q["nfc_ecran"]
+        neg = _composantes(ms[0])[1]
+        attendu = _aire_poche(q) * (n["z_haut"] - n["z_bas"])
+        check(f"recto/verso {o} : 1 cavite fermee assez haute pour la pile ({pile:.2f} mm)",
+              len(neg) == 1 and abs(-neg[0] - attendu) < 0.05 * attendu and n["z_haut"] - n["z_bas"] >= pile - 1e-6,
+              f"{neg} / {attendu:.0f}, logement {n['z_haut'] - n['z_bas']:.2f}")
+        check(f"recto/verso {o} : plastique >= 0,6 mm des 2 cotes (lecture), aucune gravure raccourcie",
+              n["couverture_mm"] >= 0.6 - 1e-6 and n["plancher_mm"] >= 0.6 - 1e-6
+              and not any("survole" in r for r in inf["remarques"]), f"{n['couverture_mm']} / {n['plancher_mm']} {inf['remarques'][:1]}")
+        pz = inf["impression"]["pauses"]
+        check(f"recto/verso {o} : 1 pause, consigne d'empilement, logement = pile", len(pz) == 1
+              and "ferrite" in pz[0]["message"] and abs(pz[0]["logement"]["epaisseur"] - pile) < 1e-6, pz[0]["message"][:60])
+        check(f"recto/verso {o} : une icone sur chaque face, 2 liens dans les etapes",
+              "icone" in inf and "icone_verso" in inf and p["lien_verso"] in " ".join(inf["etapes"]))
+    g = cn.generer({"objet": "carte", "nfc_mode": "double", "gabarit": 1})[0]
+    sec = _coupe(_sol(g), 0.6)
+    trou = _trou(sec, 0.0, 0.0)
+    d = 2 * math.sqrt(trou.area / math.pi) if trou is not None else 0
+    check("gabarit de decoupe : trou a la cote de l'ecran (pastille + 0,4 mini, entre dans le logement)",
+          g.is_watertight and 25.4 - 0.1 <= d <= 25.6 - 0.3 + 0.1 + 0.3, f"trou {d:.2f} mm")
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
-           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles}
+           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double}
 
 
 def main(args):

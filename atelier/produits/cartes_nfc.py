@@ -99,6 +99,8 @@ MOTIFS = {"alveoles": "Nid d'abeille", "hexa_bombe": "Hexagones", "gaufre": "Gri
 CADRES = {"aucun": "Aucun", "filet": "Filet fin", "double": "Double filet", "bord": "Bord relevé",
           "coins": "Coins Art déco"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
+MODES_NFC = {"noyee": "Noyée (pause pendant l'impression)", "dessous": "Par dessous (autocollante, sans pause)",
+             "double": "Recto / verso : 2 pastilles + écran alu (une par face)"}
 FINITIONS = {"modele": "Celle du modèle (relief et gravure)", "grave": "Tout gravé : carte plate, rien ne dépasse",
              "relief": "Tout en relief"}
 COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Standard, -, Brouillon
@@ -117,7 +119,7 @@ POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5
 ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : elles s'appuient toujours sur le dossier
 
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
-    "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr",
+    "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr", "lien_verso": "", "appel_verso": "Laissez-nous un avis", "nfc_ecran": 0.45,
     "police": "bebas", "police2": "verdana_gras",
     "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0, "logo_methode": "seuil",
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
@@ -188,7 +190,7 @@ def catalogue() -> dict:
             "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
-            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "methodes_logo": _methodes_logo(),
+            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "modes_nfc": MODES_NFC, "methodes_logo": _methodes_logo(),
             "modeles": _modeles(),
             "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
             "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
@@ -284,7 +286,10 @@ def reglages(p: dict) -> dict:
     q["nfc_taille"] = _f(p, "nfc_taille", d["nfc_taille"], 8.0, 45.0)
     q["nfc_epaisseur"] = _f(p, "nfc_epaisseur", d["nfc_epaisseur"], 0.08, 2.0)
     q["nfc_jeu"] = _f(p, "nfc_jeu", d["nfc_jeu"], 0.1, 1.0)
-    q["nfc_mode"] = _c(p, "nfc_mode", d["nfc_mode"], ("noyee", "dessous"))
+    q["nfc_mode"] = _c(p, "nfc_mode", d["nfc_mode"], MODES_NFC)
+    q["nfc_ecran"] = _f(p, "nfc_ecran", 0.45, 0.0, 3.0)        # ferrite + alu + ferrite entre les 2 pastilles (mode double)
+    q["lien_verso"] = str(p.get("lien_verso", "") or "").strip()
+    q["appel_verso"] = _t(p, "appel_verso", "Laissez-nous un avis", 40)
     q["nfc_plafond"] = _f(p, "nfc_plafond", d["nfc_plafond"], 0.4, 3.0)
     q["nfc_x"] = _f(p, "nfc_x", d["nfc_x"], -100, 100)
     q["nfc_y"] = _f(p, "nfc_y", d["nfc_y"], -100, 100)
@@ -314,7 +319,9 @@ def reglages(p: dict) -> dict:
     q["interligne"] = _f(p, "interligne", d["interligne"], 0.2, 2.0)
     q["qr"] = _b(p, "qr", d["qr"])
     q["qr_taille"] = _f(p, "qr_taille", d["qr_taille"], 8.0, 80.0)
-    q["icone"] = _c(p, "icone", d["icone"], ("aucune", "recto", "verso"))
+    q["icone"] = _c(p, "icone", d["icone"], ("aucune", "recto", "verso", "les_deux"))
+    if q["nfc_mode"] == "double" and q["icone"] in ("recto", "verso"):   # 2 pastilles : une icone par face
+        q["icone"] = "les_deux"
     if objet == "support" and q["icone"] == "verso":
         q["icone"] = "recto"
     q["icone_pos"] = _c(p, "icone_pos", d["icone_pos"], ANCRES)
@@ -360,6 +367,8 @@ def reglages(p: dict) -> dict:
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 0.8, 6.0)
         if q["finition"] == "grave":                # graver 0,6 au recto ET au verso au-dessus de la pastille
             q["epaisseur"] = max(q["epaisseur"], 2.4)
+        if q["nfc_mode"] == "double":               # pile de 2 pastilles + gravures pleines des 2 cotes au-dessus
+            q["epaisseur"] = max(q["epaisseur"], 3.2)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
     elif objet == "porte_cle":
@@ -368,6 +377,8 @@ def reglages(p: dict) -> dict:
         q["largeur"] = _f(p, "largeur", fo[1], 18.0, 120.0)
         q["hauteur"] = _f(p, "hauteur", fo[2], 18.0, 120.0)
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 1.6, 8.0)
+        if q["nfc_mode"] == "double":
+            q["epaisseur"] = max(q["epaisseur"], 3.4)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["anneau"] = _c(p, "anneau", fo[3], ("haut", "gauche", "droite", "coin"))
         q["anneau_type"] = _c(p, "anneau_type", fo[4], ("patte", "trou"))
@@ -886,7 +897,7 @@ def _grille(q, e, rem):
     -> (e, {prof, plaf, planch_min, prof_dessous})."""
     h = q["couche"]
     n = lambda v: int(math.ceil(v / h - 1e-6))
-    prof = n(q["nfc_epaisseur"] + 0.05) * h
+    prof = n(_pile(q) + 0.05) * h
     prof_dessous = _haut(q["nfc_epaisseur"] + 0.05, h)
     plaf = max(2, n(q["nfc_plafond"])) * h
     e_cale = _haut(e, h)
@@ -894,14 +905,44 @@ def _grille(q, e, rem):
         rem.append(f"Épaisseur portée à {_fr(e_cale)} mm : calée sur les couches ({_fr(_premiere(h), None)} mm puis "
                    f"{_fr(h, None)} mm).")
     e = e_cale
-    noyee = q["nfc_mode"] == "noyee"
+    noyee = q["nfc_mode"] in ("noyee", "double")
     planch_min = _haut(max(EP_MIN, 2 * h), h) if noyee else 0.0
+    if q["nfc_mode"] == "double":                   # la pastille du verso se lit a travers le plancher : aussi fin
+        planch_min = _haut(plaf, h)                 # que la couverture du dessus
     e_min = (planch_min + prof if noyee else prof_dessous) + plaf
     if e < e_min - 1e-6:
         rem.append(f"Épaisseur portée à {_fr(e_min)} mm pour loger la pastille "
                    f"({_fr(planch_min)} dessous + {_fr(prof if noyee else prof_dessous)} de logement + {_fr(plaf)} dessus).")
         e = round(e_min, 4)
     return e, {"prof": prof, "plaf": plaf, "planch_min": planch_min, "prof_dessous": prof_dessous}
+
+
+def _pile(q):
+    """Epaisseur a loger : 1 pastille, ou (mode double) 2 pastilles + l'ecran ferrite / alu / ferrite."""
+    return q["nfc_epaisseur"] * (2 if q["nfc_mode"] == "double" else 1) + (q["nfc_ecran"] if q["nfc_mode"] == "double" else 0.0)
+
+
+def _decoupe(q):
+    """Diametre (ou cote) des disques d'alu et de ferrite : le logement moins 0,3 mm (ils entrent sans forcer) mais
+    au moins la pastille + 0,4 mm (l'ecran deborde la pastille : le champ ne passe pas autour)."""
+    return max(q["nfc_taille"] + 0.4, q["nfc_taille"] + 2 * q["nfc_jeu"] - 0.3)
+
+
+def gabarit(p: dict):
+    """Gabarit de decoupe imprimable : plaque de 1,2 mm percee a la cote exacte de l'ecran (alu / ferrite). On le pose
+    sur l'alu de canette aplati et on decoupe au cutter le long du bord du trou. -> trimesh."""
+    q = reglages(p)
+    dc = _decoupe(q)
+    trou = Point(0, 0).buffer(dc / 2, 96) if q["nfc_forme"] == "rond" else _rect_arrondi(dc, dc, 1.0 + q["nfc_jeu"] - 0.15)
+    ext = _rect_arrondi(dc + 22, dc + 16, 4.0)
+    plaque = _poly(ext.difference(trou))
+    t = _ligne(f"{'Ø' if q['nfc_forme'] == 'rond' else ''}{_fr(dc, 1)}", "verdana_gras", 3.6)
+    tb = t.bounds
+    t = affinity.translate(t, -(tb[0] + tb[2]) / 2, -(dc + 16) / 2 + 1.6 - tb[1])
+    corps = _prisme(plaque, 0.0, 1.2) + _prisme(_poly(t.intersection(plaque.buffer(-0.3))), 1.18, 1.8)
+    m = vers_trimesh(corps)
+    m.metadata["nom"] = f"Gabarit de découpe {_fr(dc, 1)} mm"
+    return m
 
 
 def _hauteurs_poche(q, pl, els):
@@ -919,6 +960,12 @@ def _hauteurs_poche(q, pl, els):
     ep = n(EP_MIN)                                                 # matiere minimale en couches entieres
     couv = max(plaf, d_h + ep if d_h else 0.0)                     # multiple de h : e - couv reste sur la grille
     planch = max(pmin, _haut(d_b + ep, h) if d_b else 0.0)         # point de la grille
+    if q["nfc_mode"] == "double":                   # 2 pastilles : plancher ET couverture les plus fins possible ;
+        lo, hi = planch, e - couv - prof            # pas la place pour toutes les gravures : le plancher reste au mini
+        if hi >= lo - 1e-6:                         # et les gravures du verso s'adaptent (jamais la couverture)
+            return lo, lo + prof
+        z = max(pmin, min(lo, e - plaf - prof))
+        return z, z + prof
     if e - couv - prof >= planch - 1e-6:            # tout tient : pastille juste sous la gravure du dessus
         return e - couv - prof, e - couv
     if e - planch - prof >= plaf - 1e-6:            # priorite au verso, le dessus garde au moins sa couverture
@@ -1145,15 +1192,18 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]),
                      reduire=False):
                 info["qr"] = {"module_mm": round(mod, 2), "modules": n, "cote_mm": round(cote, 1)}
-    if q["icone"] != "aucune":
-        g, ii = _icone(q)
-        info["icone"] = ii
-        face_ic = q["icone"]
+    faces_ic = {"aucune": [], "recto": [("recto", q["appel"])], "verso": [("verso", q["appel"])],
+                "les_deux": [("recto", q["appel"]), ("verso", q["appel_verso"])]}[q["icone"]]
+    if q["objet"] == "support":
+        faces_ic = faces_ic[:1]
+    for face_ic, appel in faces_ic:                    # mode double : une icone (et sa phrase) sur chaque face
         if face_ic == "verso" and q["nfc_mode"] == "dessous" and q["icone_pos"] == "pastille":
             face_ic = "recto"
             rem.append("Icône passée au recto : au verso, le logement de la pastille est ouvert.")
+        g, ii = _icone({**q, "appel": appel, "icone": face_ic})
+        info["icone" if face_ic == "recto" or "icone" not in info else "icone_verso"] = ii
         pos_ic = q["icone_pos"]
-        if pos_ic == "pastille" and q["appel"] and face_ic == "verso":   # icone + phrase : le bloc entier au centre
+        if pos_ic == "pastille" and appel and face_ic == "verso":   # icone + phrase : le bloc entier au centre
             pos_ic = "c"
         s = poser("icone", g, face_ic, pos_ic, q["icone_dx"], q["icone_dy"], q["icone_rendu"],
                   hauteur(q["icone_rendu"]), echelle_min=((CAP_VERSO_MIN if face_ic == "verso" else CAP_MIN) / ii["appel_capitales_mm"]
@@ -1467,7 +1517,7 @@ def _appliquer(els, faces, poche, z_poche, q, rem, creux_dessous=None):
         if g.intersects(autour):            # l'element survole la pastille : UNE profondeur pour tout l'element
             if f.haut:                      # (jamais de marche visible a l'aplomb du logement)
                 lim_p, garde, mot = bas((f.z - z_h) - ep), f.z - z_h, "couverture"
-            elif q["nfc_mode"] == "noyee":
+            elif q["nfc_mode"] in ("noyee", "double"):
                 lim_p, garde, mot = (_sur_couches(z_b - ep, h, False) if z_b - ep >= _premiere(h) - 1e-6 else 0.0), \
                     z_b, "plancher"
             else:                           # logement ouvert dessous : on ne grave pas dans le trou
@@ -1688,7 +1738,7 @@ def construire(q):
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
     ap = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
     reliefs, graves, det = ap["reliefs"], ap["graves"], ap["det"]
-    vide = _prisme(poche, z_b if q["nfc_mode"] == "noyee" else -1.0, z_h)
+    vide = _prisme(poche, z_b if q["nfc_mode"] in ("noyee", "double") else -1.0, z_h)
     # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
     # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
     corps = _union([pl["base"], *reliefs]) - _union(graves)
@@ -1737,7 +1787,8 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     h = q["couche"]
     cx, cy = float(pl["pastille"][0] + d[0]), float(pl["pastille"][1] + d[1])
     j = q["nfc_jeu"]
-    noyee = q["nfc_mode"] == "noyee"
+    noyee = q["nfc_mode"] in ("noyee", "double")
+    double = q["nfc_mode"] == "double"
     from atelier.impression.pauses import couche_de
     k_pause = couche_de(z_h, _premiere(h), h)[0]
     tag = (f"Ø{_fr(q['nfc_taille'], None)}" if q["nfc_forme"] == "rond" else f"{_fr(q['nfc_taille'], None)} × {_fr(q['nfc_taille'], None)}") \
@@ -1750,15 +1801,29 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
         nfc["pause_z"] = round(z_h, 3)
         nfc["couche_pause"] = k_pause
     lien = q["lien"] or "ton lien"
-    etapes = [f"Programme la pastille AVANT de l'imprimer : appli NFC Tools > Écrire > Ajouter un enregistrement > "
-              f"URL : {lien}. Teste-la avec ton téléphone."]
+    if double:
+        dc = _decoupe(q)
+        nfc["double"] = {"pile_mm": round(_pile(q), 2), "decoupe_mm": round(dc, 1), "lien_recto": q["lien"],
+                         "lien_verso": q["lien_verso"]}
+        etapes = [f"Programme les 2 pastilles AVANT d'imprimer (NFC Tools > Écrire > URL) : pastille RECTO = {lien} ; "
+                  f"pastille VERSO = {q['lien_verso'] or 'le 2e lien'}. Marque-les au feutre (R / V) et teste-les.",
+                  f"Découpe au cutter, avec le gabarit imprimé (bouton « Gabarit de découpe »), 1 disque d'alu de canette "
+                  f"et 2 de feuille ferrite (ou prends 2 pastilles « anti-métal », qui ont déjà la ferrite) : "
+                  f"{'Ø' if q['nfc_forme'] == 'rond' else 'côté '}{_fr(dc, 1)} mm. Aplatis bien l'alu."]
+    else:
+        etapes = [f"Programme la pastille AVANT de l'imprimer : appli NFC Tools > Écrire > Ajouter un enregistrement > "
+                  f"URL : {lien}. Teste-la avec ton téléphone."]
     if noyee:
         etapes += [f"Imprime depuis 3DLAB (« Envoyer en impression » ou clic droit > Imprimer…) : la PAUSE est ajoutée "
                    f"toute seule à z = {_fr(z_h)} mm, avant la couche n°{k_pause} (couches de {_fr(h, None)} mm). "
                    f"Si tu tranches ailleurs : Bambu / Orca, clic droit sur la couche {k_pause} > Ajouter une pause ; "
                    f"Cura, Post-traitement > Pause à la hauteur {_fr(z_h)} mm.",
-                   f"À la pause, pose la pastille bien à plat au fond du logement (sans colle), puis reprends : "
-                   f"{_fr(pl['couv'])} mm de plastique la recouvrent."]
+                   (f"À la pause, empile À PLAT dans le logement, dans cet ordre : pastille VERSO, ferrite, alu, "
+                    f"ferrite, pastille RECTO ({_fr(_pile(q))} mm en tout), puis reprends : {_fr(pl['couv'])} mm de "
+                    "plastique la recouvrent. Teste chaque face : chacune ne doit ouvrir QUE son lien."
+                    if double else
+                    f"À la pause, pose la pastille bien à plat au fond du logement (sans colle), puis reprends : "
+                    f"{_fr(pl['couv'])} mm de plastique la recouvrent.")]
     else:
         etapes += [f"Imprime sans pause : le logement est ouvert sous l'objet (profondeur {_fr(z_h)} mm). "
                    "Active les ponts (bridging) : le plafond du logement est imprimé dans le vide.",
@@ -1768,6 +1833,9 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     if q.get("face_plateau"):
         ip = _retourner_indices(q, pl, ip, rem)
     quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
+    if double:
+        quinc = [f"2 pastilles NFC NTAG215 {tag} (ou 2 « anti-métal », ferrite intégrée)",
+                 "Feuille ferrite NFC 0,1-0,2 mm (2 disques) + alu de canette aplati (1 disque)"]
     if q["objet"] == "porte_cle":
         quinc.append("Anneau brisé Ø25 mm (+ chaînette si besoin)")
     if q["objet"] == "support" and pl["info"].get("patins"):
@@ -1828,7 +1896,7 @@ def _retourner_indices(q, pl, ip, rem):
 def _indices(q, pl, els, details):
     h = q["couche"]
     e = pl["e"]
-    noyee = q["nfc_mode"] == "noyee"
+    noyee = q["nfc_mode"] in ("noyee", "double")
     relief_dessus = any(x.rendu == "relief" and x.face == "recto" for x in els)
     plein = q["objet"] != "support"
     k = {"couche_mm": h, "parois": 3, "remplissage_pct": 100 if plein else 20,
@@ -1842,11 +1910,15 @@ def _indices(q, pl, els, details):
         z_b, z_h = pl["z_poche"]
         tag = (f"Ø{_fr(q['nfc_taille'], None)}" if q["nfc_forme"] == "rond" else
                f"{_fr(q['nfc_taille'], None)} × {_fr(q['nfc_taille'], None)}") + f" × {_fr(q['nfc_epaisseur'], None)} mm"
-        k["pauses"] = [{"z_mm": round(z_h, 3), "type": "insertion", "objet": f"pastille NFC {tag}",
-                        "message": f"Pose la pastille NFC {tag} (programmée et testée) bien à plat au fond du "
-                                   "logement, sans colle, puis Reprendre.",
+        double = q["nfc_mode"] == "double"
+        k["pauses"] = [{"z_mm": round(z_h, 3), "type": "insertion",
+                        "objet": f"2 pastilles NFC {tag} + écran" if double else f"pastille NFC {tag}",
+                        "message": (f"Empile à plat : pastille VERSO, ferrite, alu, ferrite, pastille RECTO "
+                                    f"(programmées et testées), puis Reprendre." if double else
+                                    f"Pose la pastille NFC {tag} (programmée et testée) bien à plat au fond du "
+                                    "logement, sans colle, puis Reprendre."),
                         "logement": {"z_bas": round(z_b, 3), "z_haut": round(z_h, 3),
-                                     "epaisseur": round(q["nfc_epaisseur"], 3)}}]
+                                     "epaisseur": round(_pile(q), 3)}}]   # mode double : toute la pile
         rem.append(f"PAUSE à z = {_fr(z_h)} mm pour poser la pastille NFC (ajoutée automatiquement au tranchage).")
     if q["couleurs"] == "hauteur" and q["finition"] == "grave":
         # carte plate en 2 couleurs SANS AMS : changement au fond des gravures -> le dessus sort en couleur 2,
@@ -1885,6 +1957,8 @@ def _memoriser(q, inf):
 def generer(p: dict) -> list:
     """[corps] ou [corps, decor couleur 2] : trimesh etanches, poses sur z = 0, centres en X / Y. Le bilan (pastille,
     pause, etapes, indices d'impression) est dans .metadata["infos"] et reste disponible pour infos()."""
+    if p.get("gabarit"):                              # gabarit de decoupe de l'ecran (mode recto / verso)
+        return [gabarit(p)]
     q = reglages(p)
     corps, details, inf = construire(q)
     _memoriser(q, inf)

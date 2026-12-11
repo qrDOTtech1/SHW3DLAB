@@ -7,7 +7,7 @@ Une demo regle aussi l'identite (cartes de prospection de Steven et Hugo).
 from __future__ import annotations
 
 IDENTITE = ("nom", "ligne2", "ligne3", "lien", "appel", "nfc_forme", "nfc_taille", "nfc_epaisseur", "nfc_jeu", "nfc_mode",
-            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition")
+            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition", "lien_verso", "nfc_ecran")
 
 _PC = {"carte": {}, "porte_cle": {}, "support": {}}
 
@@ -195,6 +195,19 @@ MODELES = {
          "texte_pos": "d", "bande": "haut", "bande_taille": 8, "couleurs": "hauteur"}),
 }
 
+MODELES["recto_verso"] = _m(
+    "NFC recto / verso (2 liens)", "Une pastille par face, séparées par un écran alu : recto = contact, verso = avis.",
+    [NOIR, ORANGE_SHW],
+    {"nom": "Camille Durand", "ligne2": "Artisan", "ligne3": "06 00 00 00 00", "lien": "https://exemple.fr",
+     "lien_verso": "https://g.page/r/exemple/review"},
+    {"nfc_mode": "double", "icone": "les_deux", "icone_pos": "pastille", "nfc_x": 20.0, "appel": "Mon contact",
+     "appel_verso": "Laissez un avis", "icone_taille": 18, "texte_lignes": 3, "texte_pos": "g", "texte_align": "gauche",
+     "texte_taille": 5.0, "police": "segoe_gras", "police2": "segoe_gras", "logo": "aucun", "couleurs": "details",
+     "bord": "chanfrein", "qr": 0},
+    {"forme": "capsule", "largeur": 70, "hauteur": 36, "nfc_mode": "double", "icone": "les_deux", "icone_pos": "pastille",
+     "appel": "", "appel_verso": "", "icone_taille": 20, "texte_lignes": 0, "logo": "aucun", "couleurs": "details"},
+    {"nfc_mode": "noyee", "logo": "aucun", "texte_lignes": 2, "texte_pos": "bg", "couleurs": "details"})
+
 # ------------------------------------------------------------------ cartes de demonstration SHW 3DLAB
 _SHW = [NOIR, ORANGE_SHW]
 _STEVEN = {"nom": "Steven Franco", "ligne2": "SHW 3DLAB", "ligne3": "07 57 83 57 77", "lien": "https://detaildesk.pro"}
@@ -308,8 +321,8 @@ def appliquer(p: dict, cle: str, defauts_objet: dict, exemple=False) -> dict:
         raise ValueError(f"modèle inconnu : {cle} (connus : {', '.join(tous())})")
     objet = p.get("objet") or defauts_objet.get("objet", "carte")
     q = {**defauts_objet, **m[objet], "objet": objet, "modele": cle}
-    for k in IDENTITE:
-        if k in p:
+    for k in IDENTITE:                      # identite du client, sauf ce que le modele impose (ex. mode recto / verso)
+        if k in p and k not in m[objet]:
             q[k] = p[k]
     if p.get("logo") == "image" and p.get("logo_image"):
         q["logo"] = "image"
