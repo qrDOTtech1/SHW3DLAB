@@ -131,6 +131,10 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["logo"] = d.get("logo", "aucun")
         q["logo_picto"] = d.get("logo_picto", "")
     q["qr"] = 1 if d.get("qr") else 0
+    if d.get("finition") in ("modele", "grave", "relief"):   # surface : originale (relief du modele) / lisse (tout grave)
+        q["finition"] = d["finition"]
+    if d.get("face_plateau") and objet == "carte":          # recto contre le plateau carbone / PEI (premium)
+        q["face_plateau"] = 1
     if d.get("sans_nfc"):                            # version QR seul (moins chere) : pas de puce posee, pas de pause,
         q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
     if objet in ("carte", "support"):
@@ -145,6 +149,17 @@ def params_moteur(cn, mo, d: dict) -> dict:
             q.update(forme=forme, largeur=w, hauteur=h, anneau=anneau, anneau_type=typ)
     q["apercu"] = False
     return q
+
+
+def finitions_de(d: dict) -> list:
+    """Finitions de filament choisies sur la boutique -> parametre `finitions` du rendu (soie, mat, paillete, multicolore)."""
+    out = []
+    for k in ("fond", "accent"):
+        c = (d.get("couleurs_filament") or {}).get(k) or {}
+        f = {"unie": "pla", "mate": "mat"}.get(c.get("finition"), c.get("finition") or "pla")
+        out.append(["multicolore", c.get("degrade") or [c.get("hex", "#808080")], c.get("mode") or "degrade"]
+                   if f == "multicolore" else f)
+    return out
 
 
 def couleurs_de(d: dict) -> tuple[str, str]:

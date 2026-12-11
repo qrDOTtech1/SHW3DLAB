@@ -109,6 +109,8 @@ def test_params_moteur():
     sup = B.params_moteur(cn, mo, {**REGLAGES, "objet": "support", "modele": "tech", "format": "cb"})
     r = cn.reglages(sup)
     verifie(r["objet"] == "support" and abs(r["largeur"] - 85.6) < 0.01, "porte-cartes au format carte bancaire")
+    lisse = cn.reglages(B.params_moteur(cn, mo, {**REGLAGES, "objet": "carte", "modele": "avocat", "finition": "grave", "face_plateau": True}))
+    verifie(lisse["finition"] == "grave" and lisse["face_plateau"] == 1, "carte lisse + face carbone")
 
 
 def test_rendu_deux_couleurs_a_la_hauteur():

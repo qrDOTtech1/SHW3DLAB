@@ -89,7 +89,9 @@ def monter(app, ctx):
             inf = ms[0].metadata["infos"]
             coupe = inf["reglages"]["epaisseur"] if inf["reglages"].get("couleurs") == "hauteur" else None
             cols = list(B.couleurs_de(d))
-            return {v: B.png_vers_jpeg(RB.rendre(ms, cols, vue=v, fond="blanc", taille=TAILLE, coupe_z=coupe)) for v in VUES}
+            fin = B.finitions_de(d)
+            return {v: B.png_vers_jpeg(RB.rendre(ms, cols, vue=v, fond="blanc", taille=TAILLE, coupe_z=coupe, finitions=fin))
+                    for v in VUES}
 
     def boucle():
         while True:
