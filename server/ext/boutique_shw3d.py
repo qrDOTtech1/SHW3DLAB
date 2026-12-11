@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from server.ext.impression import locale
 
 CLE_ETAT = "boutique_shw3d"
-VUES = ("trois_quarts", "face", "dessus")
+VUES = ("trois_quarts", "face", "dessus", "detail", "situation")   # toutes les vues de rendu_boutique
 TAILLE = (1000, 750)
 _FIL = {"lance": False}
 
@@ -212,7 +212,8 @@ def monter(app, ctx):
                 except Exception:
                     imp = None
                 produit = c.get("produit") or {}
-                nom_objet = f"{'Carte' if nfc.get('objet') == 'carte' else 'Porte-clé'} NFC - {q.get('nom') or ''}".strip(" -")
+                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Porte-cartes"}.get(nfc.get("objet"), "Objet")
+                nom_objet = f"{genre} {'QR' if nfc.get('sans_nfc') else 'NFC'} - {q.get('nom') or ''}".strip(" -")
                 objets = B.objets_creation3d(gen["objets"], q, imp, produit.get("quantite") or 1, q.get("largeur") or 60,
                                              (ctx.lire() or {}).get("bobines") or [], B.couleurs_de(nfc), atelier, nom_objet)
                 client_nom = (c.get("client") or {}).get("nom") or ""

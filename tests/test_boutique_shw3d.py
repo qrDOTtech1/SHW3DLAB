@@ -104,6 +104,11 @@ def test_params_moteur():
     verifie(q["qr"] == 0 and q["apercu"] is False, "QR + modele complet")
     r = cn.reglages(q)                                  # le moteur accepte tout
     verifie(r["objet"] == "porte_cle", "reglages valides pour le moteur")
+    qr = B.params_moteur(cn, mo, {**REGLAGES, "sans_nfc": True})
+    verifie(qr["nfc_mode"] == "dessous" and qr["icone"] == "aucune" and qr["qr"] == 1, "version QR seul : sans pause ni symbole")
+    sup = B.params_moteur(cn, mo, {**REGLAGES, "objet": "support", "modele": "tech", "format": "cb"})
+    r = cn.reglages(sup)
+    verifie(r["objet"] == "support" and abs(r["largeur"] - 85.6) < 0.01, "porte-cartes au format carte bancaire")
 
 
 def test_rendu_deux_couleurs_a_la_hauteur():

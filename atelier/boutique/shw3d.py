@@ -94,7 +94,7 @@ def region_du_cp(cp: str | None) -> str | None:
 
 
 # ------------------------------------------------------------------ commande -> repartition
-GRAMMES = {"nfc": 9.0, "keychain": 6.0, "bookmark": 5.0, "token_clip": 4.0}
+GRAMMES = {"nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
 
 
 def vers_repartition(c: dict) -> dict:
@@ -131,7 +131,9 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["logo"] = d.get("logo", "aucun")
         q["logo_picto"] = d.get("logo_picto", "")
     q["qr"] = 1 if d.get("qr") else 0
-    if objet == "carte":
+    if d.get("sans_nfc"):                            # version QR seul (moins chere) : pas de puce posee, pas de pause,
+        q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
+    if objet in ("carte", "support"):
         fmt = d.get("format")
         if fmt and fmt != "eu" and fmt in cn.FORMATS:
             _, w, h, r = cn.FORMATS[fmt]
