@@ -119,7 +119,7 @@ ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : ell
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
     "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr",
     "police": "bebas", "police2": "verdana_gras",
-    "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0,
+    "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0, "logo_methode": "seuil",
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
     "nfc_plafond": 0.6, "couche": 0.2, "couleurs": "une", "finition": "modele", "face_plateau": 0,
 }
@@ -175,6 +175,11 @@ def _modeles():
                 if x in v} for k, v in MO.tous().items()}
 
 
+def _methodes_logo() -> dict:
+    from atelier.noyau.image2d import METHODES
+    return dict(METHODES)
+
+
 def catalogue() -> dict:
     return {"objets": OBJETS, "formats": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "coins": v[3]}
                                           for k, v in FORMATS.items()},
@@ -183,7 +188,7 @@ def catalogue() -> dict:
             "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
-            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS,
+            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "methodes_logo": _methodes_logo(),
             "modeles": _modeles(),
             "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
             "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
@@ -272,6 +277,8 @@ def reglages(p: dict) -> dict:
     q["logo_image"] = str(p.get("logo_image", "") or "")
     q["logo_seuil"] = int(_f(p, "logo_seuil", 0, 0, 255))
     q["logo_inverser"] = _b(p, "logo_inverser", 0)
+    from atelier.noyau.image2d import METHODES as _METHODES_LOGO
+    q["logo_methode"] = _c(p, "logo_methode", d.get("logo_methode", "seuil"), _METHODES_LOGO)
     # --- pastille
     q["nfc_forme"] = _c(p, "nfc_forme", d["nfc_forme"], ("rond", "carre"))
     q["nfc_taille"] = _f(p, "nfc_taille", d["nfc_taille"], 8.0, 45.0)
@@ -542,7 +549,7 @@ def _dossier_images():
 
 
 @lru_cache(maxsize=24)
-def _logo_image(ident, taille, seuil, inverser):
+def _logo_image(ident, taille, seuil, inverser, methode="seuil"):
     if not re.fullmatch(r"[0-9a-f]{12}", ident or ""):
         raise ValueError("logo : choisis une image (bouton « Choisir le logo »), ou passe le logo sur Aucun / SHWork")
     f = _dossier_images() / f"{ident}.img"
@@ -551,6 +558,9 @@ def _logo_image(ident, taille, seuil, inverser):
     from atelier.noyau.image2d import image_vers_polygone, masque
     data = f.read_bytes()
     try:
+        if methode and methode != "seuil":                     # autres methodes : leur propre detection du fond
+            poly, rep = image_vers_polygone(data, taille, seuil or None, bool(inverser), detail_min_mm=0.45, methode=methode)
+            return poly, rep
         auto = masque(data, seuil or None, None)[2]           # inversion choisie par la detection automatique
         poly, rep = image_vers_polygone(data, taille, seuil or None, (not auto) if inverser else auto,
                                         detail_min_mm=0.45)
@@ -594,7 +604,7 @@ def _shw3dlab(vertical):
 
 
 @lru_cache(maxsize=24)
-def _logo_net(source, ident, taille, seuil, inverser):
+def _logo_net(source, ident, taille, seuil, inverser, methode="seuil"):
     unite = None                                             # dessins normalises (plus grand cote = 1)
     if source == "shwork":
         from atelier.noyau.logo import logo_polygone
@@ -607,7 +617,7 @@ def _logo_net(source, ident, taille, seuil, inverser):
     elif source == "picto":
         unite, rep = PIC.picto(ident), {"source": "pictogramme", "picto": PIC.PICTOS.get(ident, ident)}
     else:
-        poly, rep = _logo_image(ident, taille, seuil, inverser)
+        poly, rep = _logo_image(ident, taille, seuil, inverser, methode)
         rep = {"source": "image", **rep}
     if unite is not None:
         b = unite.bounds
@@ -624,7 +634,8 @@ def _logo(q):
     if q["logo"] == "aucun":
         return None, None
     ident = q["logo_image"] if q["logo"] == "image" else q["logo_picto"] if q["logo"] == "picto" else ""
-    poly, rep = _logo_net(q["logo"], ident, round(q["logo_taille"], 2), q["logo_seuil"], q["logo_inverser"])
+    poly, rep = _logo_net(q["logo"], ident, round(q["logo_taille"], 2), q["logo_seuil"], q["logo_inverser"],
+                          q.get("logo_methode", "seuil"))
     return poly, dict(rep)
 
 

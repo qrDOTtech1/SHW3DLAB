@@ -846,7 +846,7 @@ async function ouvrirMarquePage(cible = null) {
 // décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
 let _nfcCat = null;
 const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
-  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'nfc_modele', 'finition', 'face_plateau'];
+  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau'];
 // réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
 // + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
 function _nfcModele(cat, v, cle, nouveau) {
@@ -921,6 +921,7 @@ async function ouvrirCartesNfc(cible = null) {
     G('logo', 'Logo de l\'entreprise'),
     S('logo', 'Logo', ent(cat.logos || { aucun: 'Aucun', image: 'Mon image', shwork: 'SHWork' })),
     S('logo_picto', 'Pictogramme', Object.entries(cat.pictos || {})),
+    S('logo_methode', 'Vectorisation du logo', ent(cat.methodes_logo || { auto: 'Automatique', seuil: 'Noir et blanc' })),
     R('logo_seuil', 'Seuil noir / blanc (0 = auto)', 0, 255, 1, ''), X('logo_inverser', 'Inverser le noir et le blanc'),
     R('logo_taille', 'Taille (plus grand côté)', 6, 120, 0.5), S('logo_face', 'Face', faces), S('logo_pos', 'Position', anc),
     R('logo_dx', 'Décalage X', pos.min, pos.max, pos.step), R('logo_dy', 'Décalage Y', pos.min, pos.max, pos.step), S('logo_rendu', 'Rendu', rendus),
@@ -962,7 +963,7 @@ async function ouvrirCartesNfc(cible = null) {
     voir(d, 'nfc_plafond', P.nfc_mode === 'noyee');
     const lg = P.logo !== 'aucun';
     for (const k of ['logo_taille', 'logo_face', 'logo_pos', 'logo_dx', 'logo_dy', 'logo_rendu']) voir(d, k, lg);
-    for (const k of ['logo_seuil', 'logo_inverser']) voir(d, k, P.logo === 'image');
+    for (const k of ['logo_methode', 'logo_seuil', 'logo_inverser']) voir(d, k, P.logo === 'image');
     d.querySelector('.nfc-logo').style.display = P.logo === 'image' ? '' : 'none';
     for (const k of ['nom', 'police', 'texte_taille', 'texte_align', 'texte_face', 'texte_pos', 'texte_dx', 'texte_dy', 'texte_rendu']) voir(d, k, nl >= 1);
     for (const k of ['ligne2', 'police2', 'texte_ratio', 'interligne']) voir(d, k, nl >= 2);

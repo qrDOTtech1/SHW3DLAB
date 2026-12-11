@@ -92,7 +92,102 @@ def polygones(m: np.ndarray, taille_mm: float, detail_min_mm: float = 0.5, lissa
     return MultiPolygon(parts) if len(parts) > 1 else parts[0]
 
 
-def image_vers_polygone(data: bytes, taille_mm: float, seuil=None, inverser=None, detail_min_mm=0.5):
+# ================================================================== methodes de vectorisation
+METHODES = {
+    "auto": "Automatique (choisit la meilleure)",
+    "seuil": "Noir et blanc (seuil de luminosité)",
+    "transparence": "Détourage (PNG transparent)",
+    "couleurs": "Couleurs (sépare le logo du fond)",
+    "silhouette": "Silhouette (tout ce qui n'est pas le fond)",
+    "traits": "Traits fins (dessin, signature)",
+}
+
+
+def _charger_rgba(data: bytes, px_max: int):
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    a = None
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        im = im.convert("RGBA")
+        a = np.array(im)[:, :, 3]
+    rgb = np.array(im.convert("RGB"))
+    h, w = rgb.shape[:2]
+    k = px_max / max(h, w)
+    if k < 1:
+        taille = (int(w * k), int(h * k))
+        rgb = cv2.resize(rgb, taille, interpolation=cv2.INTER_AREA)
+        a = cv2.resize(a, taille, interpolation=cv2.INTER_AREA) if a is not None else None
+    return rgb, a
+
+
+def _bord(x):
+    return np.concatenate([x[0], x[-1], x[:, 0], x[:, -1]])
+
+
+def methode_auto(data: bytes, px_max: int = 900) -> str:
+    """Choix automatique : detourage si l'image a une vraie transparence, couleurs si le logo est colore, sinon seuil."""
+    rgb, a = _charger_rgba(data, px_max)
+    if a is not None and (a < 64).mean() > 0.05 and (a > 192).mean() > 0.02:
+        return "transparence"
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    fond = np.median(_bord(rgb).reshape(-1, 3), 0)
+    loin = np.linalg.norm(rgb.astype(np.float32) - fond, axis=2) > 40
+    if loin.any() and np.median(hsv[..., 1][loin]) > 70:
+        return "couleurs"
+    return "seuil"
+
+
+def masque_methode(data: bytes, methode: str = "auto", seuil=None, inverser=None, px_max: int = 900):
+    """Masque binaire selon la methode -> (masque, seuil, inverse, methode utilisee)."""
+    methode = methode if methode in METHODES else "auto"
+    if methode == "auto":
+        methode = methode_auto(data, px_max)
+    if methode == "seuil":
+        m, s, inv = masque(data, seuil, inverser, px_max)
+        return m, s, inv, methode
+    rgb, a = _charger_rgba(data, px_max)
+    if methode == "transparence" and a is not None:
+        m = a > 128
+    elif methode in ("couleurs", "silhouette", "transparence"):
+        lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+        if a is not None:                                    # transparent = fond blanc
+            blanc = cv2.cvtColor(np.full((1, 1, 3), 255, np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)[0, 0]
+            lab[a < 128] = blanc
+        if methode == "couleurs":                            # k-moyennes : les groupes du bord = le fond
+            z = lab.reshape(-1, 3)
+            crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0)
+            _, etiq, centres = cv2.kmeans(z, 4, None, crit, 3, cv2.KMEANS_PP_CENTERS)
+            et = etiq.reshape(lab.shape[:2])
+            fond = np.median(_bord(lab).reshape(-1, 3), 0)
+            # un groupe est du fond s'il ressemble a la couleur du bord (un meme fond peut etre coupe en 2 groupes)
+            motif_k = [k for k in range(len(centres)) if np.linalg.norm(centres[k] - fond) > 15]
+            m = np.isin(et, motif_k)
+        else:                                                # silhouette : tout ce qui s'ecarte de la couleur du bord
+            fond = np.median(_bord(lab).reshape(-1, 3), 0)
+            m = np.linalg.norm(lab - fond, axis=2) > (seuil or 18)
+    else:                                                    # traits : seuil adaptatif (lignes fines, eclairage inegal)
+        g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        if a is not None:
+            g = np.where(a < 128, 255, g).astype(np.uint8)
+        bloc = max(15, (min(g.shape) // 25) | 1)
+        m = cv2.adaptiveThreshold(cv2.GaussianBlur(g, (3, 3), 0), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                  cv2.THRESH_BINARY_INV, bloc, 9) > 0
+        if _bord(m).mean() > 0.5:
+            m = ~m
+    if inverser:
+        m = ~m
+    return m, int(seuil or 0), bool(inverser), methode
+
+
+def image_vers_polygone(data: bytes, taille_mm: float, seuil=None, inverser=None, detail_min_mm=0.5, methode="seuil"):
+    """methode : "seuil" (historique, par defaut) | "auto" | "transparence" | "couleurs" | "silhouette" | "traits"."""
+    if methode and methode != "seuil":
+        m, s, inv, methode = masque_methode(data, methode, seuil, inverser)
+        p = polygones(m, taille_mm, detail_min_mm)
+        n = len(p.geoms) if isinstance(p, MultiPolygon) else 1
+        return p, {"seuil": s, "inverse": inv, "methode": methode, "morceaux": n,
+                   "dimensions_mm": [round(p.bounds[2] - p.bounds[0], 1), round(p.bounds[3] - p.bounds[1], 1)]}
     m, s, inv = masque(data, seuil, inverser)
     p = polygones(m, taille_mm, detail_min_mm)
     n = len(p.geoms) if isinstance(p, MultiPolygon) else 1

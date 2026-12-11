@@ -144,6 +144,7 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["couleurs"] = "une"
     if d.get("logo_image_local"):                            # logo du client (depose dans data/images par le lien)
         q["logo"], q["logo_image"] = "image", d["logo_image_local"]
+        q["logo_methode"] = d.get("logo_methode") or "auto"   # vectorisation choisie par le client (auto par defaut)
     if d.get("finition") in ("modele", "grave", "relief"):   # surface : originale (relief du modele) / lisse (tout grave)
         q["finition"] = d["finition"]
     if d.get("face_plateau") and objet == "carte":          # recto contre le plateau carbone / PEI (premium)
