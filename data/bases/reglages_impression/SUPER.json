@@ -230,10 +230,16 @@
 "note": 3,
 "temps_reel_s": null,
 "date": 1796950705.454838
+},
+"fin": {
+"suivi": "632f2eb1c855",
+"photo": null,
+"issue": "terminee",
+"date": 1796951837.0767956
 }
 }
 ],
-"date": 1796950705.454838,
+"date": 1796951837.0767956,
 "poste": "SUPER",
 "version": 1
 }
