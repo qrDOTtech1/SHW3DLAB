@@ -8,7 +8,7 @@
    "nom": "PLA blanc",
    "marque": "?",
    "matiere": "PLA",
-   "couleur": "#f4f4f2",
+   "couleur": "#f4f2ee",
    "restant_g": 1000,
    "initial_g": 1000,
    "prix_kg": 20.0
@@ -28,10 +28,10 @@
    "nom": "PLA bicolore rouge / noir",
    "marque": "?",
    "matiere": "PLA",
-   "couleur": "#c0392b",
+   "couleur": "#7a1f26",
    "couleurs": [
-    "#c0392b",
-    "#151515"
+    "#d7263d",
+    "#1d1d1f"
    ],
    "restant_g": 1000,
    "initial_g": 1000,
@@ -42,7 +42,7 @@
    "nom": "PLA violet",
    "marque": "?",
    "matiere": "PLA",
-   "couleur": "#7b3fbf",
+   "couleur": "#6b3fa0",
    "restant_g": 1000,
    "initial_g": 1000,
    "prix_kg": 20.0
