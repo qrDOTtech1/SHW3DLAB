@@ -48,6 +48,9 @@ class Ajout(BaseModel):
     bobines: dict | None = None
     auteur: str = ""
     plateau: dict | None = None
+    machine: str | None = None          # machine voulue, de n'importe quel atelier (ex : la K2 de Steven)
+    qualite: str | None = None
+    origine: dict | None = None         # {"boutique": id de commande, "numero": ...}
 
 
 class Prise(BaseModel):
@@ -214,7 +217,8 @@ def monter(app, ctx):
                        **{k: getattr(o, k) for k in ("impression", "lot", "role") if getattr(o, k)}} for o, b in zip(objs, bs)]
             return fp.ajouter(nom=a.nom or objs[0].nom or "pièce", objets=objets, couleurs=couleurs,
                               dims_mm=tr["dimensions_mm"], temps_s=int(est["temps_s"]) * n, quantite=n,
-                              matieres=sorted({b.get("matiere", "PLA") for b in bs}), plateau=a.plateau, auteur=a.auteur)
+                              matieres=sorted({b.get("matiere", "PLA") for b in bs}), plateau=a.plateau, auteur=a.auteur,
+                              machine=a.machine, qualite=a.qualite, origine=a.origine)
         return appel(go)
 
     @app.post("/api/file/{pid}/prendre", dependencies=garde)

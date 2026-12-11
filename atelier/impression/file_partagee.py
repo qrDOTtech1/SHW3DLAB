@@ -125,14 +125,18 @@ class FilePartagee:
 
     # ------------------------------------------------------------ pieces
     def ajouter(self, *, nom: str, objets: list, couleurs: int = 1, dims_mm=None, temps_s: int | None = None,
-                quantite: int = 1, matieres=None, plateau: dict | None = None, auteur: str = "") -> dict:
+                quantite: int = 1, matieres=None, plateau: dict | None = None, auteur: str = "",
+                machine: str | None = None, qualite: str | None = None, origine: dict | None = None) -> dict:
         if not objets:
             raise Refus(400, "aucune pièce")
         if not (1 <= int(quantite) <= 500):
             raise Refus(400, "quantité : 1 à 500")
         p = {"id": uuid.uuid4().hex[:12], "nom": str(nom or "pièce")[:120], "objets": objets, "couleurs": max(int(couleurs), 1),
              "dims_mm": dims_mm, "temps_s": temps_s, "quantite": int(quantite), "matieres": list(matieres or []),
-             "plateau": plateau, "auteur": auteur, "poste": self.poste, "cree": self.horloge(), "etat": "attente"}
+             "plateau": plateau, "auteur": auteur, "poste": self.poste, "cree": self.horloge(), "etat": "attente",
+             # machine voulue (ex : Hugo imprime sur la K2 de Steven) ; qualite ; origine (commande boutique...)
+             **({"machine": str(machine)} if machine else {}), **({"qualite": qualite} if qualite else {}),
+             **({"origine": origine} if origine else {})}
         with self._verrou:
             d = self._mien()
             d["pieces"].append(p)
@@ -285,6 +289,8 @@ def attribuer(pieces: list, machines: list, occupees: set) -> dict:
     ordre = sorted(pieces, key=lambda p: (-(p.get("couleurs", 1) > 1), p.get("cree") or 0))
     for p in ordre:
         cands = compatibles(p, machines)
+        if p.get("machine"):                                   # machine choisie par l'utilisateur : elle et elle seule
+            cands = [m for m in cands if m["id"] == p["machine"]]
         if not cands:
             out[p["id"]] = None
             continue

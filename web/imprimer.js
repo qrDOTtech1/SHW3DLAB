@@ -105,6 +105,10 @@ function rendreAnalyse(z) {
     <h3>Machines</h3>
     <div class="imp2-machs">${compat.length ? compat.map(x => carteMachine(x, x.imprimante.id === F.imprimante)).join('') : '<p class="imp-pb">Aucune machine compatible.</p>'}</div>
     ${autres.length ? `<details class="mute"><summary>${autres.length} machine(s) non compatible(s)</summary>${autres.map(x => carteMachine(x, false)).join('')}</details>` : ''}
+    ${(F.distantes || []).length ? `<h3>Machines de l'autre atelier</h3><div class="imp2-dist">${F.distantes.map(m => `<div class="imp-calib">
+      <b>${esc(m.nom)}</b> <span class="mute">(poste ${esc(m.poste)}${m.ams ? ', AMS' : ''}) · ${esc(m.phrase || m.disponibilite || '')}${m.perimee ? ' · pas de nouvelles récentes' : ''}</span>
+      <button data-dist="${esc(m.id)}" style="margin-left:8px">Envoyer en ${esc((a.qualites[F.qualite] || {}).nom || F.qualite)} sur cette machine</button>
+      <div class="mute">La pièce part dans la file partagée ; le 3DLAB de cet atelier la tranche et la lance chez lui (seul en mode auto).</div></div>`).join('')}</div>` : ''}
     <h3>Couleurs (stock disponible)</h3>
     <div class="imp2-coul">${a.pieces.map(p => `<label>${esc(p.nom)} <select data-p="${p.index}">${stock.map(b => `<option value="${esc(b.id)}" ${b.id === (F.bobines[p.index] || p.bobine) ? 'selected' : ''} ${b.restant_g != null && b.restant_g < g / a.pieces.length ? 'disabled' : ''}>${esc(b.nom)} · ${esc(b.matiere)} · ${b.restant_g ?? '?'} g</option>`).join('')}</select>
       <i class="imp-pt" style="background:${esc((stock.find(b => b.id === (F.bobines[p.index] || p.bobine)) || {}).couleur || '#888')}"></i></label>`).join('')}</div>
@@ -123,6 +127,15 @@ function rendreAnalyse(z) {
   z.querySelector('#imp2-f').onchange = e => { F.fonction = e.target.value; analyser(z); };
   z.querySelectorAll('[data-lc]').forEach(c => c.onchange = () => { F.lanc = F.lanc || {}; F.lanc[c.dataset.lc] = c.checked; });
   z.querySelector('#imp2-tr').onclick = () => trancher(z);
+  z.querySelectorAll('[data-dist]').forEach(b => b.onclick = async () => {
+    const m = (F.distantes || []).find(x => x.id === b.dataset.dist);
+    if (!confirm(`Envoyer cette pièce sur ${m?.nom || 'la machine'} de l'autre atelier ?`)) return;
+    try {
+      const p = await api('/api/file/ajouter', { ...F.demande, machine: b.dataset.dist, qualite: F.qualite, bobines: F.bobines, nom: F.titre || '' });
+      b.disabled = true; b.textContent = 'Envoyée dans la file partagée';
+      toast(`En file pour ${m?.nom || 'l’autre atelier'} (${p.nom || ''})`);
+    } catch (er) { toast(er.message); }
+  });
 }
 
 async function analyser(z) {
@@ -130,6 +143,10 @@ async function analyser(z) {
   if (!F.analyse) z.innerHTML = '<p class="mute">Mesure de la pièce, machines compatibles…</p>';
   try {
     F.analyse = await api('/api/imprimer/analyser', { ...F.demande, fonction: F.fonction, imprimante: F.imprimante, bobines: F.bobines });
+    try {                                                  // machines publiees par l'AUTRE poste (file partagee)
+      const v = await api('/api/file/vue');
+      F.distantes = (v.machines || []).filter(m => m.poste !== v.poste);
+    } catch { F.distantes = []; }
     F.imprimante = F.analyse.imprimante;
     rendreAnalyse(z);
   } catch (e) { z.innerHTML = `<div class="imp-recap ko">${esc(e.message)}</div>`; }
@@ -192,7 +209,7 @@ async function preparer(z, iid, job, fichier, opts = {}) {
 
 // ------------------------------------------------------------------ points d'entree
 export function imprimerPieces(demande, titre, qualite, imprimante) {
-  Object.assign(F, { demande, analyse: null, qualite: qualite || 'standard', imprimante: imprimante || demande?.imprimante || null, bobines: {}, fonction: 'deco', tranche: null });
+  Object.assign(F, { demande, analyse: null, qualite: qualite || 'standard', imprimante: imprimante || demande?.imprimante || null, bobines: {}, fonction: 'deco', tranche: null, titre: (titre || '').replace(/^Imprimer ?/, '').replace(/[«»]/g, '').trim(), lanc: {}, distantes: [] });
   analyser(fenetre(titre || 'Imprimer'));
 }
 
