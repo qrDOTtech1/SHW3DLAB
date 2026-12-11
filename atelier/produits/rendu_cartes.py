@@ -259,7 +259,7 @@ class _Scene:
 class _Studio:
     """Tout ce qu'il faut pour calculer un echantillon : scene, camera, lumieres, materiaux, fond."""
 
-    def __init__(self, maillages, couleurs, vue, taille, fond, coupe_z, plaque):
+    def __init__(self, maillages, couleurs, vue, taille, fond, coupe_z, plaque, finitions=None):
         brut = [_lisser(m) for m in maillages]
         self.R, self.T, self.cle, plate = _pose(np.concatenate([b[0].reshape(-1, 3) for b in brut]), vue)
         geoms = [(tri @ self.R.T + self.T, cn @ self.R.T, fn @ self.R.T) for tri, cn, fn in brut]
@@ -273,6 +273,7 @@ class _Studio:
         self.sc = _Scene(geoms, self.S, self.centre)
         self.n = self.sc.n_pieces
         self.cols = np.array([_srgb_lin(c) for c in (list(couleurs) or ["#808080"])], _F)
+        self.mat = _materiaux(finitions, len(self.cols))   # None : PLA mat-satine partout (calcul historique inchange)
         self.fond = _srgb_lin(fond).astype(_F)
         self.coupe_z, self.plaque = coupe_z, plaque
         self.r_piece = float(np.clip(0.012 * self.S, 0.6, 3.0))
@@ -306,6 +307,18 @@ def _echantillons(st, px, py):
     if st.coupe_z is not None:                        # changement de filament : le dessus du corps sort en couleur 2
         idx = np.where((gid == 0) & (loc[:, 2] > float(st.coupe_z) + 1e-3), min(1, len(st.cols) - 1), idx)
     alb = st.cols[idx]
+    if st.mat is not None:
+        g["idx"] = idx
+        for i, (stops, mode) in st.mat["degrade"].items():   # filament multicolore
+            sel = (idx == i) & (gid >= 0) & (gid < st.n)
+            if not sel.any():
+                continue
+            alb = alb.copy() if alb.base is not None else alb
+            if mode == "coextrusion":                        # bi / tricolore : couleur du cote du fil vu
+                alb[sel] = _coextrusion(stops, g["p"][sel], g["n"][sel], st.mat["axe"])
+            else:                                            # degrade le long de la piece
+                t = np.clip(((g["p"][sel] - st.lo) @ st.mat["axe"]) / max(float((st.hi - st.lo) @ st.mat["axe"]), 1e-6), 0, 1)
+                alb[sel] = _degrade(stops, t)
     if st.plaque:
         alb = _plaque(alb, loc, g["n"] @ st.R, (gid >= 0) & (gid < st.n), st.plaque)
     g["alb"] = alb.astype(_F)
@@ -423,15 +436,16 @@ def _secondaires(st, g, k, px, py):
 
 
 # ================================================================== ombrage
-def _ggx(n, v, l, nv):
-    """Reflet speculaire GGX (Cook-Torrance, Smith-Schlick, Fresnel de Schlick) deja multiplie par n.l."""
+def _ggx(n, v, l, nv, rug=RUGOSITE):
+    """Reflet speculaire GGX (Cook-Torrance, Smith-Schlick, Fresnel de Schlick) deja multiplie par n.l.
+    rug : rugosite (scalaire, ou une par echantillon pour les finitions)."""
     h = _unitaire(v + l)
     nh = np.clip(_dot(n, h), 0, 1)
     nl = np.clip(n @ l, 0, 1)
     vh = np.clip(_dot(v, h), 0, 1)
-    a2 = RUGOSITE ** 4
+    a2 = rug ** 4
     D = a2 / (math.pi * (nh * nh * (a2 - 1) + 1) ** 2)
-    k = (RUGOSITE + 1) ** 2 / 8
+    k = (rug + 1) ** 2 / 8
     G = nl / (nl * (1 - k) + k) * nv / (nv * (1 - k) + k)
     F = F0 + (1 - F0) * (1 - vh) ** 5
     return D * G * F / (4 * nv)
@@ -449,6 +463,8 @@ def _ombrer(st, g, vis, ao):
         return out
     n, v, p, a, A = g["n"][piece], g["v"][piece], g["p"][piece], ao[piece], g["alb"][piece]
     nv = np.clip(_dot(n, v), 1e-3, 1)
+    if st.mat is not None:
+        return _ombrer_finitions(st, g, vis, ao, out, piece, n, v, p, a, A, nv)
     Fe = F0 + (max(1 - RUGOSITE, F0) - F0) * (1 - nv) ** 5
     degrade = np.clip(1 + DEGRADE * ((p - st.centre) @ st.l_h) / (0.5 * st.S), 0.6, 1.4)
     diffus = (AMBIANCE * (0.55 + 0.45 * n[:, 2]) * a)[:, None] + (REBOND * np.clip(-n[:, 2], 0, 1) * a)[:, None] * st.fond
@@ -463,6 +479,97 @@ def _ombrer(st, g, vis, ao):
     face_boite = vis[piece] * np.clip(4 * (n @ st.l), 0, 1)                       # le dome, c'est surtout la boite
     reflet = reflet + ENVIRONNEMENT * Fe * dome * a * (0.35 + 0.65 * face_boite)
     out[piece] = st.expo * (A * (1 - Fe)[:, None] * diffus) + reflet[:, None]
+    return out
+
+
+# ================================================================== finitions de filament (soie, mat, paillete, multicolore)
+FINITIONS = {          # rugosite, metal (reflet teinte par la couleur), force du reflet, paillettes
+    "pla": (RUGOSITE, 0.0, 1.0, 0.0),
+    "mat": (0.78, 0.0, 0.45, 0.0),
+    "soie": (0.20, 0.75, 2.2, 0.0),           # PLA soie / metallise : reflet brillant et colore
+    "paillete": (0.42, 0.10, 1.0, 1.0),
+    "multicolore": (0.24, 0.6, 1.8, 0.0),     # les multicolores du marche sont des soies a degrade
+}
+
+
+def _materiaux(finitions, n):
+    """finitions : une entree par couleur, "pla" | "mat" | "soie" | "paillete" | ("multicolore", [#hex...], mode) ; None = rien.
+    mode du multicolore : "degrade" (la couleur change le long du fil : arc-en-ciel, degrades) ou "coextrusion"
+    (bi / tricolore : chaque cote du fil a sa couleur ; une paroi montre la couleur de son cote, le dessus est strie)."""
+    if not finitions:
+        return None
+    rug, metal, ks, pail, deg = [], [], [], [], {}
+    for i in range(n):
+        f = finitions[i] if i < len(finitions) else "pla"
+        if isinstance(f, (list, tuple)) and f and f[0] == "multicolore":
+            if len(f) > 1 and f[1]:
+                deg[i] = (np.array([_srgb_lin(c) for c in f[1]], _F), f[2] if len(f) > 2 else "degrade")
+            f = "multicolore"
+        r, m, k, pl = FINITIONS.get(f if isinstance(f, str) else "pla", FINITIONS["pla"])
+        rug.append(r); metal.append(m); ks.append(k); pail.append(pl)
+    return {"rug": np.array(rug, _F), "metal": np.array(metal, _F), "ks": np.array(ks, _F), "pail": np.array(pail, _F),
+            "degrade": deg, "axe": np.array([0.8, 0.6, 0.0], _F)}   # deja unitaire (0,8 ; 0,6)
+
+
+def _degrade(stops, t):
+    """Couleur lineaire le long d'un degrade de `stops` (k x 3) pour t dans [0, 1]."""
+    k = len(stops)
+    if k == 1:
+        return np.repeat(stops[:1], len(t), 0)
+    x = t * (k - 1)
+    i = np.clip(np.floor(x).astype(int), 0, k - 2)
+    f = (x - i)[:, None]
+    return stops[i] * (1 - f) + stops[i + 1] * f
+
+
+def _coextrusion(stops, p, n, axe, ligne=0.42):
+    """Filament coextrude (2 ou 3 couleurs cote a cote) : une paroi montre la couleur du cote tourne vers elle ;
+    le dessus montre les lignes d'impression alternees (largeur ~ une ligne de buse 0,4 mm)."""
+    k = len(stops)
+    dessus = np.abs(n[:, 2]) > 0.7
+    ang = np.arctan2(n[:, 1], n[:, 0])                       # orientation horizontale de la paroi
+    secteur = np.floor((ang + math.pi) / (2 * math.pi) * k).astype(int) % k
+    perp = np.array([-axe[1], axe[0], 0.0], _F)
+    # dessus : les lignes alternees se fondent a distance en bandes douces et chatoyantes (pas de moire)
+    t = (p @ perp) / (14.0 * ligne / 0.42)
+    poids = 1.0 + 0.45 * np.sin(2 * math.pi * t[:, None] - 2 * math.pi * np.arange(k)[None, :] / k)
+    poids = poids / poids.sum(1, keepdims=True)
+    return np.where(dessus[:, None], poids @ stops, stops[secteur])
+
+
+def _paillettes(p, densite=1.0):
+    """Scintillement : rares eclats fixes sur la piece (hachage de la position, ~0,25 mm), d'intensite variable
+    (chaque paillette est orientee au hasard : seules certaines renvoient la lumiere vers l'objectif)."""
+    q = np.floor(p / 0.25).astype(np.int64)
+    h = ((q[:, 0] * 73856093) ^ (q[:, 1] * 19349663) ^ (q[:, 2] * 83492791)) & 0xFFFFFF
+    present = (h & 1023) < int(1024 * 0.012 * densite)
+    return present * (0.35 + 0.65 * ((h >> 10) & 255) / 255.0).astype(_F)
+
+
+def _ombrer_finitions(st, g, vis, ao, out, piece, n, v, p, a, A, nv):
+    """Meme studio que _ombrer, avec une matiere par couleur (rugosite, reflet metal teinte, paillettes)."""
+    idx = np.clip(g["idx"][piece], 0, len(st.mat["rug"]) - 1)
+    rug, metal, ks, pail = st.mat["rug"][idx], st.mat["metal"][idx], st.mat["ks"][idx], st.mat["pail"][idx]
+    Fe = F0 + (np.maximum(1 - rug, F0) - F0) * (1 - nv) ** 5
+    degrade = np.clip(1 + DEGRADE * ((p - st.centre) @ st.l_h) / (0.5 * st.S), 0.6, 1.4)
+    diffus = (AMBIANCE * (0.55 + 0.45 * n[:, 2]) * a)[:, None] + (REBOND * np.clip(-n[:, 2], 0, 1) * a)[:, None] * st.fond
+    reflet = np.zeros(len(n), _F)
+    for L in st.lum:
+        principale = L["role"] == "principale"
+        ombre = vis[piece] * degrade if principale else np.sqrt(a)
+        diffus = diffus + (L["kd"] * np.clip(n @ L["l"], 0, 1) * ombre)[:, None]
+        reflet = reflet + L["ks"] * _ggx(n, v, L["l"], nv, rug) * ombre
+    r = 2 * nv[:, None] * n - v
+    dome = 0.12 + 0.88 * np.clip(r[:, 2] + 0.1, 0, 1) ** 1.5
+    face_boite = vis[piece] * np.clip(4 * (n @ st.l), 0, 1)
+    reflet = (reflet + ENVIRONNEMENT * Fe * dome * a * (0.35 + 0.65 * face_boite)) * ks
+    if pail.any():                                   # paillettes : eclats fixes quand la lumiere principale les touche
+        eclat = _paillettes(g["p"][piece]) * pail * vis[piece] * np.clip(n @ st.l, 0, 1)
+        reflet = reflet + 1.6 * eclat
+    teinte = A / np.maximum(A.max(1, keepdims=True), 1e-4)        # reflet metal : prend la couleur du filament
+    spec = reflet[:, None] * ((1 - metal)[:, None] + metal[:, None] * teinte)
+    base = A * (1 - Fe)[:, None] * (1 - 0.35 * metal)[:, None] * diffus
+    out[piece] = st.expo * base + spec
     return out
 
 
@@ -549,15 +656,16 @@ def plaque_nfc(infos) -> dict | None:
 
 
 def photo(maillages, couleurs=("#1d1d1f", "#d4a017"), vue="trois_quarts", taille=(1200, 800), fond="#efece6",
-          coupe_z=None, plaque=None) -> Image.Image:
-    """Photo produit d'une piece (corps + decor) : PIL.Image RGB de `taille` (largeur, hauteur)."""
+          coupe_z=None, plaque=None, finitions=None) -> Image.Image:
+    """Photo produit d'une piece (corps + decor) : PIL.Image RGB de `taille` (largeur, hauteur).
+    finitions : une par couleur ("pla", "mat", "soie", "paillete", ("multicolore", [#hex...])) ; None = PLA partout."""
     W, H = max(8, int(taille[0])), max(8, int(taille[1]))
     vue = vue if vue in VUES else "trois_quarts"
     maillages = [m for m in (maillages or []) if m is not None and len(getattr(m, "faces", [])) > 0]
     if not maillages:
         c = np.round(_lin_srgb(_srgb_lin(fond)) * 255).astype(int)
         return Image.new("RGB", (W, H), tuple(int(x) for x in c))
-    st = _Studio(maillages, couleurs, vue, (W, H), fond, coupe_z, plaque)
+    st = _Studio(maillages, couleurs, vue, (W, H), fond, coupe_z, plaque, finitions)
     # 1) un rayon par pixel
     py, px = np.divmod(np.arange(W * H), W)
     px, py = px.astype(_F) + _F(0.5), py.astype(_F) + _F(0.5)

@@ -72,8 +72,9 @@ def moteur() -> str:
 
 
 # ================================================================== empreinte
-def empreinte(maillages, couleurs, vue, fond, taille, coupe_z=None) -> str:
-    h = hashlib.sha256(f"v{VERSION}|{moteur()}|{vue}|{fond}|{tuple(taille)}|{coupe_z}|{list(couleurs)}".encode())
+def empreinte(maillages, couleurs, vue, fond, taille, coupe_z=None, finitions=None) -> str:
+    h = hashlib.sha256(f"v{VERSION}|{moteur()}|{vue}|{fond}|{tuple(taille)}|{coupe_z}|{list(couleurs)}"
+                       f"{'|' + json.dumps(finitions) if finitions else ''}".encode())
     for m in maillages:
         h.update(np.ascontiguousarray(np.round(np.asarray(m.vertices, float), 4)).tobytes())
         h.update(np.ascontiguousarray(np.asarray(m.faces, np.int64)).tobytes())
@@ -81,9 +82,9 @@ def empreinte(maillages, couleurs, vue, fond, taille, coupe_z=None) -> str:
 
 
 # ================================================================== rendu interne
-def _interne(maillages, couleurs, vue, fond_hex, taille, coupe_z):
+def _interne(maillages, couleurs, vue, fond_hex, taille, coupe_z, finitions=None):
     from atelier.produits import rendu_cartes as rc
-    return rc.photo(maillages, tuple(couleurs), vue, taille, fond_hex, coupe_z=coupe_z)
+    return rc.photo(maillages, tuple(couleurs), vue, taille, fond_hex, coupe_z=coupe_z, finitions=finitions)
 
 
 def _matte(blanc: Image.Image, noir: Image.Image) -> Image.Image:
@@ -130,28 +131,28 @@ def _boite_detail(img: Image.Image, facteur=1.8):
     return (round(x0), round(y0), round(x0 + w), round(y0 + h))
 
 
-def _rendu_interne(maillages, couleurs, vue, fond, taille, coupe_z) -> Image.Image:
+def _rendu_interne(maillages, couleurs, vue, fond, taille, coupe_z, finitions=None) -> Image.Image:
     W, H = taille
     if vue == "detail":                       # rendu plus grand puis recadre : le detail reste net
         f = 1.6
         grand = (int(W * f), int(H * f))
-        b = _interne(maillages, couleurs, "trois_quarts", BLANC, grand, coupe_z)
+        b = _interne(maillages, couleurs, "trois_quarts", BLANC, grand, coupe_z, finitions)
         boite = _boite_detail(b, f)
         if fond == "transparent":              # meme recadrage sur les deux rendus
-            n = _interne(maillages, couleurs, "trois_quarts", "#000000", grand, coupe_z)
+            n = _interne(maillages, couleurs, "trois_quarts", "#000000", grand, coupe_z, finitions)
             return _matte(b.crop(boite), n.crop(boite)).resize((W, H), Image.LANCZOS)
         return b.crop(boite).resize((W, H), Image.LANCZOS)
     base_vue = "trois_quarts" if vue == "situation" else vue
     if fond == "transparent" or vue == "situation":
-        b = _interne(maillages, couleurs, base_vue, BLANC, taille, coupe_z)
-        n = _interne(maillages, couleurs, base_vue, "#000000", taille, coupe_z)
+        b = _interne(maillages, couleurs, base_vue, BLANC, taille, coupe_z, finitions)
+        n = _interne(maillages, couleurs, base_vue, "#000000", taille, coupe_z, finitions)
         rgba = _matte(b, n)
         if vue == "situation":
             bois = _bois(W, H).convert("RGBA")
             bois.alpha_composite(rgba)
             return bois.convert("RGB") if fond != "transparent" else bois
         return rgba
-    return _interne(maillages, couleurs, base_vue, BLANC, taille, coupe_z)
+    return _interne(maillages, couleurs, base_vue, BLANC, taille, coupe_z, finitions)
 
 
 # ================================================================== Blender (si installe)
@@ -255,7 +256,8 @@ def grouper(maillages, couleurs):
 
 
 def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond="blanc", taille=(1600, 1200),
-           coupe_z=None, dossier: Path | None = None) -> Path:
+           coupe_z=None, dossier: Path | None = None, finitions=None) -> Path:
+    """finitions (rendu interne) : une par couleur, "pla" | "mat" | "soie" | "paillete" | ["multicolore", [#hex...]]."""
     vue = vue if vue in VUES else "trois_quarts"
     fond = fond if fond in FONDS else "blanc"
     taille = (max(64, min(4096, int(taille[0]))), max(64, min(4096, int(taille[1]))))
@@ -267,9 +269,12 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
     maillages, couleurs = grouper(maillages, couleurs)
     if coupe_z is not None and len(couleurs) == len(maillages) and len(entree) > len(couleurs):
         couleurs = couleurs + [entree[len(couleurs)]]   # changement a la hauteur : le dessus prend la couleur suivante
+    if finitions:                                      # la finition suit sa couleur (grouper() peut reordonner)
+        fmap = {c: f for c, f in zip(entree, finitions)}
+        finitions = [fmap.get(c, "pla") for c in couleurs]
     dossier = Path(dossier or CACHE)
     dossier.mkdir(parents=True, exist_ok=True)
-    cle = empreinte(maillages, couleurs, vue, fond, taille, coupe_z)
+    cle = empreinte(maillages, couleurs, vue, fond, taille, coupe_z, finitions)
     f = dossier / f"{cle}_{vue}_{fond}.png"
     if f.exists():
         return f
@@ -278,7 +283,7 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
     if exe:
         img = _rendu_blender(exe, maillages, couleurs, vue, fond, taille)
     if img is None:
-        img = _rendu_interne(maillages, couleurs, vue, fond, taille, coupe_z)
+        img = _rendu_interne(maillages, couleurs, vue, fond, taille, coupe_z, finitions)
     tmp = f.with_suffix(".tmp.png")
     img.save(tmp, optimize=True)
     os.replace(tmp, f)
