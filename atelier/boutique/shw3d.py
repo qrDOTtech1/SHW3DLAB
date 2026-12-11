@@ -1,0 +1,201 @@
+"""Boutique SHW3D <-> 3DLAB : client HTTP, repartition des commandes, reglages moteur, objets Creation 3D.
+
+Contrat de l'API de la boutique (depot qrDOTtech1/SHW3DLABSHOP, Bearer ATELIER_API_KEY) :
+    POST /api/nfc/worker/next | done | fail       file des rendus photo du configurateur et des commandes
+    POST /api/atelier/commandes {etats}           commandes (recue, en_fabrication, prete, annulee, retournee)
+    POST /api/atelier/commandes/{id} {action...}  attribuer | projet | statut | photo
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import math
+import uuid
+import urllib.error
+import urllib.request
+
+URL_DEFAUT = "https://shw3d.pro"
+
+
+class ErreurBoutique(Exception):
+    pass
+
+
+class Client:
+    def __init__(self, url: str, cle: str, delai: float = 60.0):
+        self.url = (url or URL_DEFAUT).rstrip("/")
+        self.cle = cle or ""
+        self.delai = delai
+
+    def appel(self, chemin: str, corps: dict | None = None) -> dict:
+        if not self.cle:
+            raise ErreurBoutique("cle de la boutique absente (fenetre Boutique SHW3D)")
+        req = urllib.request.Request(self.url + chemin, data=json.dumps(corps or {}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.cle}",
+                                              "User-Agent": "SHW3DLAB-boutique"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.delai) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read() or b"{}").get("error", "")
+            except Exception:
+                pass
+            if e.code == 401:
+                raise ErreurBoutique("cle refusee par la boutique (ATELIER_API_KEY differente ?)") from e
+            raise ErreurBoutique(f"boutique : erreur {e.code}{' : ' + detail if detail else ''}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise ErreurBoutique(f"boutique injoignable ({getattr(e, 'reason', e)})") from e
+
+    # commandes
+    def commandes(self, etats=("recue", "en_fabrication")) -> list:
+        return self.appel("/api/atelier/commandes", {"etats": list(etats)}).get("commandes", [])
+
+    def agir(self, cid: str, **corps) -> dict:
+        return self.appel(f"/api/atelier/commandes/{cid}", corps).get("commande") or {}
+
+    # rendus
+    def prochain_rendu(self) -> dict | None:
+        return self.appel("/api/nfc/worker/next").get("job")
+
+    def rendu_fait(self, h: str, images: dict[str, bytes]) -> None:
+        self.appel("/api/nfc/worker/done", {"hash": h, "images": {k: base64.b64encode(v).decode() for k, v in images.items()}})
+
+    def rendu_rate(self, h: str, erreur: str) -> None:
+        self.appel("/api/nfc/worker/fail", {"hash": h, "error": str(erreur)[:300]})
+
+
+# ------------------------------------------------------------------ region du client (code postal -> region)
+_DEPTS = {
+    "auvergne-rhône-alpes": "01 03 07 15 26 38 42 43 63 69 73 74",
+    "bourgogne-franche-comté": "21 25 39 58 70 71 89 90",
+    "bretagne": "22 29 35 56",
+    "centre-val de loire": "18 28 36 37 41 45",
+    "corse": "2A 2B 20",
+    "grand est": "08 10 51 52 54 55 57 67 68 88",
+    "hauts-de-france": "02 59 60 62 80",
+    "île-de-france": "75 77 78 91 92 93 94 95",
+    "normandie": "14 27 50 61 76",
+    "nouvelle-aquitaine": "16 17 19 23 24 33 40 47 64 79 86 87",
+    "occitanie": "09 11 12 30 31 32 34 46 48 65 66 81 82",
+    "pays de la loire": "44 49 53 72 85",
+    "provence-alpes-côte d'azur": "04 05 06 13 83 84",
+}
+DEPT_REGION = {d: r for r, ds in _DEPTS.items() for d in ds.split()}
+
+
+def region_du_cp(cp: str | None) -> str | None:
+    cp = str(cp or "").strip()
+    if len(cp) != 5 or not cp.isdigit():
+        return None
+    return DEPT_REGION.get(cp[:2])
+
+
+# ------------------------------------------------------------------ commande -> repartition
+GRAMMES = {"nfc": 9.0, "keychain": 6.0, "bookmark": 5.0, "token_clip": 4.0}
+
+
+def vers_repartition(c: dict) -> dict:
+    """Commande de la boutique -> format de atelier/ateliers/repartition.proposer."""
+    p = c.get("produit") or {}
+    nfc = (c.get("nfc") or {}).get("reglages_3dlab") or {}
+    multi = any("ams" in str(o).lower() or "2 couleurs" in str(o).lower() for o in p.get("options") or [])
+    fond = ((nfc.get("couleurs_filament") or {}).get("fond") or {}).get("hex")
+    liv = c.get("livraison") or {}
+    return {
+        "id": c.get("numero") or c.get("id"),
+        "client": {"region": region_du_cp(liv.get("code_postal"))},
+        "lignes": [{"ref": c.get("id"), "nom": p.get("nom") or "Produit", "procede": "fdm_multi" if multi else "fdm_mono",
+                    "quantite": max(1, int(p.get("quantite") or 1)), "matiere": "PLA", "couleur": fond,
+                    "grammes": GRAMMES.get(p.get("categorie"), 10.0)}],
+    }
+
+
+# ------------------------------------------------------------------ reglages du configurateur -> moteur cartes_nfc
+def params_moteur(cn, mo, d: dict) -> dict:
+    """Reglages du site (nfc-catalog.ts : toEngineSettings) -> reglages complets du moteur.
+
+    Le DESIGN vient du modele du moteur (mo.appliquer), l'IDENTITE du client ; ses choix qui s'ecartent du modele
+    (police, pictogramme, forme / format, QR) passent par-dessus.
+    """
+    objet = d["objet"]
+    identite = {k: d[k] for k in ("nom", "ligne2", "ligne3", "lien", "nfc_forme", "nfc_taille", "nfc_epaisseur",
+                                  "nfc_mode") if k in d}
+    identite["objet"] = objet
+    q = mo.appliquer(identite, d["modele"], cn.defauts(objet))
+    if d.get("police_style") != d.get("police_defaut") and d.get("police"):
+        q["police"] = d["police"]
+    if d.get("picto") != d.get("picto_defaut"):
+        q["logo"] = d.get("logo", "aucun")
+        q["logo_picto"] = d.get("logo_picto", "")
+    q["qr"] = 1 if d.get("qr") else 0
+    if objet == "carte":
+        fmt = d.get("format")
+        if fmt and fmt != "eu" and fmt in cn.FORMATS:
+            _, w, h, r = cn.FORMATS[fmt]
+            q.update(format=fmt, largeur=w, hauteur=h, coins=r)
+    else:
+        forme = d.get("forme")
+        if forme and forme != d.get("forme_defaut") and forme in cn.FORMES:
+            _, w, h, anneau, typ = cn.FORMES[forme]
+            q.update(forme=forme, largeur=w, hauteur=h, anneau=anneau, anneau_type=typ)
+    q["apercu"] = False
+    return q
+
+
+def couleurs_de(d: dict) -> tuple[str, str]:
+    c = d.get("couleurs_filament") or {}
+    return (c.get("fond", {}).get("hex", "#1d1d1f"), c.get("accent", {}).get("hex", "#ff6410"))
+
+
+# ------------------------------------------------------------------ objets Creation 3D d'une commande
+def _rgb(h: str):
+    h = (h or "#000000").lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) if len(h) == 6 else (0, 0, 0)
+
+
+def bobine_proche(bobines: list, hexa: str, atelier: str | None = None) -> str:
+    """Bobine de l'atelier (restante) la plus proche de la couleur voulue ; '' si aucune."""
+    cand = [b for b in bobines or [] if (b.get("restant_g") or 0) > 0 and (not atelier or b.get("atelier") in (None, atelier))]
+    if not cand:
+        return ""
+    c = _rgb(hexa)
+    return min(cand, key=lambda b: math.dist(_rgb(b.get("couleur")), c)).get("id", "")
+
+
+def objets_creation3d(generes: list, q: dict, impression: dict | None, quantite: int, largeur: float,
+                      bobines: list, couleurs: tuple[str, str], atelier: str | None, nom: str) -> list:
+    """Objets d'un projet Creation 3D (meme forme que web/c3d.js, type gen_carte_nfc : regenerable, pause NFC).
+    generes : objets rendus par /api/c3d/generer (le 1er = corps, les suivants = decor couleur 2).
+    Les exemplaires sont alignes sur le plateau (pas = largeur + 6 mm), 12 au plus."""
+    b_corps = bobine_proche(bobines, couleurs[0], atelier)
+    b_decor = bobine_proche(bobines, couleurs[1], atelier) or b_corps
+    out = []
+    n = max(1, min(int(quantite or 1), 12))
+    pas = float(largeur or 60) + 6.0
+    for k in range(n):
+        lot = "nfc" + uuid.uuid4().hex[:6]
+        tx = (k - (n - 1) / 2) * pas
+        matrice = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, round(tx, 3), 0, 0, 1]     # colonnes (three.js), translation en x
+        for i, g in enumerate(generes):
+            role = "corps" if i == 0 else "details"
+            out.append({"id": "o" + uuid.uuid4().hex[:5], "nom": nom if i == 0 else nom + " : décor (couleur 2)",
+                        "type": "gen_carte_nfc",
+                        "params": {**q, "_lot": lot, "_role": role, "_impression": impression},
+                        "fichier": g["fichier"], "trou": False, "bobine": b_corps if i == 0 else b_decor,
+                        "matrice": matrice, "enfants": None})
+    return out
+
+
+def png_vers_jpeg(chemin, qualite: int = 86) -> bytes:
+    from PIL import Image
+    im = Image.open(chemin)
+    if im.mode in ("RGBA", "LA"):
+        fond = Image.new("RGB", im.size, (255, 255, 255))
+        fond.paste(im, mask=im.split()[-1])
+        im = fond
+    b = io.BytesIO()
+    im.convert("RGB").save(b, "JPEG", quality=qualite, optimize=True)
+    return b.getvalue()

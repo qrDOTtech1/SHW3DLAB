@@ -1,0 +1,268 @@
+"""Extension BOUTIQUE SHW3D (shw3d.pro) : commandes et rendus photo de la boutique en ligne, dans 3DLAB.
+
+    GET  /api/boutique_shw3d/etat                       connexion (url, cle definie ?), file de rendus, atelier du poste
+    POST /api/boutique_shw3d/config                     {url?, cle?, rendu_auto?} (etat local du poste, jamais versionne)
+    GET  /api/boutique_shw3d/commandes?etats=           commandes de la boutique + atelier propose (repartition)
+    POST /api/boutique_shw3d/commandes/{id}/preparer    {atelier?} : carte / porte-cle NFC -> projet Creation 3D pret a
+                                                        imprimer (pause NFC), commande attribuee et passee en fabrication
+    POST /api/boutique_shw3d/commandes/{id}/attribuer   {atelier}
+    POST /api/boutique_shw3d/commandes/{id}/statut      {statut: en_fabrication|prete|annulee|retournee, suivi?}
+    POST /api/boutique_shw3d/commandes/{id}/photo       {image: data URL ou base64} : photo de fin envoyee au client
+
+Fil de fond : les rendus photo demandes par le configurateur du site (et pour chaque commande) sont calcules ici avec
+le moteur atelier/rendu_boutique (Blender s'il est installe, sinon lancer de rayons interne) puis renvoyes au site.
+Les postes de Steven et de Hugo peuvent tourner ensemble : la boutique attribue chaque rendu a un seul poste.
+
+Connexions SORTANTES vers la boutique seulement (Bearer ATELIER_API_KEY). Aucune route ne contacte une imprimante :
+l'impression reste le bouton de l'utilisateur (le projet Creation 3D cree ici s'imprime comme les autres).
+"""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+import time
+import traceback
+import urllib.request
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from server.ext.impression import locale
+
+CLE_ETAT = "boutique_shw3d"
+VUES = ("trois_quarts", "face", "dessus")
+TAILLE = (1000, 750)
+_FIL = {"lance": False}
+
+
+class Config(BaseModel):
+    url: str | None = None
+    cle: str | None = None
+    rendu_auto: bool | None = None
+
+
+class Preparer(BaseModel):
+    atelier: str | None = None
+
+
+class Attribuer(BaseModel):
+    atelier: str
+
+
+class Statut(BaseModel):
+    statut: str
+    suivi: str | None = None
+
+
+class Photo(BaseModel):
+    image: str
+
+
+def monter(app, ctx):
+    from atelier.ateliers import modele as M, repartition as RP
+    from atelier.boutique import shw3d as B
+
+    garde = [Depends(locale)]
+    etat = {"actif": False, "rendus": 0, "echecs": 0, "dernier": None, "erreur": None, "depuis": None}
+
+    def conf() -> dict:
+        import os
+        c = dict((ctx.lire() or {}).get(CLE_ETAT) or {})
+        c.setdefault("url", os.environ.get("SHW3D_URL") or B.URL_DEFAUT)
+        c.setdefault("cle", os.environ.get("ATELIER_API_KEY") or "")
+        c.setdefault("rendu_auto", True)
+        return c
+
+    def client() -> B.Client:
+        c = conf()
+        return B.Client(c["url"], c["cle"])
+
+    # ------------------------------------------------------------ rendus photo (fil de fond)
+    def rendre(job: dict) -> dict[str, bytes]:
+        from atelier import rendu_boutique as RB
+        from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+        d = job["params"]
+        q = B.params_moteur(cn, mo, d)
+        with ctx.cao:                                   # un calcul lourd a la fois sur le poste
+            ms = cn.generer(q)
+            inf = ms[0].metadata["infos"]
+            coupe = inf["reglages"]["epaisseur"] if inf["reglages"].get("couleurs") == "hauteur" else None
+            cols = list(B.couleurs_de(d))
+            return {v: B.png_vers_jpeg(RB.rendre(ms, cols, vue=v, fond="blanc", taille=TAILLE, coupe_z=coupe)) for v in VUES}
+
+    def boucle():
+        while True:
+            c = conf()
+            if not c.get("cle") or not c.get("rendu_auto"):
+                etat["actif"] = False
+                time.sleep(10)
+                continue
+            etat["actif"] = True
+            cl = B.Client(c["url"], c["cle"])
+            try:
+                job = cl.prochain_rendu()
+                etat["erreur"] = None
+            except B.ErreurBoutique as e:
+                etat["erreur"] = str(e)
+                time.sleep(30)
+                continue
+            if not job:
+                time.sleep(4)
+                continue
+            t0 = time.time()
+            try:
+                cl.rendu_fait(job["hash"], rendre(job))
+                etat["rendus"] += 1
+                d = job["params"]
+                etat["dernier"] = {"objet": d.get("objet"), "modele": d.get("modele"), "secondes": round(time.time() - t0, 1),
+                                   "quand": time.strftime("%H:%M:%S")}
+            except Exception as e:                       # un rendu rate ne doit jamais arreter le fil
+                etat["echecs"] += 1
+                etat["erreur"] = f"rendu : {e}"
+                traceback.print_exc()
+                try:
+                    cl.rendu_rate(job["hash"], str(e))
+                except Exception:
+                    pass
+
+    if not _FIL["lance"]:
+        _FIL["lance"] = True
+        etat["depuis"] = time.strftime("%d/%m %H:%M")
+        threading.Thread(target=boucle, name="boutique-shw3d-rendus", daemon=True).start()
+
+    # ------------------------------------------------------------ routes
+    def local_post(request: Request, chemin: str, corps: dict) -> dict:
+        """Appel a une route de CE serveur (generation + projet : memes chemins que la fenetre Creation 3D)."""
+        base = str(request.base_url).rstrip("/")
+        req = urllib.request.Request(base + chemin, data=json.dumps(corps).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as r:
+            return json.loads(r.read() or b"{}")
+
+    def erreur(e: Exception):
+        raise HTTPException(502 if isinstance(e, B.ErreurBoutique) else 500, str(e))
+
+    @app.get("/api/boutique_shw3d/etat", dependencies=garde)
+    def bq_etat():
+        c = conf()
+        return {"url": c["url"], "cle_definie": bool(c.get("cle")), "rendu_auto": bool(c.get("rendu_auto")),
+                "atelier_local": M.atelier_local(ctx.DATA), "rendus": etat}
+
+    @app.post("/api/boutique_shw3d/config", dependencies=garde)
+    def bq_config(cfg: Config):
+        with ctx.verrou:
+            d = ctx.lire()
+            c = dict(d.get(CLE_ETAT) or {})
+            if cfg.url is not None:
+                u = cfg.url.strip().rstrip("/")
+                if u and not u.startswith("https://") and not u.startswith("http://127.0.0.1"):
+                    raise HTTPException(400, "adresse https:// attendue")
+                c["url"] = u or B.URL_DEFAUT
+            if cfg.cle is not None:
+                c["cle"] = cfg.cle.strip()
+            if cfg.rendu_auto is not None:
+                c["rendu_auto"] = bool(cfg.rendu_auto)
+            d[CLE_ETAT] = c
+            ctx.ecrire(d)
+        return bq_etat()
+
+    @app.get("/api/boutique_shw3d/commandes", dependencies=garde)
+    def bq_commandes(etats: str = "recue,en_fabrication"):
+        try:
+            cmds = client().commandes([e for e in etats.split(",") if e])
+        except Exception as e:
+            erreur(e)
+        local = M.atelier_local(ctx.DATA)
+        try:
+            fiches = M.fiches(ctx.DATA)
+            et = ctx.lire()
+            stocks = {f["id"]: M.stock_atelier(ctx.DATA, f["id"], et, local) for f in fiches}
+        except Exception:
+            fiches, stocks = [], {}
+        for c in cmds:
+            try:
+                p = RP.proposer(B.vers_repartition(c), fiches, stocks)
+                t = (p.get("taches") or [{}])[0]
+                c["proposition"] = {"atelier": t.get("atelier"), "nom": t.get("nom"),
+                                    "raisons": ((t.get("lignes") or [{}])[0]).get("raisons", [])}
+            except Exception:
+                c["proposition"] = None
+        return {"commandes": cmds, "atelier_local": local}
+
+    def trouver(cid: str) -> dict:
+        for c in client().commandes(["recue", "en_fabrication", "prete"]):
+            if c.get("id") == cid:
+                return c
+        raise HTTPException(404, "commande introuvable (ou deja terminee)")
+
+    @app.post("/api/boutique_shw3d/commandes/{cid}/preparer", dependencies=garde)
+    def bq_preparer(cid: str, p: Preparer, request: Request):
+        try:
+            from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+            c = trouver(cid)
+            atelier = p.atelier or (c.get("proposition") or {}).get("atelier") or M.atelier_local(ctx.DATA)
+            pid = None
+            nfc = (c.get("nfc") or {}).get("reglages_3dlab")
+            if nfc:
+                q = B.params_moteur(cn, mo, nfc)
+                gen = local_post(request, "/api/c3d/generer", {"nom": "carte_nfc", "params": q})
+                try:
+                    imp = local_post(request, "/api/cartes_nfc/infos", {"params": q}).get("impression")
+                except Exception:
+                    imp = None
+                produit = c.get("produit") or {}
+                nom_objet = f"{'Carte' if nfc.get('objet') == 'carte' else 'Porte-clé'} NFC - {q.get('nom') or ''}".strip(" -")
+                objets = B.objets_creation3d(gen["objets"], q, imp, produit.get("quantite") or 1, q.get("largeur") or 60,
+                                             (ctx.lire() or {}).get("bobines") or [], B.couleurs_de(nfc), atelier, nom_objet)
+                client_nom = (c.get("client") or {}).get("nom") or ""
+                desc = f"Commande boutique SHW3D #{c.get('numero')} — {client_nom} — {produit.get('nom')} × {produit.get('quantite')}"
+                if produit.get("options"):
+                    desc += " — options : " + ", ".join(produit["options"])
+                pid = local_post(request, "/api/projets", {
+                    "nom": f"Boutique #{c.get('numero')} {client_nom}"[:80], "type": "creation3d",
+                    "donnees": {"objets": objets}, "description": desc[:500]}).get("id")
+            cl = client()
+            cl.agir(cid, action="attribuer", atelier=atelier)
+            if pid:
+                cl.agir(cid, action="projet", projet=pid)
+            if c.get("statut") == "recue":
+                cl.agir(cid, action="statut", statut="en_fabrication")
+            return {"ok": True, "projet": pid, "atelier": atelier}
+        except HTTPException:
+            raise
+        except Exception as e:
+            erreur(e)
+
+    @app.post("/api/boutique_shw3d/commandes/{cid}/attribuer", dependencies=garde)
+    def bq_attribuer(cid: str, a: Attribuer):
+        if a.atelier not in M.ORDRE:
+            raise HTTPException(400, "atelier inconnu")
+        try:
+            return {"ok": True, "commande": client().agir(cid, action="attribuer", atelier=a.atelier)}
+        except Exception as e:
+            erreur(e)
+
+    @app.post("/api/boutique_shw3d/commandes/{cid}/statut", dependencies=garde)
+    def bq_statut(cid: str, s: Statut):
+        if s.statut not in ("en_fabrication", "prete", "annulee", "retournee"):
+            raise HTTPException(400, "statut inconnu")
+        corps = {"action": "statut", "statut": s.statut}
+        if s.suivi:
+            corps["suivi"] = s.suivi.strip()[:120]
+        try:
+            return {"ok": True, "commande": client().agir(cid, **corps)}
+        except Exception as e:
+            erreur(e)
+
+    @app.post("/api/boutique_shw3d/commandes/{cid}/photo", dependencies=garde)
+    def bq_photo(cid: str, ph: Photo):
+        brut = ph.image.split(",", 1)[1] if ph.image.startswith("data:") else ph.image
+        try:
+            base64.b64decode(brut, validate=True)
+        except Exception:
+            raise HTTPException(400, "image invalide")
+        try:
+            return {"ok": True, "commande": client().agir(cid, action="photo", image=brut)}
+        except Exception as e:
+            erreur(e)

@@ -1,0 +1,179 @@
+"""Tests de la liaison BOUTIQUE SHW3D <-> 3DLAB (atelier/boutique/shw3d.py, server/ext/boutique_shw3d.py).
+
+Une fausse boutique (serveur HTTP local) joue le site shw3d.pro : rien ne sort sur Internet, rien ne touche a une
+imprimante ; l'etat de l'atelier est un dictionnaire en memoire.
+
+    python tests/test_boutique_shw3d.py
+"""
+import base64
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+ICI = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ICI))
+
+from atelier.boutique import shw3d as B  # noqa: E402
+
+ok = 0
+CLE = "cle-de-test-0123456789"
+
+
+def verifie(cond, msg):
+    global ok
+    assert cond, msg
+    ok += 1
+
+
+REGLAGES = {"objet": "porte_cle", "modele": "coiffure", "nom": "Léa", "ligne2": "", "ligne3": "",
+            "lien": "https://shw3d.pro", "police": "lobster", "police_style": "script", "police_defaut": "serif",
+            "picto": "ciseaux", "picto_defaut": "ciseaux", "logo": "picto", "logo_picto": "ciseaux",
+            "nfc_forme": "rond", "nfc_taille": 25, "nfc_epaisseur": 0.35, "nfc_mode": "noyee", "qr": 0,
+            "couleurs_filament": {"fond": {"nom": "Or soie", "hex": "#c9a227"}, "accent": {"nom": "Noir", "hex": "#1d1d1f"}},
+            "forme": "cercle", "largeur": 40, "hauteur": 40, "anneau": "haut", "anneau_type": "patte",
+            "forme_defaut": "medaille"}
+COMMANDE = {"id": "c-1", "numero": "AB12CD34", "statut": "recue", "cree": "2026-12-11T10:00:00Z",
+            "client": {"nom": "Léa Martin"}, "livraison": {"mode": "ship", "adresse": "1 rue X 35000 Rennes", "code_postal": "35000"},
+            "produit": {"nom": "Porte-clé NFC personnalisé", "categorie": "keychain", "quantite": 2,
+                        "options": ["Finition 2 couleurs (AMS)"], "personnalisation": "Léa"},
+            "nfc": {"reglages_3dlab": REGLAGES}, "total_cents": 4400, "paye": True, "atelier": None, "atelier_projet": None}
+
+
+class FausseBoutique(BaseHTTPRequestHandler):
+    journal: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        corps = json.loads(self.rfile.read(n) or b"{}")
+        if self.headers.get("Authorization") != f"Bearer {CLE}":
+            self.send_response(401); self.end_headers(); self.wfile.write(b'{"error":"unauthorized"}'); return
+        FausseBoutique.journal.append((self.path, corps))
+        if self.path == "/api/atelier/commandes":
+            out = {"commandes": [COMMANDE]}
+        elif self.path.startswith("/api/atelier/commandes/"):
+            out = {"ok": True, "commande": COMMANDE}
+        elif self.path == "/api/nfc/worker/next":
+            out = {"job": None}
+        else:
+            out = {"ok": True}
+        b = json.dumps(out).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+
+
+def test_logique():
+    verifie(B.region_du_cp("35000") == "bretagne", "35 -> Bretagne")
+    verifie(B.region_du_cp("06000") == "provence-alpes-côte d'azur", "06 -> PACA")
+    verifie(B.region_du_cp("75011") == "île-de-france", "75 -> IDF")
+    verifie(B.region_du_cp("abc") is None and B.region_du_cp(None) is None, "code postal invalide")
+    r = B.vers_repartition(COMMANDE)
+    verifie(r["client"]["region"] == "bretagne", "region du client")
+    verifie(r["lignes"][0]["procede"] == "fdm_multi", "option AMS -> multicolore")
+    verifie(r["lignes"][0]["quantite"] == 2 and r["lignes"][0]["couleur"] == "#c9a227", "quantite + couleur du fond")
+    # la repartition existante accepte ce format : le multicolore va a Hugo (A1 + AMS)
+    from atelier.ateliers import modele as M, repartition as RP
+    fiches = [{**M.DEFAUTS[a], "capacites": list(M.DEFAUTS[a]["capacites"])} for a in M.ORDRE]
+    p = RP.proposer(r, fiches, {})
+    verifie(p["taches"] and p["taches"][0]["atelier"] in M.ORDRE, "repartition : un atelier propose")
+    bob = [{"id": "b1", "couleur": "#151515", "restant_g": 500, "atelier": "steven"},
+           {"id": "b2", "couleur": "#d4a017", "restant_g": 300, "atelier": "steven"},
+           {"id": "b3", "couleur": "#c9a227", "restant_g": 0, "atelier": "steven"}]
+    verifie(B.bobine_proche(bob, "#c9a227", "steven") == "b2", "bobine la plus proche (restante)")
+    verifie(B.bobine_proche(bob, "#000000", "hugo") == "", "aucune bobine de cet atelier")
+    objs = B.objets_creation3d([{"fichier": "aaaaaaaaaaaa"}, {"fichier": "bbbbbbbbbbbb"}], {"objet": "porte_cle"}, {"couche_mm": 0.2},
+                               3, 40, bob, ("#c9a227", "#151515"), "steven", "Porte-clé NFC - Léa")
+    verifie(len(objs) == 6, "3 exemplaires x (corps + decor)")
+    verifie(objs[0]["type"] == "gen_carte_nfc" and objs[0]["params"]["_role"] == "corps", "objet regenerable, corps")
+    verifie(objs[1]["params"]["_role"] == "details" and objs[1]["bobine"] == "b1", "decor sur la bobine de l'accent")
+    verifie(objs[0]["matrice"][12] == -46.0 and objs[4]["matrice"][12] == 46.0, "exemplaires alignes (pas = largeur + 6)")
+    verifie(objs[0]["params"]["_lot"] == objs[1]["params"]["_lot"] != objs[2]["params"]["_lot"], "un lot par exemplaire")
+
+
+def test_params_moteur():
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    q = B.params_moteur(cn, mo, REGLAGES)
+    verifie(q["objet"] == "porte_cle" and q["nom"] == "Léa", "identite du client gardee")
+    verifie(q["police"] == "lobster", "police choisie par le client (differente du modele)")
+    verifie(q["forme"] == "cercle" and q["largeur"] == 40, "forme choisie par le client")
+    verifie(q["qr"] == 0 and q["apercu"] is False, "QR + modele complet")
+    r = cn.reglages(q)                                  # le moteur accepte tout
+    verifie(r["objet"] == "porte_cle", "reglages valides pour le moteur")
+
+
+def test_rendu_deux_couleurs_a_la_hauteur():
+    """Piece d'un seul maillage + changement de filament a la hauteur : le dessus doit sortir en 2e couleur
+    (bug corrige dans rendu_boutique.rendre : grouper() ne gardait que la 1re couleur)."""
+    import tempfile
+    import trimesh
+    from PIL import Image
+    from atelier import rendu_boutique as RB
+    socle = trimesh.creation.box((40, 30, 2)); socle.apply_translation((0, 0, 1))
+    plot = trimesh.creation.box((14, 10, 2)); plot.apply_translation((0, 0, 3))
+    piece = trimesh.util.concatenate([socle, plot])
+    with tempfile.TemporaryDirectory() as d:
+        im = Image.open(RB.rendre([piece], ["#f4f2ee", "#ff6410"], vue="dessus", taille=(160, 120), coupe_z=2.0, dossier=Path(d))).convert("RGB")
+        import numpy as np
+        a = np.asarray(im).reshape(-1, 3).astype(int)
+        orange = int(((a[:, 0] > 180) & (a[:, 1] > 60) & (a[:, 1] < 150) & (a[:, 2] < 90)).sum())
+    verifie(orange > 50, f"le dessus est orange ({orange} pixels)")
+
+
+def test_client_et_routes():
+    srv = HTTPServer(("127.0.0.1", 0), FausseBoutique)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        try:
+            B.Client(url, "mauvaise-cle").commandes()
+            verifie(False, "une mauvaise cle doit etre refusee")
+        except B.ErreurBoutique as e:
+            verifie("refusee" in str(e), "message clair sur cle refusee")
+        cl = B.Client(url, CLE)
+        verifie(cl.commandes()[0]["numero"] == "AB12CD34", "liste des commandes")
+        verifie(cl.prochain_rendu() is None, "file de rendus vide")
+        cl.agir("c-1", action="statut", statut="prete", suivi="6A123")
+        verifie(FausseBoutique.journal[-1] == ("/api/atelier/commandes/c-1", {"action": "statut", "statut": "prete", "suivi": "6A123"}),
+                "action transmise telle quelle")
+
+        # routes de l'extension, montees sur une appli FastAPI de test (etat en memoire)
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        import server.ext.boutique_shw3d as ext
+        etat = {"bobines": []}
+        ctx = SimpleNamespace(lire=lambda: json.loads(json.dumps(etat)), ecrire=lambda d: etat.update(d), DATA=ICI / "data",
+                              verrou=threading.Lock(), cao=threading.Lock())
+        ext._FIL["lance"] = True                        # pas de fil de rendu dans le test
+        app = FastAPI()
+        ext.monter(app, ctx)
+        t = TestClient(app, base_url="http://127.0.0.1")
+        r = t.post("/api/boutique_shw3d/config", json={"url": url, "cle": CLE, "rendu_auto": False}).json()
+        verifie(r["cle_definie"] and r["url"] == url and not r["rendu_auto"], "configuration enregistree (etat local)")
+        verifie("cle" not in json.dumps(r).replace("cle_definie", ""), "la cle n'est jamais renvoyee a l'interface")
+        verifie(t.post("/api/boutique_shw3d/config", json={"url": "http://exemple.com"}).status_code == 400, "https impose")
+        c = t.get("/api/boutique_shw3d/commandes").json()
+        verifie(c["commandes"][0]["proposition"]["atelier"] in ("steven", "hugo", "nico"), "atelier propose par la repartition")
+        verifie(t.post("/api/boutique_shw3d/commandes/c-1/statut", json={"statut": "nimporte"}).status_code == 400, "statut inconnu refuse")
+        verifie(t.post("/api/boutique_shw3d/commandes/c-1/statut", json={"statut": "prete", "suivi": "6A99"}).status_code == 200, "statut")
+        img = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0 test").decode()
+        verifie(t.post("/api/boutique_shw3d/commandes/c-1/photo", json={"image": img}).status_code == 200, "photo de fin")
+        verifie(FausseBoutique.journal[-1][1]["action"] == "photo" and not FausseBoutique.journal[-1][1]["image"].startswith("data:"),
+                "photo envoyee en base64 brut")
+        h = t.get("/api/boutique_shw3d/etat", headers={"host": "exemple.com"})
+        verifie(h.status_code == 403, "routes locales seulement")
+    finally:
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    t0 = time.time()
+    test_logique()
+    test_params_moteur()
+    test_rendu_deux_couleurs_a_la_hauteur()
+    test_client_et_routes()
+    print(f"OK : {ok} verifications ({time.time() - t0:.1f} s)")
