@@ -12,15 +12,15 @@
 245
 ],
 "vitesse": 1.0,
-"disponibilite": "occupee",
-"phrase": "Impression en cours",
-"maj": 1796951317.0549016
+"disponibilite": "libre",
+"phrase": "Prête (dernière impression terminée)",
+"maj": 1796951857.0563028
 }
 ],
 "pieces": [],
 "prises": [],
-"machines_maj": 1796951317.0549016,
-"date": 1796951317.0549016,
+"machines_maj": 1796951857.0563028,
+"date": 1796951857.0563028,
 "poste": "SUPER",
 "version": 1
 }
