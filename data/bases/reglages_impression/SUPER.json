@@ -196,7 +196,13 @@
 },
 "temps_tranche_s": 2729,
 "fichier": "piece_fine.gcode",
-"retour": null,
+"retour": {
+"reussie": true,
+"raison": null,
+"note": 2,
+"temps_reel_s": null,
+"date": 1796950699.087452
+},
 "fin": {
 "suivi": "3a5c1148623a",
 "photo": null,
@@ -221,7 +227,7 @@
 "retour": null
 }
 ],
-"date": 1796946045.6476116,
+"date": 1796950699.087452,
 "poste": "SUPER",
 "version": 1
 }
