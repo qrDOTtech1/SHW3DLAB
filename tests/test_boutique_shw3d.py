@@ -43,11 +43,19 @@ COMMANDE = {"id": "c-1", "numero": "AB12CD34", "statut": "recue", "cree": "2026-
             "nfc": {"reglages_3dlab": REGLAGES}, "total_cents": 4400, "paye": True, "atelier": None, "atelier_projet": None}
 
 
+LOGO = b"\x89PNG\r\n\x1a\n faux logo"
+
+
 class FausseBoutique(BaseHTTPRequestHandler):
     journal: list = []
 
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != f"Bearer {CLE}" or not self.path.startswith("/api/atelier/fichiers/"):
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers(); self.wfile.write(LOGO)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -111,6 +119,17 @@ def test_params_moteur():
     verifie(r["objet"] == "support" and abs(r["largeur"] - 85.6) < 0.01, "porte-cartes au format carte bancaire")
     lisse = cn.reglages(B.params_moteur(cn, mo, {**REGLAGES, "objet": "carte", "modele": "avocat", "finition": "grave", "face_plateau": True}))
     verifie(lisse["finition"] == "grave" and lisse["face_plateau"] == 1, "carte lisse + face carbone")
+    pack = [{"objet": "carte", "quantite": 1}, {"objet": "carte", "sansNfc": True, "quantite": 10, "surface": "lisse"},
+            {"objet": "porte_cle", "quantite": 1}, {"objet": "support", "quantite": 1}]
+    arts = B.articles({**REGLAGES, "objet": "carte", "modele": "avocat", "pack": pack}, 1)
+    verifie([n for _, n, _ in arts] == [1, 10, 1, 1], "pack : un article par ligne, quantites")
+    verifie(arts[1][0]["sans_nfc"] and arts[1][0]["finition"] == "grave", "pack : cartes QR assorties lisses")
+    for d, _, _ in arts:                                  # tout le pack est accepte par le moteur
+        verifie(cn.reglages(B.params_moteur(cn, mo, d))["objet"] == d["objet"], f"pack : {d['objet']} valide")
+    eq = B.articles({**REGLAGES, "objet": "carte", "modele": "avocat", "noms": ["Léa", "Tom"]}, 4)
+    verifie([(d["nom"], n) for d, n, _ in eq] == [("Léa", 1), ("Tom", 1), ("Léa", 2)], "equipe : un exemplaire par nom")
+    une = B.params_moteur(cn, mo, {**REGLAGES, "objet": "carte", "modele": "avocat", "unicolore": True})
+    verifie(une["couleurs"] == "une", "produit 1 couleur")
 
 
 def test_rendu_deux_couleurs_a_la_hauteur():
@@ -144,6 +163,11 @@ def test_client_et_routes():
         cl = B.Client(url, CLE)
         verifie(cl.commandes()[0]["numero"] == "AB12CD34", "liste des commandes")
         verifie(cl.prochain_rendu() is None, "file de rendus vide")
+        import tempfile
+        with tempfile.TemporaryDirectory() as dimg:
+            d2 = B.logo_local(cl, {"logo_upload": "11111111-2222-3333-4444-555555555555"}, dimg)
+            verifie(len(d2["logo_image_local"]) == 12 and (Path(dimg) / f"{d2['logo_image_local']}.img").read_bytes() == LOGO,
+                    "logo du client depose dans data/images (format du moteur)")
         cl.agir("c-1", action="statut", statut="prete", suivi="6A123")
         verifie(FausseBoutique.journal[-1] == ("/api/atelier/commandes/c-1", {"action": "statut", "statut": "prete", "suivi": "6A123"}),
                 "action transmise telle quelle")

@@ -8,6 +8,7 @@ Contrat de l'API de la boutique (depot qrDOTtech1/SHW3DLABSHOP, Bearer ATELIER_A
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import math
@@ -50,6 +51,14 @@ class Client:
             raise ErreurBoutique(f"boutique injoignable ({getattr(e, 'reason', e)})") from e
 
     # commandes
+    def telecharger(self, chemin: str) -> bytes:
+        req = urllib.request.Request(self.url + chemin, headers={"Authorization": f"Bearer {self.cle}", "User-Agent": "SHW3DLAB-boutique"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.delai) as r:
+                return r.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise ErreurBoutique(f"fichier de la boutique indisponible ({getattr(e, 'reason', e)})") from e
+
     def commandes(self, etats=("recue", "en_fabrication")) -> list:
         return self.appel("/api/atelier/commandes", {"etats": list(etats)}).get("commandes", [])
 
@@ -131,6 +140,10 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["logo"] = d.get("logo", "aucun")
         q["logo_picto"] = d.get("logo_picto", "")
     q["qr"] = 1 if d.get("qr") else 0
+    if d.get("unicolore"):                                   # produit « 1 couleur » : une seule bobine
+        q["couleurs"] = "une"
+    if d.get("logo_image_local"):                            # logo du client (depose dans data/images par le lien)
+        q["logo"], q["logo_image"] = "image", d["logo_image_local"]
     if d.get("finition") in ("modele", "grave", "relief"):   # surface : originale (relief du modele) / lisse (tout grave)
         q["finition"] = d["finition"]
     if d.get("face_plateau") and objet == "carte":          # recto contre le plateau carbone / PEI (premium)
@@ -162,6 +175,45 @@ def finitions_de(d: dict) -> list:
     return out
 
 
+def logo_local(client: "Client", d: dict, dossier_images) -> dict:
+    """Logo du client (carte Pro) : telecharge depuis la boutique et depose dans data/images/<id>.img (format du moteur)."""
+    up = d.get("logo_upload")
+    if not up:
+        return d
+    data = client.telecharger(f"/api/atelier/fichiers/{up}")
+    ident = hashlib.sha256(data).hexdigest()[:12]
+    from pathlib import Path
+    f = Path(dossier_images) / f"{ident}.img"
+    if not f.exists():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+    return {**d, "logo_image_local": ident}
+
+
+def articles(d: dict, quantite: int = 1) -> list[tuple[dict, int, str]]:
+    """Ce qu'il faut fabriquer pour une commande : [(reglages, nombre, libelle)].
+    Pack : chaque article du pack (meme design) ; equipe : un exemplaire par nom ; sinon : l'objet x quantite."""
+    if d.get("pack"):
+        out = []
+        for it in d["pack"]:
+            v = {**d, "objet": it.get("objet", "carte"), "sans_nfc": bool(it.get("sansNfc")), "pack": None}
+            if it.get("surface") == "lisse":
+                v["finition"] = "grave"
+            if v["objet"] != "carte":
+                v["face_plateau"] = False
+                v.pop("format", None)
+            out.append((v, int(it.get("quantite") or 1) * max(1, quantite), it.get("libelle") or v["objet"]))
+        return out
+    noms = [n for n in (d.get("noms") or []) if n]
+    if noms:
+        out = [({**d, "nom": n, "noms": []}, 1, n) for n in noms[:quantite]]
+        reste = quantite - len(out)
+        if reste > 0:
+            out.append(({**d, "noms": []}, reste, d.get("nom") or ""))
+        return out
+    return [(d, max(1, quantite), d.get("nom") or "")]
+
+
 def couleurs_de(d: dict) -> tuple[str, str]:
     c = d.get("couleurs_filament") or {}
     return (c.get("fond", {}).get("hex", "#1d1d1f"), c.get("accent", {}).get("hex", "#ff6410"))
@@ -183,7 +235,7 @@ def bobine_proche(bobines: list, hexa: str, atelier: str | None = None) -> str:
 
 
 def objets_creation3d(generes: list, q: dict, impression: dict | None, quantite: int, largeur: float,
-                      bobines: list, couleurs: tuple[str, str], atelier: str | None, nom: str) -> list:
+                      bobines: list, couleurs: tuple[str, str], atelier: str | None, nom: str, y: float = 0.0) -> list:
     """Objets d'un projet Creation 3D (meme forme que web/c3d.js, type gen_carte_nfc : regenerable, pause NFC).
     generes : objets rendus par /api/c3d/generer (le 1er = corps, les suivants = decor couleur 2).
     Les exemplaires sont alignes sur le plateau (pas = largeur + 6 mm), 12 au plus."""
@@ -195,7 +247,7 @@ def objets_creation3d(generes: list, q: dict, impression: dict | None, quantite:
     for k in range(n):
         lot = "nfc" + uuid.uuid4().hex[:6]
         tx = (k - (n - 1) / 2) * pas
-        matrice = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, round(tx, 3), 0, 0, 1]     # colonnes (three.js), translation en x
+        matrice = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, round(tx, 3), round(y, 3), 0, 1]   # colonnes (three.js) : x, y
         for i, g in enumerate(generes):
             role = "corps" if i == 0 else "details"
             out.append({"id": "o" + uuid.uuid4().hex[:5], "nom": nom if i == 0 else nom + " : décor (couleur 2)",

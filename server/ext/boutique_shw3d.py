@@ -82,7 +82,7 @@ def monter(app, ctx):
     def rendre(job: dict) -> dict[str, bytes]:
         from atelier import rendu_boutique as RB
         from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
-        d = job["params"]
+        d = B.logo_local(client(), job["params"], ctx.DATA / "images")
         q = B.params_moteur(cn, mo, d)
         with ctx.cao:                                   # un calcul lourd a la fois sur le poste
             ms = cn.generer(q)
@@ -207,17 +207,22 @@ def monter(app, ctx):
             pid = None
             nfc = (c.get("nfc") or {}).get("reglages_3dlab")
             if nfc:
-                q = B.params_moteur(cn, mo, nfc)
-                gen = local_post(request, "/api/c3d/generer", {"nom": "carte_nfc", "params": q})
-                try:
-                    imp = local_post(request, "/api/cartes_nfc/infos", {"params": q}).get("impression")
-                except Exception:
-                    imp = None
+                nfc = B.logo_local(client(), nfc, ctx.DATA / "images")
                 produit = c.get("produit") or {}
-                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Porte-cartes"}.get(nfc.get("objet"), "Objet")
-                nom_objet = f"{genre} {'QR' if nfc.get('sans_nfc') else 'NFC'} - {q.get('nom') or ''}".strip(" -")
-                objets = B.objets_creation3d(gen["objets"], q, imp, produit.get("quantite") or 1, q.get("largeur") or 60,
-                                             (ctx.lire() or {}).get("bobines") or [], B.couleurs_de(nfc), atelier, nom_objet)
+                bobines = (ctx.lire() or {}).get("bobines") or []
+                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Présentoir"}
+                objets, y = [], 0.0
+                for d, nombre, libelle in B.articles(nfc, int(produit.get("quantite") or 1)):
+                    q = B.params_moteur(cn, mo, d)
+                    gen = local_post(request, "/api/c3d/generer", {"nom": "carte_nfc", "params": q})
+                    try:
+                        imp = local_post(request, "/api/cartes_nfc/infos", {"params": q}).get("impression")
+                    except Exception:
+                        imp = None
+                    nom_objet = f"{genre.get(d.get('objet'), 'Objet')} {'QR' if d.get('sans_nfc') else 'NFC'} - {libelle}".strip(" -")
+                    objets += B.objets_creation3d(gen["objets"], q, imp, nombre, q.get("largeur") or 60, bobines,
+                                                  B.couleurs_de(d), atelier, nom_objet, y=y)
+                    y += float(q.get("hauteur") or 50) + 8.0                  # une rangee par article
                 client_nom = (c.get("client") or {}).get("nom") or ""
                 desc = f"Commande boutique SHW3D #{c.get('numero')} — {client_nom} — {produit.get('nom')} × {produit.get('quantite')}"
                 if produit.get("options"):
