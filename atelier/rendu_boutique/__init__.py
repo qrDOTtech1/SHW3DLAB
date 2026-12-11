@@ -263,7 +263,10 @@ def rendre(maillages, couleurs=("#e8e3d8", "#d4a017"), vue="trois_quarts", fond=
     if not maillages:
         raise ValueError("aucun maillage à rendre")
     couleurs = [c if isinstance(c, str) and c.startswith("#") and len(c) == 7 else "#e8e3d8" for c in (couleurs or [])] or ["#e8e3d8"]
+    entree = list(couleurs)
     maillages, couleurs = grouper(maillages, couleurs)
+    if coupe_z is not None and len(couleurs) == len(maillages) and len(entree) > len(couleurs):
+        couleurs = couleurs + [entree[len(couleurs)]]   # changement a la hauteur : le dessus prend la couleur suivante
     dossier = Path(dossier or CACHE)
     dossier.mkdir(parents=True, exist_ok=True)
     cle = empreinte(maillages, couleurs, vue, fond, taille, coupe_z)
