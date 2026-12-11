@@ -23,6 +23,7 @@ z = 0 et centrees en X / Y. Tout en shapely (2D) + manifold3d (3D) : rapide (ape
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 import os
@@ -120,7 +121,7 @@ COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
     "police": "bebas", "police2": "verdana_gras",
     "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0,
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
-    "nfc_plafond": 0.6, "couche": 0.2, "couleurs": "une", "finition": "modele",
+    "nfc_plafond": 0.6, "couche": 0.2, "couleurs": "une", "finition": "modele", "face_plateau": 0,
 }
 _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
     "logo_dx": 0.0, "logo_dy": 0.0, "texte_dx": 0.0, "texte_dy": 0.0, "qr": 0, "qr_dx": 0.0, "qr_dy": 0.0,
@@ -132,8 +133,8 @@ _ELEMENTS = {  # mise en page par defaut (commune), completee par objet
 DEFAUTS = {
     "carte": {**_ELEMENTS, "format": "eu", "orientation": "paysage", "largeur": 85.0, "hauteur": 55.0, "coins": 3.0,
               "epaisseur": 2.0, "bord": "chanfrein", "trou": "aucun", "marge": 3.5,
-              "logo_face": "recto", "logo_pos": "g", "logo_taille": 26.0, "logo_rendu": "relief",
-              "texte_lignes": 3, "texte_face": "recto", "texte_pos": "d", "texte_taille": 5.0, "texte_align": "gauche",
+              "logo_face": "recto", "logo_pos": "hg", "logo_taille": 26.0, "logo_rendu": "relief",
+              "texte_lignes": 3, "texte_face": "recto", "texte_pos": "bg", "texte_taille": 5.0, "texte_align": "gauche",
               "texte_rendu": "relief", "qr_face": "verso", "qr_pos": "d", "qr_taille": 24.0,
               "icone": "verso", "icone_pos": "pastille", "icone_taille": 20.0, "appel": "Approchez votre téléphone",
               "motif_face": "recto", "relief": 0.4, "gravure": 0.4},
@@ -329,6 +330,11 @@ def reglages(p: dict) -> dict:
     q["relief"] = _f(p, "relief", d["relief"], 0.2, 2.0)
     q["gravure"] = _f(p, "gravure", d["gravure"], 0.2, 1.5)
     q["finition"] = _c(p, "finition", "modele", FINITIONS)
+    # FACE CONTRE LE PLATEAU (idee des cartes du commerce de Hugo) : le recto s'imprime sur le plateau texture / carbone,
+    # surface parfaite sans lissage ; rien ne peut depasser du recto -> tout grave, piece retournee a l'export
+    q["face_plateau"] = _b(p, "face_plateau", d.get("face_plateau", 0)) if objet == "carte" else 0
+    if q["face_plateau"]:
+        q["finition"] = "grave"
     if q["finition"] != "modele":                   # finition globale : tout le decor du dessus grave (ou en relief)
         for k in ("logo_rendu", "texte_rendu", "qr_rendu", "icone_rendu", "motif_rendu", "bande_rendu"):
             q[k] = q["finition"]
@@ -970,6 +976,9 @@ def _placer(g, zone, ancre, dx, dy, pastille):
 _ZONES: dict = {}
 
 
+ECART_ELEMENTS = 0.6       # mm minimum (une ligne de buse) entre deux elements d'une meme face (logo, texte, QR, icone)
+
+
 def _zone_preparee(zone, marge=0.02):
     """Zone elargie de `marge`, preparee pour des tests d'inclusion rapides (gardee pour les appels suivants)."""
     cle = (zone.wkb, marge)
@@ -989,13 +998,56 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     els, info = [], {}
     det = q["couleurs"] == "details"
 
+    silence = {}                                       # marge propre a un element (QR : zone de silence)
+
     def poser(nom, g, face, ancre, dx, dy, rendu, h, centre=None, reduire=True, echelle_min=0.5):
         f = faces[face]
         pl = (-pastille_monde[0], pastille_monde[1]) if f.miroir else pastille_monde
         place = lambda x: _placer(x, f.zone, "pastille", 0.0, 0.0, centre) if centre is not None \
             else _placer(x, f.zone, ancre, dx, dy, pl)
         p, echelle = place(g), 1.0
-        zone = _zone_preparee(f.zone, 0.3)
+        occupe = [(_miroir(e.poly) if f.miroir else e.poly).buffer(ECART_ELEMENTS + silence.get(e.nom, 0.0)
+                                                                     + silence.get(nom, 0.0))
+                  for e in els if e.face == face and e.nom != "motif"]
+        if occupe:                                         # jamais par-dessus un element deja pose (logo sur le texte...)
+            libre = f.zone.difference(unary_union(occupe))
+            zone = _zone_preparee(libre, 0.3) if not libre.is_empty else _zone_preparee(f.zone, 0.3)
+            if not zone.contains(p) and nom == "texte" and any(e.face == face and e.nom == "logo" for e in els):
+                # le TEXTE reste lisible (jamais reduit sous sa taille mini) : c'est le logo qui cede la place
+                k = next(i for i, e in enumerate(els) if e.face == face and e.nom == "logo")
+                lo_ = els[k]
+                base = _miroir(lo_.poly) if f.miroir else lo_.poly
+                c0 = base.centroid
+                for sc in (0.9, 0.8, 0.7, 0.6, 0.5):
+                    lg2 = affinity.scale(base, sc, sc, origin=c0)
+                    if not p.intersects(lg2.buffer(ECART_ELEMENTS)):
+                        els[k] = dataclasses.replace(lo_, poly=_miroir(lg2) if f.miroir else lg2)
+                        occ2 = [(_miroir(e.poly) if f.miroir else e.poly).buffer(ECART_ELEMENTS + silence.get(e.nom, 0.0))
+                                for e in els if e.face == face and e.nom != "motif"]
+                        lib2 = f.zone.difference(unary_union(occ2))
+                        zone = _zone_preparee(lib2 if not lib2.is_empty else f.zone, 0.3)
+                        rem.append(f"Le logo a été réduit à {round(sc * 100)} % ({face}) pour laisser le texte "
+                                   "lisible sans chevauchement.")
+                        break
+                # sinon : la zone libre reste celle sans le logo -> le texte est DECALE juste apres (taille gardee)
+            if not zone.contains(p):                       # d'abord DECALER (taille gardee : texte toujours lisible)
+                essais = sorted(((dxx, dyy) for dxx in np.arange(-20.0, 20.01, 1.0) for dyy in np.arange(-12.0, 12.01, 1.0)),
+                                key=lambda t: t[0] ** 2 + t[1] ** 2)
+                env = p.convex_hull if p.convex_hull.area < 1.6 * p.area + 4 else p.simplify(0.25)   # contour leger
+                pos = next((t for t in essais if zone.contains(affinity.translate(env, t[0], t[1]))), None)
+                if pos is None:                            # l'enveloppe est prudente : essai fin sur la vraie forme
+                    pos = next((t for t in essais[:150] if zone.contains(affinity.translate(p, t[0], t[1]))), None)
+                if pos is not None:
+                    dx0, dy0 = pos
+                    p = affinity.translate(p, dx0, dy0)
+                    place = (lambda base: (lambda x: affinity.translate(base(x), dx0, dy0)))(place)
+                    rem.append(f"{_NOMS_EL[nom].capitalize()} touchait un autre élément ({face}) : décalé de "
+                               f"{_fr(math.hypot(dx0, dy0), 1)} mm pour garder l'écart.")
+                else:
+                    rem.append(f"{_NOMS_EL[nom].capitalize()} touchait un autre élément ({face}) : "
+                               + ("réduit pour garder l'écart." if reduire else "déplace-le ou réduis les autres."))
+        else:
+            zone = _zone_preparee(f.zone, 0.3)
         if not zone.contains(p) and not reduire:           # QR : ni reduit (modules trop fins) ni rogne (illisible)
             rem.append(f"{_NOMS_EL[nom].capitalize()} ne tient pas à cet endroit ({face}) : déplace-le ou change sa "
                        "taille ; il n'est pas généré.")
@@ -1074,6 +1126,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             elif mod < 0.8:
                 rem.append(f"QR code dense (module de {_fr(mod)} mm) : agrandis-le ou raccourcis le lien "
                            "(au moins 0,8 mm conseillé).")
+            # zone de silence normalisee (4 modules vides) RESERVEE autour du QR : aucun autre element n'y entre
+            # (un cadre colle au QR empeche sa lecture tant qu'il est a moins de 6 modules : verifie au decodeur)
+            silence["qr"] = 4 * mod
             if q["couleurs"] != "details":
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
             if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]),
@@ -1699,6 +1754,8 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
                    "Colle la pastille autocollante au fond du logement, face imprimée vers l'objet."]
     etapes.append("Aucun métal à moins de 3 cm de la pastille (aimant, clé, plaque) : il bloque la lecture.")
     ip = _indices(q, pl, els, details)
+    if q.get("face_plateau"):
+        ip = _retourner_indices(q, pl, ip, rem)
     quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
     if q["objet"] == "porte_cle":
         quinc.append("Anneau brisé Ø25 mm (+ chaînette si besoin)")
@@ -1726,6 +1783,35 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
                                                      round(out["anneau"]["centre"][1] + d[1], 2)]}
     out["remarques"] = list(dict.fromkeys(rem))
     return out
+
+
+def _retourner_indices(q, pl, ip, rem):
+    """Carte imprimee RECTO CONTRE LE PLATEAU (piece retournee a l'export, generer()) : les hauteurs se lisent depuis le
+    recto. Pause pastille au nouveau dessus du logement ; 2 couleurs sans AMS : la face (couleurs 1) jusqu'au fond des
+    gravures, puis couleur 2 -> les lettres creusees dans la face montrent la couleur 2, comme une incrustation."""
+    e, h = pl["e"], q["couche"]
+    ip = copy.deepcopy(ip)
+    for p in ip.get("pauses") or []:
+        lg = p.get("logement")
+        if lg:
+            zb, zh = round(e - lg["z_haut"], 3), round(e - lg["z_bas"], 3)
+            p["logement"] = {**lg, "z_bas": zb, "z_haut": zh}
+            p["z_mm"] = zh
+        else:
+            p["z_mm"] = round(e - p["z_mm"], 3)
+    if q["couleurs"] == "hauteur":
+        zc = round(_sur_couches(q["gravure"], h, False), 2)
+        ip["changement_couleur_z"] = [zc]
+        ip["couleurs"] = [{"element": "face (contre le plateau)", "role": "corps"},
+                          {"element": "fond des lettres et motifs gravés", "role": "detail"}]
+        rem.append(f"Face contre le plateau en 2 couleurs : changement de filament à z = {_fr(zc)} mm ; la face sort en "
+                   "couleur 1 (texture du plateau), les lettres gravées montrent la couleur 2.")
+    ip["orientation"] = "face_plateau"
+    ip["lissage_dessus"] = False
+    ip["remarques"] = ("Recto CONTRE LE PLATEAU : la face prend la texture du plateau (PEI texturé, carbone…), sans "
+                       "lissage ; plateau propre, première couche soignée. " + str(ip.get("remarques") or ""))
+    rem.append("Carte retournée : le recto s'imprime contre le plateau (texture carbone / PEI) ; rien ne dépasse du recto.")
+    return ip
 
 
 def _indices(q, pl, els, details):
@@ -1800,6 +1886,14 @@ def generer(p: dict) -> list:
         m.metadata["impression"] = inf["impression"]
         m.metadata["infos"] = inf
         out.append(m)
+    if q.get("face_plateau") and out:                 # recto contre le plateau : demi-tour autour de X, MEME decalage
+        import trimesh as _tm                          # pour toutes les pieces (le decor reste dans ses gravures)
+        rot = _tm.transformations.rotation_matrix(math.pi, [1, 0, 0])
+        for m in out:
+            m.apply_transform(rot)
+        dz = -min(float(m.bounds[0][2]) for m in out)
+        for m in out:
+            m.apply_translation([0, 0, dz])
     return out
 
 

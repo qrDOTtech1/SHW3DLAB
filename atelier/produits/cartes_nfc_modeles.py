@@ -145,7 +145,7 @@ MODELES = {
         [BLANC, ["Bleu", "#1f6feb"]],
         {"nom": "Thomas Roux", "ligne2": "Développeur freelance", "ligne3": "thomasroux.dev"},
         {"police": "segoe_gras", "police2": "segoe_gras", "texte_lignes": 3, "texte_pos": "g", "texte_align": "gauche",
-         "texte_taille": 4.4, "logo": "picto", "logo_picto": "puce", "logo_pos": "hg", "logo_taille": 9,
+         "texte_taille": 4.4, "logo": "picto", "logo_picto": "puce", "logo_pos": "hd", "logo_taille": 9,
          "motif": "circuit", "motif_zone": "coin", "motif_rendu": "relief", "couleurs": "details", "bord": "chanfrein",
          "qr": 1, "qr_face": "verso", "qr_pos": "c", "qr_taille": 24, "icone": "aucune"},
         {"forme": "rectangle", "logo": "picto", "logo_picto": "puce", "logo_face": "recto", "logo_pos": "g",
