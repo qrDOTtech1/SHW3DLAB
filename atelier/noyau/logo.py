@@ -72,16 +72,14 @@ def logo_3d(largeur=40.0, epaisseur=1.2, partie="mot", socle=0.0):
 
 
 def monogramme_polygone(largeur=20.0):
-    """Monogramme SHW (le logo coupe apres le W, sans 'ork') : pour l'icone et les petites gravures."""
+    """Monogramme SHW (les lettres avant le « o ») : pour l'icone et les petites gravures.
+    Coupe par lettre (o, r, k = les 3 formes les plus a droite) : independant des proportions de l'image source."""
     from shapely import affinity
-    from shapely.geometry import Polygon
     from shapely.ops import unary_union
     q = logo_polygone(1000.0, "mot")
-    x0, y0, x1, y1 = q.bounds
-    xc, d = x0 + 0.628 * 1000, (y1 - y0) * 0.42
-    m = q.intersection(Polygon([(x0 - 50, y0 - 5), (xc - d, y0 - 5), (xc, y1 + 5), (x0 - 50, y1 + 5)]))
-    parts = sorted(getattr(m, "geoms", [m]), key=lambda p: -p.area)
-    m = unary_union([p for p in parts if p.area > 0.08 * parts[0].area])
+    formes = sorted(getattr(q, "geoms", [q]), key=lambda p: p.bounds[0])
+    limite = formes[-3].bounds[0] if len(formes) > 3 else q.bounds[2]
+    m = unary_union([p for p in formes if p.centroid.x < limite])
     b = m.bounds
     m = affinity.translate(m, -(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2)
     k = largeur / (b[2] - b[0])
