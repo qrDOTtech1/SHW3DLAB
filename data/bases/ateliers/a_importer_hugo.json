@@ -1,0 +1,52 @@
+{
+ "atelier": "hugo",
+ "depose_par": "SUPER",
+ "maj": 1797025095.4027243,
+ "bobines": [
+  {
+   "id": "hugo_pla_blanc",
+   "nom": "PLA blanc",
+   "marque": "?",
+   "matiere": "PLA",
+   "couleur": "#f4f4f2",
+   "restant_g": 1000,
+   "initial_g": 1000,
+   "prix_kg": 20.0
+  },
+  {
+   "id": "hugo_pla_bleu",
+   "nom": "PLA bleu",
+   "marque": "?",
+   "matiere": "PLA",
+   "couleur": "#1f6feb",
+   "restant_g": 1000,
+   "initial_g": 1000,
+   "prix_kg": 20.0
+  },
+  {
+   "id": "hugo_pla_bicolore_rouge_noir",
+   "nom": "PLA bicolore rouge / noir",
+   "marque": "?",
+   "matiere": "PLA",
+   "couleur": "#c0392b",
+   "couleurs": [
+    "#c0392b",
+    "#151515"
+   ],
+   "restant_g": 1000,
+   "initial_g": 1000,
+   "prix_kg": 20.0
+  },
+  {
+   "id": "hugo_pla_violet",
+   "nom": "PLA violet",
+   "marque": "?",
+   "matiere": "PLA",
+   "couleur": "#7b3fbf",
+   "restant_g": 1000,
+   "initial_g": 1000,
+   "prix_kg": 20.0
+  }
+ ],
+ "importees": []
+}
