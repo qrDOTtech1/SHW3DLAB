@@ -75,6 +75,11 @@ class Confirmation(BaseModel):
 
 
 def monter(app, ctx):
+    try:   # OrcaSlicer pret sur ce poste (installe tout seul en fond s'il manque)
+        from atelier.impression import orca_installe
+        orca_installe.en_fond()
+    except Exception:
+        pass
     from atelier.impression.service import Refuse, Service
 
     svc = Service(ctx.lire, ctx.ecrire, ctx.verrou, ctx.DATA, ctx.JOBS_DIR,

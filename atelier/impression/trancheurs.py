@@ -32,16 +32,9 @@ QUALITE_CURA = {"brouillon": "rapide", "standard": "normal", "fine": "art", "bou
 
 
 def _orca_outils():
-    """OrcaSlicer PORTABLE de l'atelier (E:\\SHW-OUTILS\\orcaslicer-<version>\\orca-slicer.exe) : tranche sans aucune
-    fenetre ; la plus recente version presente gagne."""
-    for base in (Path(os.environ.get("SHW_OUTILS") or "E:/SHW-OUTILS"),):
-        try:
-            exes = sorted(base.glob("orcaslicer-*/orca-slicer.exe"), key=lambda p: p.parent.name)
-        except OSError:
-            exes = []
-        if exes:
-            return exes[-1]
-    return None
+    """OrcaSlicer PORTABLE de l'atelier (SHW_OUTILS, E:\\SHW-OUTILS ou %LOCALAPPDATA%\\SHW-OUTILS) : sans fenetre."""
+    from atelier.impression import orca_installe
+    return orca_installe.trouver()
 
 
 def detecter() -> dict:
@@ -78,16 +71,18 @@ def choisir(modele: str, det: dict | None = None) -> dict:
         for n in ("bambu_studio", "orcaslicer"):
             if det[n]["utilisable"]:
                 return {"nom": n, "chemin": det[n]["chemin"], "note": ""}
+        from atelier.impression import orca_installe
+        return {"nom": "orcaslicer", "chemin": str(orca_installe.assurer()), "note": ""}
         return {"nom": None, "chemin": None,
                 "note": "Ni Bambu Studio ni OrcaSlicer sur ce poste : impossible de produire le .gcode.3mf de l'A1. "
                         "Tranche sur le poste de Hugo (voir POUR_HUGO_BAMBU_A1.md)."}
-    for n in ("orcaslicer", "creality_print"):
-        if det[n]["utilisable"]:
-            return {"nom": n, "chemin": det[n]["chemin"], "note": ""}
-    if det["curaengine"]["utilisable"]:
-        return {"nom": "curaengine", "chemin": det["curaengine"]["chemin"],
-                "note": "OrcaSlicer absent : CuraEngine (trancheur habituel de 3DLAB) avec les réglages traduits."}
-    return {"nom": None, "chemin": None, "note": "aucun trancheur trouvé (ni OrcaSlicer ni UltiMaker Cura)"}
+    # K2 SE : OrcaSlicer TOUJOURS (tous les reglages respectes). Absent -> 3DLAB l'installe lui-meme, jamais de remplacant.
+    if os.environ.get("SHW_TRANCHEUR") == "curaengine" and det["curaengine"]["utilisable"]:     # tests uniquement
+        return {"nom": "curaengine", "chemin": det["curaengine"]["chemin"], "note": "CuraEngine force (SHW_TRANCHEUR)"}
+    if det["orcaslicer"]["utilisable"]:
+        return {"nom": "orcaslicer", "chemin": det["orcaslicer"]["chemin"], "note": ""}
+    from atelier.impression import orca_installe
+    return {"nom": "orcaslicer", "chemin": str(orca_installe.assurer()), "note": ""}
 
 
 # ------------------------------------------------------------------ 3MF multi-objets (une matiere par objet, AMS)
