@@ -153,7 +153,7 @@ def unites():
     det = T.detecter()
     assert T.choisir("bambu_a1", {**det, "bambu_studio": {"utilisable": False}, "orcaslicer": {"utilisable": False}})["nom"] == "orcaslicer"   # absent -> 3DLAB installe Orca, jamais "impossible"
     k = T.choisir("creality_k2se", {**det, "orcaslicer": {"utilisable": False}, "creality_print": {"utilisable": False}})
-    assert k["nom"] in ("curaengine", None)
+    assert k["nom"] == "orcaslicer"   # K2 : toujours Orca, jamais CuraEngine
     f3 = T.ecrire_3mf([(piece_cube(), 1, "a"), (piece_lame(), 2, "b")], TMP / "x.3mf")
     import zipfile
     with zipfile.ZipFile(f3) as z:
