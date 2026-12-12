@@ -263,17 +263,11 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
         objets = [o if len(o) > 3 or taille[chef(i)] == 1 else (o[0], o[1], o[2], f"groupe_{chef(i)}")
                   for i, o in enumerate(objets)]
     entree = ecrire_3mf(objets, dossier / "pieces.3mf")
+    # OrcaSlicer obligatoire (pas de repli CuraEngine) : un echec passager est retente une fois, sinon l'erreur reelle remonte
     try:
         sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
-    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-        det2 = det or detecter()
-        if modele != "bambu_a1" and det2.get("curaengine", {}).get("utilisable") and len({o[1] for o in objets}) == 1:
-            # secours : OrcaSlicer en panne sur ce poste -> CuraEngine (motifs Hilbert & co remplaces), c'est dit
-            det2 = {**det2, "orcaslicer": {"chemin": None, "utilisable": False}, "creality_print": {"chemin": None, "utilisable": False}}
-            res = trancher(modele, r, objets, dossier, matieres, temp, timeout, det2, pauses, outils_attendus)
-            res["note"] = f"OrcaSlicer a échoué ({str(e)[:120]}) : tranché avec CuraEngine à la place."
-            return res
-        raise
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
     st = _stats_orca(sortie)
     if pauses:
         try:
