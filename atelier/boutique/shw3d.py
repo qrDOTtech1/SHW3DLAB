@@ -153,6 +153,8 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
     if d.get("outil") and objet == "carte":                 # carte-outil (aimant, peigne, regle, jauge) : son modele
         q["outil"] = d["outil"]
+    if d.get("grattoir") and objet == "carte":              # bord long biseaute gratte-givre
+        q["grattoir"] = 1
     if d.get("braille") and objet != "support":              # nom en braille (offert)
         q["braille"], q["braille_texte"] = 1, str(d.get("braille_texte") or "")[:30]
     if d.get("lumiere") in ("fine", "ajouree") and not d.get("sans_nfc") and not d.get("bi_tag"):   # puce LED
