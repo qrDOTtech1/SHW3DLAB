@@ -79,6 +79,7 @@ PASTILLES = {  # modeles du commerce : libelle, forme, taille (diametre ou cote)
     "carre18": ("Carrée 18 × 18", "carre", 18.0, 0.40),
     "carre25": ("Carrée 25 × 25", "carre", 25.0, 0.35),
     "jeton25": ("Jeton PVC Ø25 × 1", "rond", 25.0, 1.00),
+    "led": ("NFC à LED (« LED detector » NTAG213, mesure-la)", "rond", 25.0, 1.00),
 }
 ANCRES = {"hg": "Haut gauche", "h": "Haut", "hd": "Haut droite", "g": "Gauche", "c": "Centre", "d": "Droite",
           "bg": "Bas gauche", "b": "Bas", "bd": "Bas droite", "pastille": "Sur la pastille"}
@@ -99,6 +100,19 @@ MOTIFS = {"alveoles": "Nid d'abeille", "hexa_bombe": "Hexagones", "gaufre": "Gri
 CADRES = {"aucun": "Aucun", "filet": "Filet fin", "double": "Double filet", "bord": "Bord relevé",
           "coins": "Coins Art déco"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
+OUTILS = {"aucun": "Aucun", "aimant": "Aimants : la carte tient sur le frigo", "peigne": "Peigne (bord du bas)",
+          "regle": "Règle graduée (bord du haut)", "jauge": "Jauge de diamètres (vis, forets)"}
+JAUGE = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
+# braille francais (6 points : 1 2 3 a gauche de haut en bas, 4 5 6 a droite) ; chiffres : notation Antoine (prefixe 6)
+BRAILLE = {"a": "1", "b": "12", "c": "14", "d": "145", "e": "15", "f": "124", "g": "1245", "h": "125", "i": "24",
+           "j": "245", "k": "13", "l": "123", "m": "134", "n": "1345", "o": "135", "p": "1234", "q": "12345",
+           "r": "1235", "s": "234", "t": "2345", "u": "136", "v": "1236", "w": "2456", "x": "1346", "y": "13456",
+           "z": "1356", "é": "123456", "à": "12356", "è": "2346", "ù": "23456", "â": "16", "ê": "126", "î": "146",
+           "ô": "1456", "û": "156", "ë": "1246", "ï": "12456", "ü": "1256", "ç": "12346", "œ": "246",
+           "1": "16", "2": "126", "3": "146", "4": "1456", "5": "156", "6": "1246", "7": "12456", "8": "1256",
+           "9": "246", "0": "3456", "-": "36", "'": "3", ".": "256", ",": "2", "@": "345"}
+LUMIERES = {"aucune": "Aucune", "fine": "Ondes amincies : la LED les éclaire (filament blanc ou clair)",
+            "ajouree": "Ondes ajourées jusqu'à la LED (filament foncé)"}
 MODES_NFC = {"noyee": "Noyée (pause pendant l'impression)", "dessous": "Par dessous (autocollante, sans pause)",
              "double": "Recto / verso : 2 pastilles + écran alu (une par face)"}
 FINITIONS = {"modele": "Celle du modèle (relief et gravure)", "grave": "Tout gravé : carte plate, rien ne dépasse",
@@ -119,7 +133,8 @@ POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5
 ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : elles s'appuient toujours sur le dossier
 
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
-    "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr", "lien_verso": "", "appel_verso": "Laissez-nous un avis", "nfc_ecran": 0.45,
+    "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr", "lien_verso": "", "appel_verso": "Laissez-nous un avis", "nfc_ecran": 0.45, "braille": 0, "braille_texte": "", "outil": "aucun",
+    "aimant_d": 10.0, "aimant_e": 1.0, "lumiere": "aucune",
     "police": "bebas", "police2": "verdana_gras",
     "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0, "logo_methode": "seuil",
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
@@ -190,7 +205,7 @@ def catalogue() -> dict:
             "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
-            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "modes_nfc": MODES_NFC, "methodes_logo": _methodes_logo(),
+            "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "modes_nfc": MODES_NFC, "outils": OUTILS, "lumieres": LUMIERES, "methodes_logo": _methodes_logo(),
             "modeles": _modeles(),
             "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
             "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
@@ -287,7 +302,14 @@ def reglages(p: dict) -> dict:
     q["nfc_epaisseur"] = _f(p, "nfc_epaisseur", d["nfc_epaisseur"], 0.08, 2.0)
     q["nfc_jeu"] = _f(p, "nfc_jeu", d["nfc_jeu"], 0.1, 1.0)
     q["nfc_mode"] = _c(p, "nfc_mode", d["nfc_mode"], MODES_NFC)
-    q["nfc_ecran"] = _f(p, "nfc_ecran", 0.45, 0.0, 3.0)        # ferrite + alu + ferrite entre les 2 pastilles (mode double)
+    q["nfc_ecran"] = _f(p, "nfc_ecran", 0.45, 0.0, 3.0)
+    q["outil"] = _c(p, "outil", "aucun", OUTILS) if objet == "carte" else "aucun"
+    q["lumiere"] = _c(p, "lumiere", "aucune", LUMIERES) if q["nfc_mode"] == "noyee" else "aucune"
+    q["aimant_d"] = _f(p, "aimant_d", 10.0, 4.0, 20.0)          # aimants neodyme du commerce : 10 x 1 mm par defaut
+    q["aimant_e"] = _f(p, "aimant_e", 1.0, 0.5, 3.0)
+    q["braille"] = _b(p, "braille", 0) and objet != "support"
+    q["braille_texte"] = _t(p, "braille_texte", "", 30)
+    q["braille_pos"] = _c(p, "braille_pos", "bd", ANCRES)        # ferrite + alu + ferrite entre les 2 pastilles (mode double)
     q["lien_verso"] = str(p.get("lien_verso", "") or "").strip()
     q["appel_verso"] = _t(p, "appel_verso", "Laissez-nous un avis", 40)
     q["nfc_plafond"] = _f(p, "nfc_plafond", d["nfc_plafond"], 0.4, 3.0)
@@ -999,9 +1021,9 @@ class Element:
 
 
 _NOMS_EL = {"logo": "le logo", "texte": "le texte", "qr": "le QR code", "icone": "l'icône", "motif": "le motif",
-            "cadre": "le cadre", "bande": "la bande"}
+            "cadre": "le cadre", "bande": "la bande", "braille": "le braille", "outil": "l'outil"}
 _DU = {"logo": "du logo", "texte": "du texte", "qr": "du QR code", "icone": "de l'icône", "motif": "du motif",
-       "cadre": "du cadre", "bande": "de la bande"}
+       "cadre": "du cadre", "bande": "de la bande", "braille": "du braille", "outil": "de l'outil"}
 
 
 def _placer(g, zone, ancre, dx, dy, pastille):
@@ -1271,6 +1293,52 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
 def _motifs():
     """Motifs communs (atelier/noyau/motifs.py) + effets propres aux cartes (cartes_nfc_decors.py)."""
     return {**MOTIFS, **DEC.MOTIFS_NFC}
+
+
+@lru_cache(maxsize=16)
+def _braille(texte):
+    """Points de braille (diametre 1,5 mm, 2,5 mm entre points, 6 mm entre cellules) centres en (0, 0).
+    Sans signe de majuscule (place) ; chiffres : prefixe point 6 (notation Antoine). -> (polygone ou None, inconnus)."""
+    pos = {"1": (0, 0), "2": (0, 1), "3": (0, 2), "4": (1, 0), "5": (1, 1), "6": (1, 2)}
+    cellules, inconnus, chiffres = [], set(), False
+    for c in texte:
+        if c == " ":
+            cellules.append("")
+            chiffres = False
+            continue
+        if c.isdigit():
+            if not chiffres:
+                cellules.append("6")
+                chiffres = True
+            cellules.append(BRAILLE[c])
+            continue
+        chiffres = False
+        b = BRAILLE.get(c.lower())
+        if b is None:
+            inconnus.add(c)
+            continue
+        cellules.append(b)                        # pas de signe de majuscule : 13 cellules de plus par carte
+    pts = []
+    for i, cel in enumerate(cellules):
+        for p_ in cel:
+            cx, cy = pos[p_]
+            pts.append(Point(i * 6.0 + cx * 2.5, -cy * 2.5).buffer(0.75, 24))
+    if not pts:
+        return None, inconnus
+    return _centrer(unary_union(pts)), inconnus
+
+
+def _fenetre_led(q, centre):
+    """Ondes « sans contact » au-dessus de la pastille LED (traits de 1,2 mm, dans le logement moins 2 mm)."""
+    r = q["nfc_taille"] / 2 - 2.0
+    w = 1.2
+    ondes = [Point(0, 0).buffer(1.6, 32)]
+    for k in range(1, 4):
+        rk = r * k / 3.2
+        a = np.radians(np.linspace(-50, 50, 30))
+        ondes.append(LineString(np.c_[rk * np.cos(a) - r * 0.35, rk * np.sin(a)]).buffer(w / 2, 8))
+    g = unary_union(ondes)
+    return affinity.translate(g, centre[0], centre[1])
 
 
 def _bande(q, f, exclu):
@@ -1566,16 +1634,96 @@ def _plan_carte(q, rem):
         f = LineString([(-L / 2 + 1.6, H / 2 - 4.6), (L / 2 - 1.6, H / 2 - 4.6)]).buffer(1.6, 16)
         trous.append(f)
         exclu.append(f.buffer(2.6, 16))
+    outil = _outil(q, W, H, trous, exclu)
+    ex_outil = unary_union(exclu) if exclu else Polygon()      # trous, dents, graduations : la pastille les evite
+    ex_recto = []                                              # zones reservees au recto seulement (braille)
+    braille = _bande_braille(q, W, H, ex_recto, rem) if q["braille"] else None   # le braille, lui, peut la survoler
     plein = _poly(contour.difference(unary_union(trous))) if trous else contour
     e, g = _grille(q, q["epaisseur"], rem)
     base, plat = _plaque(plein, e, q["couche"], q["bord"])
     ex = unary_union(exclu) if exclu else Polygon()
-    centre, msg = _caler_poche(q, plat, (q["nfc_x"], q["nfc_y"]), (0.0, 0.0))     # les trous sont deja hors de `plat`
+    zone_poche = _poly(plat.difference(ex_outil)) if outil.get("garder") else plat
+    centre, msg = _caler_poche(q, zone_poche, (q["nfc_x"], q["nfc_y"]), (0.0, 0.0))   # les trous sont deja hors de `plat`
     if msg:
         rem.append(msg.capitalize() + ".")
+    info = {"format": FORMATS[q["format"]][0], "largeur_mm": round(W, 2), "hauteur_mm": round(H, 2)}
+    if q["outil"] != "aucun":
+        info["outil"] = {"type": OUTILS[q["outil"]], **{k: v for k, v in outil.items() if k in ("aimants", "jauge_mm", "regle_cm")}}
     return {"base": base, "contour": plein, "plat": plat, "e": e, "grille": g,
-            "pastille": tuple(centre), "exclu": ex, "dims": (W, H),
-            "info": {"format": FORMATS[q["format"]][0], "largeur_mm": round(W, 2), "hauteur_mm": round(H, 2)}}
+            "pastille": tuple(centre), "exclu": ex, "dims": (W, H), "outil": outil, "braille": braille,
+            "exclu_recto": unary_union(ex_recto) if ex_recto else Polygon(), "info": info}
+
+
+def _bande_braille(q, W, H, exclu, rem):
+    """Braille sur toute la largeur, dans sa propre bande (en bas, en haut si l'outil prend le bas) : -> polygone."""
+    txt = q["braille_texte"] or q["nom"]
+    dispo = W - 2 * max(q["marge"], 3.0)
+    g, inconnus = _braille(txt)
+    if g is not None and g.bounds[2] - g.bounds[0] > dispo and " " in txt.strip():
+        court = txt.strip().split()[0]                 # trop long : le prenom seul (12 a 13 cellules par ligne)
+        rem.append(f"Braille : « {txt} » ne tient pas sur une ligne ({len(txt)} cellules), « {court} » seulement.")
+        txt = court
+        g, inconnus = _braille(txt)
+    if inconnus:
+        rem.append(f"Braille : caractères non transcrits ({' '.join(sorted(inconnus))}).")
+    if g is None or g.bounds[2] - g.bounds[0] > dispo:
+        rem.append("Braille trop long pour la carte : mets un texte plus court (champ Braille).")
+        return None
+    haut = q["outil"] in ("peigne", "jauge")
+    m = max(q["marge"], 3.0)
+    y = (H / 2 - m - 3.0) if haut else (-H / 2 + m + 3.0)
+    exclu.append(sbox(-W / 2, y - 5.5, W / 2, y + 5.5))
+    gb = g.bounds
+    q["_braille_info"] = {"texte": txt, "cellules": len(txt)}
+    return affinity.translate(g, -(gb[0] + gb[2]) / 2, y - (gb[1] + gb[3]) / 2)
+
+
+def _outil(q, W, H, trous, exclu):
+    """Carte-outil : ajoute ses trous (peigne, jauge) et ses zones interdites au decor ; renvoie ce qu'il faut graver
+    (regle, chiffres de la jauge) et les logements d'aimants. Toujours hors de la zone de la pastille."""
+    o, out = q["outil"], {}
+    if o == "peigne":                                  # dents de 1,4 mm, fentes de 1,4 mm, 11 mm de long, bord du bas
+        hp, pas, x = 11.0, 2.8, -W / 2 + 6.0
+        while x + 1.4 <= W / 2 - 6.0:
+            trous.append(sbox(x, -H / 2 - 1.0, x + 1.4, -H / 2 + hp).buffer(0.0))
+            x += pas
+        exclu.append(sbox(-W / 2, -H / 2 - 1, W / 2, -H / 2 + hp + 2.0))
+        out["garder"] = True
+    elif o == "jauge":                                 # trous de controle Ø3 a Ø10 (+0,15 : un trou FDM sort plus petit)
+        y = -H / 2 + 9.0
+        larg = sum(JAUGE) + 4.2 * (len(JAUGE) - 1)
+        x = -larg / 2
+        num = []
+        for dj in JAUGE:
+            c = (x + dj / 2, y)
+            trous.append(Point(c).buffer(dj / 2 + 0.15, 64))
+            t = _ligne(_fr(dj, 0), "verdana_gras", CAP_MIN)
+            tb = t.bounds
+            num.append(affinity.translate(t, c[0] - (tb[0] + tb[2]) / 2, y + 6.4 - tb[1]))
+            x += dj + 4.2
+        exclu.append(sbox(-W / 2, -H / 2, W / 2, y + 6.4 + CAP_MIN + 1.6))
+        out.update(graver=unary_union(num), jauge_mm=list(JAUGE), garder=True)
+    elif o == "regle":                                 # graduations sur le bord du haut : mm, 5 mm, cm + chiffres
+        y0 = H / 2 - 0.9
+        x0 = -W / 2 + 4.0
+        n = int((W - 8.0) // 1)
+        traits, num = [], []
+        for i in range(n + 1):
+            L = 5.0 if i % 10 == 0 else 3.4 if i % 5 == 0 else 2.0
+            traits.append(sbox(x0 + i - 0.22, y0 - L, x0 + i + 0.22, y0 + 2.0))
+            if i % 10 == 0:
+                t = _ligne(str(i // 10), "verdana_gras", CAP_MIN)
+                tb = t.bounds
+                num.append(affinity.translate(t, x0 + i - (tb[0] + tb[2]) / 2, y0 - 6.0 - CAP_MIN - tb[1]))
+        exclu.append(sbox(-W / 2, y0 - 6.0 - CAP_MIN - 1.6, W / 2, H / 2 + 1))
+        out.update(graver=unary_union(traits + num), regle_cm=n // 10, garder=True)
+    elif o == "aimant":                                # 4 aimants noyes dans les coins, du cote du verso (contre le frigo)
+        r = q["aimant_d"] / 2 + 0.15
+        dx, dy = W / 2 - r - 4.5, H / 2 - r - 4.5
+        disques = [Point(sx * dx, sy * dy).buffer(r, 48) for sx in (-1, 1) for sy in (-1, 1)]
+        exclu.extend(d.buffer(1.0, 16) for d in disques)
+        out.update(aimants=len(disques), disques=disques)
+    return out
 
 
 def _plan_porte_cle(q, rem):
@@ -1715,6 +1863,8 @@ def _faces(q, pl):
     ex = pl["exclu"].buffer(0.4) if not pl["exclu"].is_empty else Polygon()
     reserve = {"aucun": 0.0, "double": 1.6 * q["cadre_largeur"] + 3.4}.get(q["cadre"], q["cadre_largeur"] + 1.6)
     zr = _poly(plat.buffer(-max(m, reserve), 16).difference(ex))
+    if not pl.get("exclu_recto", Polygon()).is_empty:          # bande du braille : recto seulement
+        zr = _poly(zr.difference(pl["exclu_recto"]))
     fond = _poly(pl["contour"].buffer(-PIED, 16))
     zv = _poly(fond.buffer(-m, 16).difference(ex))
     if q["nfc_mode"] == "dessous":
@@ -1733,12 +1883,41 @@ def construire(q):
     pl["poche"] = poche
     faces = _faces(q, pl)
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
+    ot = pl.get("outil") or {}
+    if ot.get("graver") is not None and not ot["graver"].is_empty:
+        g = _propre(ot["graver"].intersection(pl["plat"].buffer(0.5)), 0.1, 0.05)
+        els.append(Element("outil", "recto", g, "grave", q["couleurs"] == "details", max(q["gravure"], 0.6)))
+    if pl.get("braille") is not None:                 # braille : relief tactile de 0,6 mm, jamais reduit ni grave
+        els.append(Element("braille", "recto", pl["braille"], "relief", q["couleurs"] == "details", 0.6))
+        info["braille"] = q.get("_braille_info")
     els = _bander(els, q)
     z_b, z_h = _hauteurs_poche(q, pl, els)
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
     ap = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
     reliefs, graves, det = ap["reliefs"], ap["graves"], ap["det"]
     vide = _prisme(poche, z_b if q["nfc_mode"] in ("noyee", "double") else -1.0, z_h)
+    if q["lumiere"] != "aucune":                       # LED NFC : la lumiere sort par des ondes amincies ou ajourees
+        fen = _fenetre_led(q, pl["pastille"])
+        z0 = z_h if q["lumiere"] == "ajouree" else min(pl["e"] - q["couche"], z_h + 2 * q["couche"])   # peau : 2 couches
+        vide = vide + _prisme(fen, z0, pl["e"] + 5.0)
+        pl["fenetre_led"] = {"type": LUMIERES[q["lumiere"]], "peau_mm": round(max(0.0, z0 - z_h), 2)}
+        touche = sorted({_NOMS_EL.get(x.nom, x.nom) for x in els if x.face == "recto" and x.nom != "motif"
+                         and x.poly.intersects(fen.buffer(0.8))})
+        if touche:
+            rem.append(f"La fenêtre lumineuse traverse {', '.join(touche)} : déplace la pastille (Position X / Y) vers "
+                       "une zone libre du recto.")
+    if ot.get("disques"):                             # logements d'aimants fermes, cales sur les couches, pres du verso
+        h = q["couche"]
+        za = _haut(max(EP_MIN, 2 * h), h)
+        zb = _haut(za + q["aimant_e"] + 0.1, h)
+        if zb > pl["e"] - EP_MIN + 1e-6:
+            raise ValueError(f"carte trop fine pour des aimants de {_fr(q['aimant_e'], None)} mm : "
+                             f"épaisseur mini {_fr(zb + EP_MIN, None)} mm")
+        vide = vide + _prisme(unary_union(ot["disques"]), za, zb)
+        pl["aimants_z"] = (za, zb)
+        d_nfc = min(Point(pl["pastille"]).distance(dq) for dq in ot["disques"]) - q["nfc_taille"] / 2
+        if d_nfc < 12.0:
+            rem.append(f"Aimants à {_fr(d_nfc, 0)} mm de la pastille : le métal réduit la portée NFC (12 mm conseillés).")
     # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
     # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
     corps = _union([pl["base"], *reliefs]) - _union(graves)
@@ -1833,6 +2012,9 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     if q.get("face_plateau"):
         ip = _retourner_indices(q, pl, ip, rem)
     quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
+    if q.get("outil") == "aimant":
+        quinc.append(f"{(pl.get('outil') or {}).get('aimants', 4)} aimants néodyme Ø{_fr(q['aimant_d'], None)} × "
+                     f"{_fr(q['aimant_e'], None)} mm")
     if double:
         quinc = [f"2 pastilles NFC NTAG215 {tag} (ou 2 « anti-métal », ferrite intégrée)",
                  "Feuille ferrite NFC 0,1-0,2 mm (2 disques) + alu de canette aplati (1 disque)"]
@@ -1853,7 +2035,7 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
            "volume_mm3": round(corps.volume() + (0 if details.is_empty() else details.volume()), 1),
            "pieces": 1 + (0 if details.is_empty() else 1), "nfc": nfc, "etapes": etapes, "quincaillerie": quinc,
            "remarques": list(dict.fromkeys(rem)), "impression": ip, "reglages": {k: v for k, v in q.items() if k != "apercu"},
-           **pl["info"], **info}
+           **pl["info"], **info, **({"lumiere": pl["fenetre_led"]} if pl.get("fenetre_led") else {})}
     if q["objet"] == "support":
         c = out["cartes"]
         c["bas"] = [round(c["bas"][0] + d[0], 2), round(c["bas"][1] + d[1], 2), round(c["bas"][2] + d[2], 2)]
@@ -1936,6 +2118,16 @@ def _indices(q, pl, els, details):
     elif q["couleurs"] == "details" and not details.is_empty():
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "décor", "role": "detail"}]
         rem.append("Deux corps emboîtés : l'objet et son décor en couleur 2 (AMS / CFS).")
+    if pl.get("aimants_z"):                           # aimants : leur propre pause, plus bas que la pastille
+        za, zb = pl["aimants_z"]
+        n_a = (pl.get("outil") or {}).get("aimants", 4)
+        k.setdefault("pauses", []).append({
+            "z_mm": round(zb, 3), "type": "insertion", "objet": f"{n_a} aimants Ø{_fr(q['aimant_d'], None)} × {_fr(q['aimant_e'], None)} mm",
+            "message": f"Pose les {n_a} aimants à plat dans les logements des coins (même sens d'aimantation : "
+                       "fais-les coller tous sur une même plaque avant), puis Reprendre.",
+            "logement": {"z_bas": round(za, 3), "z_haut": round(zb, 3), "epaisseur": round(q["aimant_e"], 3)}})
+        k["pauses"].sort(key=lambda x: x["z_mm"])
+        rem.append(f"PAUSE à z = {_fr(zb)} mm pour poser les aimants.")
     k["remarques"] = " ".join(rem)
     return indices(**k)
 

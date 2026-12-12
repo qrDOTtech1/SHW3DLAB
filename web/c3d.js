@@ -846,7 +846,8 @@ async function ouvrirMarquePage(cible = null) {
 // décor en couleur 2 (« détails ») = 2 objets de la scène liés par params._lot, comme le marque-page
 let _nfcCat = null;
 const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
-  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau', 'lien_verso', 'nfc_ecran', 'appel_verso'];
+  'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau', 'lien_verso', 'nfc_ecran', 'appel_verso',
+  'braille', 'braille_texte', 'outil', 'aimant_d', 'aimant_e', 'lumiere'];
 // réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
 // + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
 function _nfcModele(cat, v, cle, nouveau) {
@@ -902,12 +903,14 @@ async function ouvrirCartesNfc(cible = null) {
     S('anneau_type', 'Type d\'anneau', [['patte', 'Patte extérieure'], ['trou', 'Trou dans la forme']]), R('anneau_d', 'Diamètre du trou d\'anneau', 3, 10, 0.5),
     R('capacite', 'Épaisseur de la pile de cartes', 2, 30, 0.5), R('angle', 'Inclinaison des cartes', 0, 25, 1, ' deg'),
     R('tablette', 'Profondeur de la tablette avant', 20, 90, 1), X('encoche', 'Encoche pour attraper la carte'), X('patins', 'Logements de patins antidérapants'),
+    S('outil', 'Carte-outil', ent(cat.outils || { aucun: 'Aucun' })), R('aimant_d', 'Diamètre des aimants', 4, 20, 0.5), R('aimant_e', 'Épaisseur des aimants', 0.5, 3, 0.1),
+    X('braille', 'Nom en braille (relief tactile, gratuit)'), T('braille_texte', 'Texte en braille (vide = le nom)'),
     G('nfc', 'Pastille NFC'),
     S('nfc_modele', 'Modèle du commerce', [['', '(réglage manuel)'], ...ent(cat.pastilles)]),
     S('nfc_forme', 'Forme de la pastille', [['rond', 'Ronde'], ['carre', 'Carrée']]),
     R('nfc_taille', 'Diamètre ou côté', 8, 45, 0.5), R('nfc_epaisseur', 'Épaisseur de la pastille', 0.08, 2, 0.01), R('nfc_jeu', 'Jeu autour', 0.1, 1, 0.05),
     S('nfc_mode', 'Intégration', ent(cat.modes_nfc || { noyee: 'Noyée', dessous: 'Par dessous' })),
-    R('nfc_ecran', 'Écran ferrite + alu + ferrite (épaisseur)', 0, 3, 0.05),
+    R('nfc_ecran', 'Écran ferrite + alu + ferrite (épaisseur)', 0, 3, 0.05), S('lumiere', 'Lumière (pastille à LED)', ent(cat.lumieres || { aucune: 'Aucune' })),
     R('nfc_plafond', 'Plastique au-dessus (lecture)', 0.4, 3, 0.1), R('nfc_x', 'Position X de la pastille', -60, 60, 0.5), R('nfc_y', 'Position Y de la pastille', -60, 60, 0.5),
     S('couche', 'Hauteur de couche (cale la pause)', cat.couches.map(c => [String(c), fr(c) + ' mm'])),
     T('lien', 'Lien à écrire dans la pastille (et le QR)'), T('lien_verso', 'Lien de la pastille du verso'),
@@ -964,7 +967,7 @@ async function ouvrirCartesNfc(cible = null) {
     lab(d, 'nfc_taille', P.nfc_forme === 'rond' ? 'Diamètre de la pastille' : 'Côté de la pastille');
     voir(d, 'nfc_plafond', P.nfc_mode !== 'dessous');
     const dbl = P.nfc_mode === 'double';
-    for (const k of ['nfc_ecran', 'lien_verso']) voir(d, k, dbl); voir(d, 'appel_verso', P.icone === 'les_deux');
+    for (const k of ['nfc_ecran', 'lien_verso']) voir(d, k, dbl); voir(d, 'lumiere', P.nfc_mode === 'noyee'); voir(d, 'appel_verso', P.icone === 'les_deux');
     const gb = d.querySelector('.nfc-gabarit'); if (gb) gb.style.display = dbl ? '' : 'none';
     const lg = P.logo !== 'aucun';
     for (const k of ['logo_taille', 'logo_face', 'logo_pos', 'logo_dx', 'logo_dy', 'logo_rendu']) voir(d, k, lg);
@@ -977,7 +980,9 @@ async function ouvrirCartesNfc(cible = null) {
     for (const k of ['appel', 'icone_taille', 'icone_pos', 'icone_dx', 'icone_dy', 'icone_rendu']) voir(d, k, P.icone !== 'aucune');
     for (const k of ['motif_face', 'motif_zone', 'motif_rendu', 'motif_taille', 'motif_rotation', 'motif_profondeur']) voir(d, k, P.motif !== 'aucun');
     voir(d, 'cadre_largeur', P.cadre !== 'aucun');
-    voir(d, 'logo_picto', P.logo === 'picto'); voir(d, 'texte_filet', nl >= 2); voir(d, 'texte_angle', nl >= 1);
+    voir(d, 'logo_picto', P.logo === 'picto');
+    voir(d, 'outil', ca); for (const k of ['aimant_d', 'aimant_e']) voir(d, k, ca && P.outil === 'aimant');
+    voir(d, 'braille', !sup); voir(d, 'braille_texte', !sup && !!P.braille); voir(d, 'texte_filet', nl >= 2); voir(d, 'texte_angle', nl >= 1);
     for (const k of ['bande_taille', 'bande_rendu']) voir(d, k, P.bande && P.bande !== 'aucune');
     const im = d.querySelector('[data-info="i_modele"]'), mo = cat.modeles?.[P.modele];
     if (im) im.innerHTML = mo ? `<span class="mute">${_esc(mo.idee)}</span><br>` + mo.couleurs.map(([n, h]) => `<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${h};vertical-align:-1px;border:1px solid #0004"></span> ${_esc(n)}`).join(' &nbsp; ') : '';

@@ -905,8 +905,52 @@ def test_double():
           g.is_watertight and 25.4 - 0.1 <= d <= 25.6 - 0.3 + 0.1 + 0.3, f"trou {d:.2f} mm")
 
 
+# ====================================================================== 10. cartes-outils, braille, LED
+def test_outils():
+    cn = _cn()
+    from atelier.produits import cartes_nfc_modeles as MO
+    for cle in ("outil_aimant", "outil_peigne", "outil_regle", "outil_jauge"):
+        for br in (0, 1):
+            p = MO.appliquer({"objet": "carte", "braille": br}, cle, cn.defauts("carte"), exemple=True)
+            ms, inf, _ = _gen(p)
+            mauvais = [r for r in inf["remarques"] if not r.startswith("Braille :")
+                       and any(w in r for w in ("dépasse", "chevauche", "trop grand", "ne tient pas"))]
+            check(f"{cle}{' + braille' if br else ''} : etanche, mise en page propre", all(m.is_watertight for m in ms)
+                  and not mauvais and (not br or inf.get("braille")), mauvais[:1])
+    # peigne : dents traversantes ; jauge : trous aux bons diametres (+0,15 de compensation)
+    ms, inf, _ = _gen({"objet": "carte", "outil": "jauge"})
+    sec = _coupe(_sol(ms[0]), 0.6)
+    from shapely.geometry import Polygon
+    trous = sorted(round(2 * math.sqrt(Polygon(r).area / math.pi), 1) for p in _geoms(sec) for r in p.interiors
+                   if Polygon(r).area < 100 and abs(Polygon(r).area - math.pi * (math.sqrt(Polygon(r).area / math.pi)) ** 2) < 1)
+    check("jauge : les 6 trous Ø3,3 a Ø10,3 (cote + 0,15)", all(any(abs(t - (d + 0.3)) < 0.12 for t in trous)
+                                                             for d in (3, 4, 5, 6, 8, 10)), str(trous))
+    ms, inf, _ = _gen({"objet": "carte", "outil": "peigne"})
+    b = ms[0].bounds
+    sec = _coupe(_sol(ms[0]), 0.6)
+    from shapely.geometry import LineString
+    ligne = LineString([(b[0][0], b[0][1] + 3), (b[1][0], b[0][1] + 3)]).intersection(sec)
+    check("peigne : au moins 20 dents traversantes", len(_geoms(ligne)) >= 20, f"{len(_geoms(ligne))} dents")
+    ms, inf, _ = _gen({"objet": "carte", "outil": "aimant"})
+    neg = _composantes(ms[0])[1]
+    pz = inf["impression"]["pauses"]
+    check("aimants : 4 logements fermes + pastille, 2 pauses dans l'ordre des hauteurs", len(neg) == 5 and len(pz) == 2
+          and pz[0]["z_mm"] < pz[1]["z_mm"] and any("aimants" in p["objet"] for p in pz), f"{len(neg)} cavites, {[(p['objet'], p['z_mm']) for p in pz]}")
+    # braille : points de 1,5 mm, 2,5 mm entre points, en relief de 0,6
+    g, inc = cn._braille("abc 12")
+    check("braille : cellules standard (points Ø1,5), chiffres avec prefixe", not inc and abs(cn._braille("a")[0].area - math.pi * 0.75 ** 2) < 0.05,
+          f"{len(_geoms(g))} points")
+    # LED : fenetre fine (peau 0,4, cavite fermee) ou ajouree (ouverte)
+    for lum, ferme in (("fine", True), ("ajouree", False)):
+        ms, inf, _ = _gen({"objet": "carte", "nfc_modele": "led", "nfc_epaisseur": 1.0, "lumiere": lum, "icone": "aucune",
+                           "nfc_x": 22})
+        neg = _composantes(ms[0])[1]
+        check(f"LED {lum} : {'peau de 0,4 mm, logement ferme' if ferme else 'ondes ouvertes jusqu a la pastille'}",
+              (len(neg) == 1) == ferme and inf["lumiere"]["peau_mm"] == (0.4 if ferme else 0.0), str(inf.get("lumiere")))
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
-           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double}
+           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils}
 
 
 def main(args):

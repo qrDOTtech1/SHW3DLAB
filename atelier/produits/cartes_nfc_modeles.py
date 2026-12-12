@@ -7,7 +7,8 @@ Une demo regle aussi l'identite (cartes de prospection de Steven et Hugo).
 from __future__ import annotations
 
 IDENTITE = ("nom", "ligne2", "ligne3", "lien", "appel", "nfc_forme", "nfc_taille", "nfc_epaisseur", "nfc_jeu", "nfc_mode",
-            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition", "lien_verso", "nfc_ecran")
+            "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition", "lien_verso", "nfc_ecran",
+            "braille", "braille_texte", "outil", "aimant_d", "aimant_e", "lumiere")
 
 _PC = {"carte": {}, "porte_cle": {}, "support": {}}
 
@@ -207,6 +208,37 @@ MODELES["recto_verso"] = _m(
     {"forme": "capsule", "largeur": 70, "hauteur": 36, "nfc_mode": "double", "icone": "les_deux", "icone_pos": "pastille",
      "appel": "", "appel_verso": "", "icone_taille": 20, "texte_lignes": 0, "logo": "aucun", "couleurs": "details"},
     {"nfc_mode": "noyee", "logo": "aucun", "texte_lignes": 2, "texte_pos": "bg", "couleurs": "details"})
+
+def _outil_carte(outil, picto, police, extra=None):
+    """Carte-outil : texte et picto ramasses dans ce qui reste au-dessus / au-dessous de la bande de l'outil."""
+    bas = outil in ("peigne", "jauge")                   # l'outil prend le bas : texte en haut
+    c = {"outil": outil, "logo": "picto", "logo_picto": picto, "logo_pos": "hd" if not bas else "hg", "logo_taille": 12,
+         "texte_lignes": 3, "texte_pos": "hg" if bas else "bg", "texte_align": "gauche", "texte_taille": 5.0,
+         "texte_ratio": 0.72, "interligne": 0.5, "police": police, "police2": "segoe_gras", "couleurs": "details",
+         "bord": "droit", "coins": 2.0, "icone": "verso", "icone_pos": "pastille", "icone_taille": 16,
+         "appel": "Scannez-moi", "qr": 0}
+    if bas:
+        c["logo_pos"], c["texte_dx"] = "hd", 0.0
+    c.update(extra or {})
+    return c
+
+
+MODELES["outil_aimant"] = _m(
+    "Carte-aimant (frigo) · plombier, dépannage", "4 aimants noyés : le client la colle sur son frigo, elle y reste des années.",
+    [BLANC, ["Bleu", "#1f6feb"]], {"nom": "Durand Plomberie", "ligne2": "Dépannage 7j/7", "ligne3": "06 00 00 00 00"},
+    _outil_carte("aimant", "goutte", "segoe_gras", {"texte_pos": "g", "logo_pos": "d", "logo_taille": 16}), {}, {})
+MODELES["outil_peigne"] = _m(
+    "Carte-peigne · coiffeur, barbier", "Le bas de la carte est un vrai peigne : le client la garde dans sa poche.",
+    [NOIR, OR], {"nom": "Atelier Léa", "ligne2": "Coiffure · Barbier", "ligne3": "06 00 00 00 00"},
+    _outil_carte("peigne", "ciseaux", "georgia_italique"), {}, {})
+MODELES["outil_regle"] = _m(
+    "Carte-règle · bâtiment, architecte", "Règle graduée de 7 cm sur le bord du haut : la carte qu'on sort sur le chantier.",
+    [["Jaune chantier", "#f5c400"], NOIR], {"nom": "Durand Rénovation", "ligne2": "Menuiserie", "ligne3": "06 00 00 00 00"},
+    _outil_carte("regle", "equerre", "segoe_gras"), {}, {})
+MODELES["outil_jauge"] = _m(
+    "Carte-jauge · garage, mécanique", "Trous de contrôle Ø3 à Ø10 : vis, forets, axes, dans la boîte à outils.",
+    [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "Mécanique", "ligne3": "05 00 00 00 00"},
+    _outil_carte("jauge", "garage", "segoe_gras", {"nfc_modele": "rond20", "nfc_taille": 20.0, "appel": "Scannez-moi"}), {}, {})
 
 # ------------------------------------------------------------------ cartes de demonstration SHW 3DLAB
 _SHW = [NOIR, ORANGE_SHW]
