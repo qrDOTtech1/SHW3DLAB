@@ -297,10 +297,16 @@
 },
 "temps_tranche_s": 6971,
 "fichier": "Carte-NFC-Steven-Franco_SHW-S-0009_piece_boutique.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "80b15dfec01b",
+"photo": null,
+"issue": "arretee",
+"date": 1797106364.3530595
+}
 }
 ],
-"date": 1797091009.8454168,
+"date": 1797106364.3540657,
 "poste": "SUPER",
 "version": 1
 }
