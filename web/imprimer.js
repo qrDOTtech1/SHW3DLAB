@@ -126,7 +126,7 @@ function rendreAnalyse(z) {
       ${[['motif_dessus', 'Motif du dessus', SURF], ['motif_dessous', 'Motif du dessous (face plateau)', SURF], ['motif', 'Remplissage', REMP]]
         .map(([k, l, o]) => `<label>${l} <select data-mo="${k}">${Object.entries(o).map(([v, t]) => `<option value="${v}"${(F.reglages[k] || (k === 'motif' ? '' : 'auto')) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}
       ${['hilbert', 'archimede', 'spirale'].some(x => [F.reglages.motif_dessus, F.reglages.motif_dessous].includes(x))
-        ? '<span class="mute">Hilbert / Archimède / spirale : faits par Bambu Studio / Orca (A1) ; la K2 (CuraEngine) les remplace par du concentrique.</span>' : ''}
+        ? '<span class="mute">Hilbert / Archimède / spirale : tranchés par OrcaSlicer (K2 et A1). Seulement si OrcaSlicer manque sur le poste, la K2 retombe sur CuraEngine et met du concentrique.</span>' : ''}
     </div>
     <div class="imp2-pied"><span class="mute" id="imp2-msg"></span><button class="primary" id="imp2-tr" ${F.imprimante && compat.length && !(a.qualites[F.qualite]?.pause_problemes || []).length ? '' : 'disabled'}>Trancher en ${esc(a.qualites[F.qualite]?.nom || '')}</button></div>
     <div id="imp2-suite"></div>`;

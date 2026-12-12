@@ -25,7 +25,9 @@ def verifier(path):
         code = line.split(";")[0].strip()
         if not code:
             continue
-        if "{" in code or "[" in code:
+        # EXCLUDE_OBJECT_DEFINE ... POLYGON=[[x,y],...] : commande Klipper legitime (OrcaSlicer), pas une variable
+        if ("{" in code or "[" in code) and not code.startswith(("EXCLUDE_OBJECT_DEFINE", "EXCLUDE_OBJECT_START",
+                                                                  "EXCLUDE_OBJECT_END")):
             problemes.append(f"ligne {i} : variable non substituee : {code[:80]}")
         w = code.split()
         op = w[0].upper()

@@ -31,12 +31,27 @@ CANDIDATS = {
 QUALITE_CURA = {"brouillon": "rapide", "standard": "normal", "fine": "art", "boutique": "art", "vitrine": "art"}
 
 
+def _orca_outils():
+    """OrcaSlicer PORTABLE de l'atelier (E:\\SHW-OUTILS\\orcaslicer-<version>\\orca-slicer.exe) : tranche sans aucune
+    fenetre ; la plus recente version presente gagne."""
+    for base in (Path(os.environ.get("SHW_OUTILS") or "E:/SHW-OUTILS"),):
+        try:
+            exes = sorted(base.glob("orcaslicer-*/orca-slicer.exe"), key=lambda p: p.parent.name)
+        except OSError:
+            exes = []
+        if exes:
+            return exes[-1]
+    return None
+
+
 def detecter() -> dict:
     out = {}
     for nom, (var, rel) in CANDIDATS.items():
         chemin = None
         if os.environ.get(var) and Path(os.environ[var]).is_file():
             chemin = Path(os.environ[var])
+        elif nom == "orcaslicer" and _orca_outils():         # version portable rangee par 3DLAB (sans installation)
+            chemin = _orca_outils()
         else:
             for base in PF:
                 for r in rel:
@@ -136,6 +151,14 @@ def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, doss
     machine = PO.aplatir(spec["source"], spec["machine"])
     process = PO.aplatir(spec["source"], spec["process"][r["qualite"]])
     process.update(R.vers_orca(r))
+    # SAUTS EN Z (profil Creality : levee de 0,4 mm a CHAQUE retraction, sur toutes les surfaces -> 5 022 changements de
+    # hauteur sur une carte NFC, plateau de la K2 qui monte / descend, fil pas pose) : levee seulement au-dessus des
+    # surfaces du dessus, en « Auto Lift » (seulement si un obstacle est sur le trajet), moins de retractions
+    plate = (r.get("hauteur_piece_mm") or 99) <= 8 or r.get("plate")   # carte, jeton, marque-page : rien a eviter
+    for k, v in {"z_hop": "0" if plate else "0.2", "z_hop_types": "Auto Lift", "retract_lift_enforce": "Top Only",
+                 "retraction_minimum_travel": "1.5"}.items():
+        machine[k] = [v] * max(1, len(machine[k])) if isinstance(machine.get(k), list) else v
+    process.update({"reduce_infill_retraction": "1", "reduce_crossing_wall": "1", "max_travel_detour_distance": "0"})
     fichiers_fil = []
     for i, mat in enumerate(matieres or ["PLA"]):
         chemin = spec["filaments"].get(mat) or spec["filaments"]["PLA"]
@@ -155,6 +178,31 @@ def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, doss
     if p.returncode != 0 or not sortie.exists():
         raise RuntimeError(f"{Path(exe).name} a échoué ({p.returncode}) : {(p.stdout + p.stderr)[-1500:]}")
     return sortie
+
+
+def _stats_orca(sortie: Path) -> dict:
+    """Temps et grammes ecrits par OrcaSlicer / Bambu Studio dans le G-code (ou dans le .gcode.3mf)."""
+    try:
+        if str(sortie).endswith(".3mf"):
+            with zipfile.ZipFile(sortie) as z:
+                n = next((x for x in z.namelist() if x.startswith("Metadata/plate_") and x.endswith(".gcode")), None)
+                txt = z.read(n).decode("utf8", "replace") if n else ""
+        else:
+            txt = Path(sortie).read_text(encoding="utf8", errors="ignore")
+    except (OSError, zipfile.BadZipFile):
+        return {}
+    import re as _re
+    out = {}
+    m = _re.search(r"estimated printing time \(normal mode\) = ([^\n]+)", txt)
+    if m:
+        t = 0
+        for v, u in _re.findall(r"(\d+)\s*([dhms])", m.group(1)):
+            t += int(v) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[u]
+        out["temps_s"] = t
+    m = _re.search(r"total filament used \[g\] = ([\d.]+)", txt) or _re.search(r"filament used \[g\] = ([\d.]+)", txt)
+    if m:
+        out["filament_g"] = round(float(m.group(1)), 1)
+    return out
 
 
 def premiere_couche(modele: str, couche: float, det: dict | None = None) -> float:
@@ -185,9 +233,32 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
         st = slicer.trancher_plat(stl, sortie, QUALITE_CURA[r["qualite"]], matieres[0] if matieres else "PLA", temp,
                                   extra=R.vers_cura(r), timeout=timeout, pause_z=pauses or None, pause_commande=cmd)
         return {"fichier": sortie.name, "trancheur": "curaengine", "note": t["note"], "stats": st}
+    r = {**r, "hauteur_piece_mm": round(max(float(o[0].bounds[1][2]) for o in objets), 2)}   # pieces plates : pas de levee
+    if len({o[1] for o in objets}) == 1 and len(objets) > 1 and not any(len(o) > 3 for o in objets):
+        # une seule matiere (K2 SE, ou pieces d'une couleur) : UN objet, sinon Orca pose chaque piece sur le plateau
+        # (le decor d'une carte, pose a 2 mm sur le corps, retomberait a z = 0)
+        objets = [(trimesh.util.concatenate([o[0] for o in objets]), objets[0][1], objets[0][2])]
+    elif any(len(o) <= 3 and float(o[0].bounds[0][2]) > 0.05 for o in objets):
+        # plusieurs matieres (A1 + AMS) : une piece qui ne touche pas le plateau (decor couleur 2 pose sur une carte)
+        # devient une PARTIE de l'objet qu'elle chevauche en XY (sinon Orca la pose sur le plateau)
+        par = list(range(len(objets)))
+        def chef(i):
+            while par[i] != i:
+                i = par[i]
+            return i
+        bb = [o[0].bounds for o in objets]
+        for i in range(len(objets)):
+            for k in range(i + 1, len(objets)):
+                if bb[i][0][0] < bb[k][1][0] and bb[k][0][0] < bb[i][1][0] and bb[i][0][1] < bb[k][1][1] and bb[k][0][1] < bb[i][1][1]:
+                    par[chef(i)] = chef(k)
+        taille = {}
+        for i in range(len(objets)):
+            taille[chef(i)] = taille.get(chef(i), 0) + 1
+        objets = [o if len(o) > 3 or taille[chef(i)] == 1 else (o[0], o[1], o[2], f"groupe_{chef(i)}")
+                  for i, o in enumerate(objets)]
     entree = ecrire_3mf(objets, dossier / "pieces.3mf")
     sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
-    st = {}
+    st = _stats_orca(sortie)
     if pauses:
         try:
             st["pauses"] = PZ.inserer_fichier(sortie, pauses, cmd)

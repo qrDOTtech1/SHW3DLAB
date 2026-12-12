@@ -364,7 +364,7 @@ def _peau_cura(r: dict, v: float, a: float) -> dict:
               "speed_wall_0_roofing": round(min(vp, v * 0.5)), "acceleration_wall_0_roofing": round(min(a * 0.4, 2500)),
               "skin_preshrink": 0, "top_skin_preshrink": 0, "bottom_skin_preshrink": 0,
               "min_skin_width_for_expansion": 0, "skin_overlap": 15, "skin_outline_count": 1,
-              "small_skin_width": 0.4, "infill_overlap": 15, "connect_skin_polygons": True,
+              "small_skin_width": 0.4, "infill_overlap": 15, "connect_skin_polygons": False,   # True = virages en zigzag au bord
               "z_seam_corner": "z_seam_corner_inner", "cool_min_layer_time": 8})
     if q.get("dessous_soigne"):
         o.update({"flooring_layer_count": 1, "flooring_monotonic": True, "speed_layer_0": 30,
@@ -372,7 +372,8 @@ def _peau_cura(r: dict, v: float, a: float) -> dict:
     if r["lissage"]:
         fin = bool(r.get("lissage_toutes"))
         o.update({"ironing_enabled": True, "ironing_only_highest_layer": False,
-                  "ironing_pattern": "zigzag", "ironing_line_spacing": 0.08 if fin else 0.1,
+                  # zigzag MONOTONE : toutes les passes dans le meme sens (sinon motif en dents de scie visible)
+                  "ironing_pattern": "zigzag", "ironing_monotonic": True, "ironing_line_spacing": 0.08 if fin else 0.1,
                   "ironing_flow": 12 if fin else 10, "ironing_inset": 0.3, "speed_ironing": 22 if fin else 30,
                   "acceleration_ironing": 1000 if fin else 1500})
     if r["qualite"] == "vitrine":

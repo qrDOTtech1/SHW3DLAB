@@ -11,6 +11,9 @@ de l'API dans SHW_DATA temporaire ; les fichiers crees dans sortie/ sont supprim
 """
 from __future__ import annotations
 
+import os as _os
+_os.environ["SHW_OUTILS"] = "Z:/sans_orca"     # ce fichier verifie la grille de CuraEngine (Orca : test_orca_k2.py)
+_os.environ.pop("SHW_ORCASLICER", None)
 import hashlib
 import json
 import os
