@@ -847,7 +847,7 @@ async function ouvrirMarquePage(cible = null) {
 let _nfcCat = null;
 const _NFC_IDENTITE = ['nom', 'ligne2', 'ligne3', 'lien', 'appel', 'nfc_forme', 'nfc_taille', 'nfc_epaisseur', 'nfc_jeu', 'nfc_mode',
   'nfc_plafond', 'couche', 'logo_image', 'logo_seuil', 'logo_inverser', 'logo_methode', 'nfc_modele', 'finition', 'face_plateau', 'lien_verso', 'nfc_ecran', 'appel_verso',
-  'braille', 'braille_texte', 'outil', 'aimant_d', 'aimant_e', 'lumiere'];
+  'braille', 'braille_texte', 'outil', 'aimant_d', 'aimant_e', 'lumiere', 'grattoir'];
 // réglages d'un modèle pour v.objet (même règle que atelier/produits/cartes_nfc_modeles.appliquer) : défauts de l'objet
 // + design du modèle ; identité et logo image gardés ; démo : son identité ; identité encore « exemple » : celle du métier
 function _nfcModele(cat, v, cle, nouveau) {
@@ -904,7 +904,7 @@ async function ouvrirCartesNfc(cible = null) {
     R('capacite', 'Épaisseur de la pile de cartes', 2, 30, 0.5), R('angle', 'Inclinaison des cartes', 0, 25, 1, ' deg'),
     R('tablette', 'Profondeur de la tablette avant', 20, 90, 1), X('encoche', 'Encoche pour attraper la carte'), X('patins', 'Logements de patins antidérapants'),
     S('outil', 'Carte-outil', ent(cat.outils || { aucun: 'Aucun' })), R('aimant_d', 'Diamètre des aimants', 4, 20, 0.5), R('aimant_e', 'Épaisseur des aimants', 0.5, 3, 0.1),
-    X('braille', 'Nom en braille (relief tactile, gratuit)'), T('braille_texte', 'Texte en braille (vide = le nom)'),
+    X('grattoir', 'Bord gratte-givre (biseau sur un bord long)'), X('braille', 'Nom en braille (relief tactile, gratuit)'), T('braille_texte', 'Texte en braille (vide = le nom)'),
     G('nfc', 'Pastille NFC'),
     S('nfc_modele', 'Modèle du commerce', [['', '(réglage manuel)'], ...ent(cat.pastilles)]),
     S('nfc_forme', 'Forme de la pastille', [['rond', 'Ronde'], ['carre', 'Carrée']]),
@@ -981,7 +981,7 @@ async function ouvrirCartesNfc(cible = null) {
     for (const k of ['motif_face', 'motif_zone', 'motif_rendu', 'motif_taille', 'motif_rotation', 'motif_profondeur']) voir(d, k, P.motif !== 'aucun');
     voir(d, 'cadre_largeur', P.cadre !== 'aucun');
     voir(d, 'logo_picto', P.logo === 'picto');
-    voir(d, 'outil', ca); for (const k of ['aimant_d', 'aimant_e']) voir(d, k, ca && P.outil === 'aimant');
+    voir(d, 'outil', ca); voir(d, 'grattoir', ca); for (const k of ['aimant_d', 'aimant_e']) voir(d, k, ca && P.outil === 'aimant');
     voir(d, 'braille', !sup); voir(d, 'braille_texte', !sup && !!P.braille); voir(d, 'texte_filet', nl >= 2); voir(d, 'texte_angle', nl >= 1);
     for (const k of ['bande_taille', 'bande_rendu']) voir(d, k, P.bande && P.bande !== 'aucune');
     const im = d.querySelector('[data-info="i_modele"]'), mo = cat.modeles?.[P.modele];

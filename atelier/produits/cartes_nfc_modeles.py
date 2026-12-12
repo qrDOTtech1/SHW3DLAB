@@ -8,7 +8,7 @@ from __future__ import annotations
 
 IDENTITE = ("nom", "ligne2", "ligne3", "lien", "appel", "nfc_forme", "nfc_taille", "nfc_epaisseur", "nfc_jeu", "nfc_mode",
             "nfc_plafond", "couche", "logo_image", "logo_seuil", "logo_inverser", "finition", "lien_verso", "nfc_ecran",
-            "braille", "braille_texte", "outil", "aimant_d", "aimant_e", "lumiere")
+            "braille", "braille_texte", "outil", "aimant_d", "aimant_e", "lumiere", "grattoir")
 
 _PC = {"carte": {}, "porte_cle": {}, "support": {}}
 
@@ -239,6 +239,16 @@ MODELES["outil_jauge"] = _m(
     "Carte-jauge · garage, mécanique", "Trous de contrôle Ø3 à Ø10 : vis, forets, axes, dans la boîte à outils.",
     [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "Mécanique", "ligne3": "05 00 00 00 00"},
     _outil_carte("jauge", "garage", "segoe_gras", {"nfc_modele": "rond20", "nfc_taille": 20.0, "appel": "Scannez-moi"}), {}, {})
+
+MODELES["outil_pied"] = _m(
+    "Carte pied à coulisse · garage, mécanique", "Un vrai pied à coulisse 0-45 mm au 1/10, curseur imprimé en place.",
+    [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "05 00 00 00 00", "ligne3": ""},
+    _outil_carte("pied", "garage", "segoe_gras", {"texte_lignes": 2, "texte_pos": "hg", "logo_pos": "hd",
+                                                  "nfc_modele": "rond20", "nfc_taille": 20.0}), {}, {})
+MODELES["outil_denudeur"] = _m(
+    "Carte dénudeur · électricien", "Trous de 1,5 à 6 mm² et lame noyée : on tourne la carte autour du fil, la gaine part.",
+    [BLANC, ["Bleu", "#1f6feb"]], {"nom": "Martin Électricité", "ligne2": "06 00 00 00 00", "ligne3": ""},
+    _outil_carte("denudeur", "eclair", "segoe_gras", {"texte_lignes": 2, "texte_pos": "hg", "logo_pos": "hd"}), {}, {})
 
 # ------------------------------------------------------------------ cartes de demonstration SHW 3DLAB
 _SHW = [NOIR, ORANGE_SHW]

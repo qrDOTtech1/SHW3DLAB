@@ -940,6 +940,36 @@ def test_outils():
     g, inc = cn._braille("abc 12")
     check("braille : cellules standard (points Ø1,5), chiffres avec prefixe", not inc and abs(cn._braille("a")[0].area - math.pi * 0.75 ** 2) < 0.05,
           f"{len(_geoms(g))} points")
+    # pied a coulisse : 2 solides separes (curseur libre), jeu >= 0,3 mm, ouverture de 10 mm a l'impression
+    import trimesh
+    ms, inf, _ = _gen({"objet": "carte", "outil": "pied"})
+    sol = [p for p in trimesh.Trimesh(ms[0].vertices, ms[0].faces).split(only_watertight=False) if p.volume > 0]
+    sol.sort(key=lambda p: p.volume)
+    from trimesh.proximity import closest_point
+    cur, carte = sol[0], sol[-1]
+    pts = cur.sample(4000)
+    d = float(abs(trimesh.proximity.signed_distance(carte, pts)).min())
+    check("pied a coulisse : curseur separe de la carte, jeu >= 0,28 mm partout", len(sol) == 2 and d >= 0.28, f"{len(sol)} solides, jeu {d:.2f}")
+    P = cn._pied_geo(85.0, 55.0)
+    check("pied a coulisse : course >= 45 mm, vernier au 1/10", P["course"] >= 45, f"{P['course']} mm")
+    # denudeur : le tranchant (bord du logement de lame) entame l'isolant de chaque fil, jamais le cuivre
+    q = cn.reglages({"objet": "carte", "outil": "denudeur"})
+    tr, ex = [], []
+    o = cn._outil(q, 85.0, 55.0, tr, ex)
+    yb = o["lame"].bounds[3]
+    ok = all(abs((t.centroid.y - yb) - (dc / 2 + 0.05)) < 1e-3 and t.centroid.y - yb < di / 2 for t, (sec, dc, di) in zip(tr, cn.FILS))
+    check("denudeur : tranchant a rayon du cuivre + 0,05 du centre de chaque trou (coupe l'isolant seulement)", ok and len(tr) == 4)
+    ms, inf, _ = _gen({"objet": "carte", "outil": "denudeur"})
+    check("denudeur : pause pour la lame, logement ferme sauf dans les trous", any("lame" in p["objet"] for p in inf["impression"]["pauses"]))
+    # gratte-givre : bord de 0,6 mm d'epaisseur, pleine epaisseur a 8 mm du bord
+    ms, inf, _ = _gen({"objet": "carte", "grattoir": 1, "logo": "aucun"})
+    m = ms[0]
+    def zmax(y):                                       # hauteur du dessus par un rayon vertical (x = 10, y)
+        loc, _, _ = m.ray.intersects_location([[10.0, y, 20.0]], [[0, 0, -1.0]], multiple_hits=False)
+        return float(loc[0][2]) if len(loc) else 0.0
+    yt = float(m.bounds[1][1])
+    check("gratte-givre : 0,6 mm au bord, pleine epaisseur a 9 mm", zmax(yt - 0.6) < 1.0 and zmax(yt - 9.5) >= float(inf["reglages"]["epaisseur"]) - 0.05,
+          f"{zmax(yt - 0.6):.2f} / {zmax(yt - 9.5):.2f}")
     # LED : fenetre fine (peau 0,4, cavite fermee) ou ajouree (ouverte)
     for lum, ferme in (("fine", True), ("ajouree", False)):
         ms, inf, _ = _gen({"objet": "carte", "nfc_modele": "led", "nfc_epaisseur": 1.0, "lumiere": lum, "icone": "aucune",

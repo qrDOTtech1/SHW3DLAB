@@ -101,7 +101,11 @@ CADRES = {"aucun": "Aucun", "filet": "Filet fin", "double": "Double filet", "bor
           "coins": "Coins Art déco"}
 BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
 OUTILS = {"aucun": "Aucun", "aimant": "Aimants : la carte tient sur le frigo", "peigne": "Peigne (bord du bas)",
-          "regle": "Règle graduée (bord du haut)", "jauge": "Jauge de diamètres (vis, forets)"}
+          "regle": "Règle graduée (bord du haut)", "jauge": "Jauge de diamètres (vis, forets)",
+          "pied": "Pied à coulisse 0-45 mm (curseur imprimé en place)",
+          "denudeur": "Dénudeur 1,5 à 6 mm² (lame de cutter noyée)"}
+# fils rigides H07V-U : (section, diametre du cuivre, diametre isolant) en mm
+FILS = ((1.5, 1.38, 3.0), (2.5, 1.78, 3.6), (4.0, 2.26, 4.2), (6.0, 2.76, 4.8))
 JAUGE = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
 # braille francais (6 points : 1 2 3 a gauche de haut en bas, 4 5 6 a droite) ; chiffres : notation Antoine (prefixe 6)
 BRAILLE = {"a": "1", "b": "12", "c": "14", "d": "145", "e": "15", "f": "124", "g": "1245", "h": "125", "i": "24",
@@ -134,7 +138,7 @@ ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : ell
 
 COMMUNS = {   # identite : gardee quand on passe d'un objet a l'autre
     "nom": "Steven Martin", "ligne2": "Fondateur · SHWork", "ligne3": "06 12 34 56 78", "lien": "https://shwork.fr", "lien_verso": "", "appel_verso": "Laissez-nous un avis", "nfc_ecran": 0.45, "braille": 0, "braille_texte": "", "outil": "aucun",
-    "aimant_d": 10.0, "aimant_e": 1.0, "lumiere": "aucune",
+    "aimant_d": 10.0, "aimant_e": 1.0, "lumiere": "aucune", "grattoir": 0,
     "police": "bebas", "police2": "verdana_gras",
     "logo": "shwork", "logo_image": "", "logo_seuil": 0, "logo_inverser": 0, "logo_methode": "seuil",
     "nfc_forme": "rond", "nfc_taille": 25.0, "nfc_epaisseur": 0.35, "nfc_jeu": 0.3, "nfc_mode": "noyee",
@@ -307,6 +311,7 @@ def reglages(p: dict) -> dict:
     q["lumiere"] = _c(p, "lumiere", "aucune", LUMIERES) if q["nfc_mode"] == "noyee" else "aucune"
     q["aimant_d"] = _f(p, "aimant_d", 10.0, 4.0, 20.0)          # aimants neodyme du commerce : 10 x 1 mm par defaut
     q["aimant_e"] = _f(p, "aimant_e", 1.0, 0.5, 3.0)
+    q["grattoir"] = _b(p, "grattoir", 0) and objet == "carte"
     q["braille"] = _b(p, "braille", 0) and objet != "support"
     q["braille_texte"] = _t(p, "braille_texte", "", 30)
     q["braille_pos"] = _c(p, "braille_pos", "bd", ANCRES)        # ferrite + alu + ferrite entre les 2 pastilles (mode double)
@@ -391,6 +396,10 @@ def reglages(p: dict) -> dict:
             q["epaisseur"] = max(q["epaisseur"], 2.4)
         if q["nfc_mode"] == "double":               # pile de 2 pastilles + gravures pleines des 2 cotes au-dessus
             q["epaisseur"] = max(q["epaisseur"], 3.2)
+        if q.get("outil") == "pied":                # regle a queue d'aronde + pont du curseur
+            q["epaisseur"] = max(q["epaisseur"], 3.0)
+        if q.get("outil") == "denudeur":            # lame noyee a mi-epaisseur, 0,8 mm de plastique de chaque cote
+            q["epaisseur"] = max(q["epaisseur"], 2.4)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
     elif objet == "porte_cle":
@@ -1635,8 +1644,21 @@ def _plan_carte(q, rem):
         trous.append(f)
         exclu.append(f.buffer(2.6, 16))
     outil = _outil(q, W, H, trous, exclu)
+    if outil.get("ajout") is not None:                         # pied a coulisse : bec fixe sous la carte
+        contour = _poly(unary_union([contour, outil["ajout"]]))
+    grat = None
+    if q["grattoir"]:                                          # gratte-givre : bord long biseaute jusqu'a 0,6 mm
+        haut = q["outil"] != "regle"
+        if not haut and q["outil"] in ("peigne", "jauge", "pied", "denudeur"):
+            rem.append("Gratte-givre : les deux bords longs sont pris par l'outil, pas de gratte-givre.")
+        else:
+            yg = H / 2 if haut else -H / 2
+            grat = {"y": yg, "sens": 1 if haut else -1, "largeur": 8.0}
+            grat["zone"] = sbox(-W / 2 - 1, yg - 9.5, W / 2 + 1, yg + 1) if haut else sbox(-W / 2 - 1, yg - 1, W / 2 + 1, yg + 9.5)
     ex_outil = unary_union(exclu) if exclu else Polygon()      # trous, dents, graduations : la pastille les evite
-    ex_recto = []                                              # zones reservees au recto seulement (braille)
+    if grat:
+        ex_outil = ex_outil.union(grat["zone"])
+    ex_recto = [grat["zone"]] if grat else []                 # zones reservees au recto seulement (braille, biseau)
     braille = _bande_braille(q, W, H, ex_recto, rem) if q["braille"] else None   # le braille, lui, peut la survoler
     plein = _poly(contour.difference(unary_union(trous))) if trous else contour
     e, g = _grille(q, q["epaisseur"], rem)
@@ -1650,7 +1672,7 @@ def _plan_carte(q, rem):
     if q["outil"] != "aucun":
         info["outil"] = {"type": OUTILS[q["outil"]], **{k: v for k, v in outil.items() if k in ("aimants", "jauge_mm", "regle_cm")}}
     return {"base": base, "contour": plein, "plat": plat, "e": e, "grille": g,
-            "pastille": tuple(centre), "exclu": ex, "dims": (W, H), "outil": outil, "braille": braille,
+            "pastille": tuple(centre), "exclu": ex, "dims": (W, H), "outil": outil, "braille": braille, "grattoir": grat,
             "exclu_recto": unary_union(ex_recto) if ex_recto else Polygon(), "info": info}
 
 
@@ -1676,6 +1698,39 @@ def _bande_braille(q, W, H, exclu, rem):
     gb = g.bounds
     q["_braille_info"] = {"texte": txt, "cellules": len(txt)}
     return affinity.translate(g, -(gb[0] + gb[2]) / 2, y - (gb[1] + gb[3]) / 2)
+
+
+def _pied_geo(W, H):
+    """Cotes du pied a coulisse (repere de la carte) : regle = bande du bas (b) en queue d'aronde, fente au-dessus,
+    bec fixe a gauche (face x_f), curseur de longueur Ls imprime a 10 mm d'ouverture."""
+    yE, b, hf, Dj, Ls = -H / 2, 6.0, 4.6, 13.0, 18.0
+    x_f = -W / 2 + 8.0
+    x_fin = W / 2 - 5.0
+    course = int(math.floor(x_fin - Ls - 0.3 - x_f))
+    return {"yE": yE, "b": b, "ys0": yE + b, "ys1": yE + b + hf, "Dj": Dj, "Ls": Ls, "x_f": x_f, "x_fin": x_fin,
+            "course": course, "zt": 2.0, "dov": 0.7, "g": 0.3, "ouverture": 10.0}
+
+
+def _pied_3d(P, e):
+    """-> (enlevements sur la carte, curseur). Regle : z 0 -> zt, plus etroite en bas (queue d'aronde a 45 deg) ;
+    curseur : pont au-dessus de la regle, levres sous la queue d'aronde, jeu 0,3 partout ; vernier 1/10 grave."""
+    yE, ys0, ys1, zt, dv, g = P["yE"], P["ys0"], P["ys1"], P["zt"], P["dov"], P["g"]
+    x0, x1 = P["x_f"], P["x_fin"]
+    L = x1 - x0
+    xc = (x0 + x1) / 2
+    regle = Polygon([(yE + dv, 0), (ys0 - dv, 0), (ys0, dv), (ys0, zt), (yE, zt), (yE, dv)])
+    vide_regle = sbox(yE - 1, 0, ys0, e + 1).difference(regle)            # tout ce qui n'est pas la regle, sous le pont
+    enl = [_profil_yz(vide_regle, L).translate((xc, 0, 0)),
+           _prisme(sbox(x0, ys0, x1, ys1), -1.0, e + 1.0)]               # la fente du curseur
+    xs = x0 + P["ouverture"]
+    prof = sbox(yE - 2.2, 0, ys1 - g, e).difference(regle.buffer(g, join_style=2))
+    cur = _profil_yz(prof, P["Ls"]).translate((xs + P["Ls"] / 2, 0, 0))
+    cur = cur + _prisme(sbox(xs, yE - P["Dj"], xs + 5.0, yE - 2.0), 0.0, e)  # bec mobile
+    # vernier au 1/10 : 10 divisions en 9 mm, sur le dessus du curseur, contre la fente
+    ver = [sbox(xs + k * 0.9 - 0.17, ys1 - g - (2.4 if k % 5 == 0 else 1.5), xs + k * 0.9 + 0.17, ys1 - g + 0.5)
+           for k in range(11)]
+    cur = cur - _prisme(unary_union(ver), e - 0.4, e + 1.0)
+    return _union(enl), cur
 
 
 def _outil(q, W, H, trous, exclu):
@@ -1717,6 +1772,41 @@ def _outil(q, W, H, trous, exclu):
                 num.append(affinity.translate(t, x0 + i - (tb[0] + tb[2]) / 2, y0 - 6.0 - CAP_MIN - tb[1]))
         exclu.append(sbox(-W / 2, y0 - 6.0 - CAP_MIN - 1.6, W / 2, H / 2 + 1))
         out.update(graver=unary_union(traits + num), regle_cm=n // 10, garder=True)
+    elif o == "pied":                                  # pied a coulisse : voir _pied_3d pour le volume
+        P = _pied_geo(W, H)
+        g = 0.3
+        traits, num = [], []
+        for i in range(P["course"] + 1):               # echelle principale (mm) au-dessus de la fente
+            L = 3.6 if i % 10 == 0 else 2.6 if i % 5 == 0 else 1.6
+            x = P["x_f"] + i
+            traits.append(sbox(x - 0.2, P["ys1"] + 0.05, x + 0.2, P["ys1"] + L))
+            if i % 10 == 0:
+                t = _ligne(str(i // 10), "verdana_gras", CAP_MIN)
+                tb = t.bounds
+                num.append(affinity.translate(t, x - (tb[0] + tb[2]) / 2, P["ys1"] + 4.4 - tb[1]))
+        exclu.append(sbox(-W / 2 - 1, -H / 2 - P["Dj"] - 1, W / 2 + 1, P["ys1"] + 4.4 + CAP_MIN + 4.0))
+        bec = _rect_arrondi(P["x_f"] + W / 2 + 4.0, P["Dj"] + 8.0, 3.0)
+        bec = affinity.translate(bec, (-W / 2 + P["x_f"]) / 2 - 2.0, -H / 2 - P["Dj"] / 2 + 4.0)
+        bec = _poly(bec.intersection(sbox(-W / 2, -H / 2 - P["Dj"], P["x_f"], -H / 2 + 1.0)))
+        out.update(graver=unary_union(traits + num), ajout=bec, pied=P, garder=True)
+    elif o == "denudeur":                              # trous calibres + tranchant d'une lame de cutter noyee
+        yb = -H / 2 + 12.0                             # ligne du tranchant ; la lame (9 mm) est dessous
+        xs = W / 2 - 41.0
+        trous_f, num = [], []
+        for i, (sec, dc, di) in enumerate(FILS):
+            x = xs + i * 10.5
+            c = (x, yb + dc / 2 + 0.05)                # le tranchant entame l'isolant, pas le cuivre
+            trous_f.append(Point(c).buffer(di / 2 + 0.15, 64))
+            t = _ligne(_fr(sec, 1).replace(",0", ""), "verdana_gras", CAP_MIN)
+            tb = t.bounds
+            num.append(affinity.translate(t, x - (tb[0] + tb[2]) / 2, yb + di + 2.2 - tb[1]))
+        trous.extend(trous_f)
+        lame = sbox(xs - 4.4, yb - 9.2, xs + 3 * 10.5 + 4.4, yb)
+        exclu.append(sbox(xs - 7.0, -H / 2 - 1, W / 2 + 1, yb + 4.8 + 2.2 + CAP_MIN + 2.0))
+        t = _ligne("mm²", "verdana_gras", CAP_MIN)
+        tb = t.bounds
+        num.append(affinity.translate(t, xs - 6.5 - tb[2], yb + 4.8 + 2.2 - tb[1]))
+        out.update(graver=unary_union(num), lame=lame, lame_long=round(3 * 10.5 + 8.8, 1), garder=True)
     elif o == "aimant":                                # 4 aimants noyes dans les coins, du cote du verso (contre le frigo)
         r = q["aimant_d"] / 2 + 0.15
         dx, dy = W / 2 - r - 4.5, H / 2 - r - 4.5
@@ -1885,7 +1975,7 @@ def construire(q):
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
     ot = pl.get("outil") or {}
     if ot.get("graver") is not None and not ot["graver"].is_empty:
-        g = _propre(ot["graver"].intersection(pl["plat"].buffer(0.5)), 0.1, 0.05)
+        g = _propre(ot["graver"].intersection(pl["plat"]), 0.1, 0.05)
         els.append(Element("outil", "recto", g, "grave", q["couleurs"] == "details", max(q["gravure"], 0.6)))
     if pl.get("braille") is not None:                 # braille : relief tactile de 0,6 mm, jamais reduit ni grave
         els.append(Element("braille", "recto", pl["braille"], "relief", q["couleurs"] == "details", 0.6))
@@ -1906,6 +1996,12 @@ def construire(q):
         if touche:
             rem.append(f"La fenêtre lumineuse traverse {', '.join(touche)} : déplace la pastille (Position X / Y) vers "
                        "une zone libre du recto.")
+    if ot.get("lame") is not None:                   # lame de cutter a plat, a mi-epaisseur, tranchant dans les trous
+        h = q["couche"]
+        zl0 = _haut(max(0.8, (pl["e"] - 0.6) / 2), h)
+        zl1 = _haut(zl0 + 0.45, h)
+        vide = vide + _prisme(ot["lame"], zl0, zl1)
+        pl["lame_z"] = (zl0, zl1)
     if ot.get("disques"):                             # logements d'aimants fermes, cales sur les couches, pres du verso
         h = q["couche"]
         za = _haut(max(EP_MIN, 2 * h), h)
@@ -1921,6 +2017,17 @@ def construire(q):
     # nettoyage AVANT de creuser le logement : une cavite fermee (pastille noyee) est une coque de volume negatif que
     # decompose / compose de _propre3d perdraient -> le logement disparaitrait du maillage exporte
     corps = _union([pl["base"], *reliefs]) - _union(graves)
+    if pl.get("grattoir"):                             # gratte-givre : biseau du dessus, tranchant de 0,6 mm au bord
+        G = pl["grattoir"]
+        y, sg, L = G["y"], G["sens"], G["largeur"]
+        tri = Polygon([(y - sg * L, pl["e"] + 0.01), (y + sg * 2.0, pl["e"] + 0.01), (y + sg * 2.0, 0.6), (y, 0.6)])
+        corps = corps - _profil_yz(_poly(tri), 400.0)
+        rem.append("Gratte-givre : le bord biseauté est fin (0,6 mm) ; imprime en PETG ou PLA+ pour qu'il ne casse pas au froid.")
+    if (pl.get("outil") or {}).get("pied"):            # pied a coulisse : regle + fente, curseur imprime en place
+        enl, curseur = _pied_3d(pl["outil"]["pied"], pl["e"])
+        corps = (corps - enl) + curseur
+        rem.append("Pied à coulisse : imprime en Fine ou Vitrine (vernier au 1/10) ; au 1er usage, fais coulisser le "
+                   "curseur d'un bout à l'autre pour le libérer.")
     if ap["poses"]:                                     # reliefs au fond d'une bande creusee : apres les gravures
         corps = corps + _union(ap["poses"])
     corps = _propre3d(corps) - vide
@@ -2012,6 +2119,10 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     if q.get("face_plateau"):
         ip = _retourner_indices(q, pl, ip, rem)
     quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
+    if q.get("outil") == "denudeur":
+        quinc.append("Lame de cutter 9 mm (6 segments) pour le dénudeur")
+        etapes.append("Dénudeur : passe le fil dans le trou de sa section, tourne la carte 2 tours autour du fil, puis "
+                      "tire la gaine. Le tranchant n'est accessible que dans les trous.")
     if q.get("outil") == "aimant":
         quinc.append(f"{(pl.get('outil') or {}).get('aimants', 4)} aimants néodyme Ø{_fr(q['aimant_d'], None)} × "
                      f"{_fr(q['aimant_e'], None)} mm")
@@ -2118,6 +2229,16 @@ def _indices(q, pl, els, details):
     elif q["couleurs"] == "details" and not details.is_empty():
         k["couleurs"] = [{"element": OBJETS[q["objet"]].lower(), "role": "corps"}, {"element": "décor", "role": "detail"}]
         rem.append("Deux corps emboîtés : l'objet et son décor en couleur 2 (AMS / CFS).")
+    if pl.get("lame_z"):                              # denudeur : pause pour poser la lame de cutter
+        zl0, zl1 = pl["lame_z"]
+        lg = (pl.get("outil") or {}).get("lame_long", 33)
+        k.setdefault("pauses", []).append({
+            "z_mm": round(zl1, 3), "type": "insertion", "objet": f"lame de cutter 9 mm ({lg:.0f} mm, soit 6 segments)",
+            "message": "Pose à plat la lame de cutter 9 mm (6 segments cassés ensemble), tranchant vers les trous, bien "
+                       "poussée au fond du logement, puis Reprendre. Attention aux doigts.",
+            "logement": {"z_bas": round(zl0, 3), "z_haut": round(zl1, 3), "epaisseur": 0.4}})
+        k["pauses"].sort(key=lambda x: x["z_mm"])
+        rem.append(f"PAUSE à z = {_fr(zl1)} mm pour poser la lame du dénudeur.")
     if pl.get("aimants_z"):                           # aimants : leur propre pause, plus bas que la pastille
         za, zb = pl["aimants_z"]
         n_a = (pl.get("outil") or {}).get("aimants", 4)
