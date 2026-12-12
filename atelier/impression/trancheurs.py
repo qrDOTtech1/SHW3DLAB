@@ -173,7 +173,13 @@ def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, doss
     sortie = dossier / ("piece.gcode.3mf" if gcode_3mf else "plate_1.gcode")
     args = [exe, "--slice", "0", "--load-settings", f"{fm};{fp}", "--load-filaments", ";".join(fichiers_fil),
             "--outputdir", str(dossier)] + (["--export-3mf", sortie.name] if gcode_3mf else []) + [str(entree)]
-    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+    # le trancheur charge SES dll d'abord : dossier de travail = dossier de l'exe, et ce dossier EN TETE du PATH (sans
+    # retirer le reste : Orca a besoin des dossiers systeme du PATH ; sinon « OrcaSlicer.dll was not loaded, error=127/1114 »)
+    rep = str(Path(exe).parent)
+    env = {**os.environ, "PATH": rep + os.pathsep + os.environ.get("PATH", "")}
+    for k in ("PYTHONHOME", "PYTHONPATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+        env.pop(k, None)
+    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, cwd=rep, env=env,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if p.returncode != 0 or not sortie.exists():
         raise RuntimeError(f"{Path(exe).name} a échoué ({p.returncode}) : {(p.stdout + p.stderr)[-1500:]}")
@@ -257,7 +263,17 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
         objets = [o if len(o) > 3 or taille[chef(i)] == 1 else (o[0], o[1], o[2], f"groupe_{chef(i)}")
                   for i, o in enumerate(objets)]
     entree = ecrire_3mf(objets, dossier / "pieces.3mf")
-    sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
+    try:
+        sortie = _cli_orca(t["chemin"], modele, r, matieres, entree, dossier, timeout)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        det2 = det or detecter()
+        if modele != "bambu_a1" and det2.get("curaengine", {}).get("utilisable") and len({o[1] for o in objets}) == 1:
+            # secours : OrcaSlicer en panne sur ce poste -> CuraEngine (motifs Hilbert & co remplaces), c'est dit
+            det2 = {**det2, "orcaslicer": {"chemin": None, "utilisable": False}, "creality_print": {"chemin": None, "utilisable": False}}
+            res = trancher(modele, r, objets, dossier, matieres, temp, timeout, det2, pauses, outils_attendus)
+            res["note"] = f"OrcaSlicer a échoué ({str(e)[:120]}) : tranché avec CuraEngine à la place."
+            return res
+        raise
     st = _stats_orca(sortie)
     if pauses:
         try:
