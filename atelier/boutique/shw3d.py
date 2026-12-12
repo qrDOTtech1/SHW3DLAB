@@ -151,6 +151,22 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["face_plateau"] = 1
     if d.get("sans_nfc"):                            # version QR seul (moins chere) : pas de puce posee, pas de pause,
         q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
+    if d.get("outil") and objet == "carte":                 # carte-outil (aimant, peigne, regle, jauge) : son modele
+        q["outil"] = d["outil"]
+    if d.get("braille") and objet != "support":              # nom en braille (offert)
+        q["braille"], q["braille_texte"] = 1, str(d.get("braille_texte") or "")[:30]
+    if d.get("lumiere") in ("fine", "ajouree") and not d.get("sans_nfc") and not d.get("bi_tag"):   # puce LED
+        q.update(lumiere=d["lumiere"], nfc_modele="led", nfc_forme=d.get("nfc_forme", "rond"),
+                 nfc_taille=d.get("nfc_taille", 25), nfc_epaisseur=d.get("nfc_epaisseur", 1.0), nfc_mode="noyee")
+        if objet == "carte":                # la fenetre lumineuse ne doit traverser ni texte ni logo : puce a droite
+            q.update(nfc_x=20.0, texte_pos="g", texte_align="gauche", logo_pos="hg", cadre="aucun",
+                     icone="aucune", motif="aucun")      # la fenetre lumineuse dessine deja les ondes
+            if not d.get("logo_image_local"):
+                q["logo"] = "aucun"
+        else:
+            q.update(texte_lignes=0)
+            if not d.get("logo_image_local"):
+                q["logo"] = "aucun"
     if d.get("bi_tag") and objet in ("carte", "porte_cle") and not d.get("sans_nfc"):   # gamme Bi Tag : 2 puces, un lien par face
         q.update(nfc_mode="double", icone="les_deux", icone_pos="pastille",
                  lien_verso=str(d.get("lien_verso") or ""), appel=str(d.get("appel_recto") or "Mon contact")[:40],
