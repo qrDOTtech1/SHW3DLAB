@@ -91,6 +91,9 @@ function htmlLancement(L) {
   </div>`;
 }
 
+const SURF = { auto: 'Auto (lignes monotones)', lignes: 'Lignes', concentrique: 'Concentrique', zigzag: 'Zigzag', hilbert: 'Courbe de Hilbert', archimede: 'Cordes d’Archimède', spirale: 'Spirale octogramme' };
+const REMP = { '': 'Auto (selon la qualité)', grille: 'Grille', gyroide: 'Gyroïde', lignes: 'Lignes', cubique: 'Cubique', triangles: 'Triangles', trihexagone: 'Tri-hexagone', concentrique: 'Concentrique', zigzag: 'Zigzag', eclair: 'Éclair (rapide, décor)' };
+
 function rendreAnalyse(z) {
   const a = F.analyse, t = a.traits;
   const compat = a.machines.filter(x => x.compatible), autres = a.machines.filter(x => !x.compatible);
@@ -119,6 +122,12 @@ function rendreAnalyse(z) {
     ${htmlLancement(a.lancement)}
     <h3>Qualité</h3>
     <div class="imp2-qs">${Object.entries(a.qualites).map(([k, q]) => carteQualite(k, q)).join('')}</div>
+    <div class="imp2-ligne" style="flex-wrap:wrap;gap:12px">
+      ${[['motif_dessus', 'Motif du dessus', SURF], ['motif_dessous', 'Motif du dessous (face plateau)', SURF], ['motif', 'Remplissage', REMP]]
+        .map(([k, l, o]) => `<label>${l} <select data-mo="${k}">${Object.entries(o).map(([v, t]) => `<option value="${v}"${(F.reglages[k] || (k === 'motif' ? '' : 'auto')) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}
+      ${['hilbert', 'archimede', 'spirale'].some(x => [F.reglages.motif_dessus, F.reglages.motif_dessous].includes(x))
+        ? '<span class="mute">Hilbert / Archimède / spirale : faits par Bambu Studio / Orca (A1) ; la K2 (CuraEngine) les remplace par du concentrique.</span>' : ''}
+    </div>
     <div class="imp2-pied"><span class="mute" id="imp2-msg"></span><button class="primary" id="imp2-tr" ${F.imprimante && compat.length && !(a.qualites[F.qualite]?.pause_problemes || []).length ? '' : 'disabled'}>Trancher en ${esc(a.qualites[F.qualite]?.nom || '')}</button></div>
     <div id="imp2-suite"></div>`;
   z.querySelectorAll('[name=imp2-m]').forEach(i => i.onchange = () => { F.imprimante = i.value; analyser(z); });
@@ -127,6 +136,10 @@ function rendreAnalyse(z) {
   z.querySelector('#imp2-f').onchange = e => { F.fonction = e.target.value; analyser(z); };
   z.querySelectorAll('[data-lc]').forEach(c => c.onchange = () => { F.lanc = F.lanc || {}; F.lanc[c.dataset.lc] = c.checked; });
   z.querySelector('#imp2-tr').onclick = () => trancher(z);
+  z.querySelectorAll('[data-mo]').forEach(sel => sel.onchange = () => {
+    if (sel.value && sel.value !== 'auto') F.reglages[sel.dataset.mo] = sel.value; else delete F.reglages[sel.dataset.mo];
+    rendreAnalyse(z);
+  });
   z.querySelectorAll('[data-dist]').forEach(b => b.onclick = async () => {
     const m = (F.distantes || []).find(x => x.id === b.dataset.dist);
     if (!confirm(`Envoyer cette pièce sur ${m?.nom || 'la machine'} de l'autre atelier ?`)) return;
@@ -166,7 +179,7 @@ async function trancher(z) {
   const msg = z.querySelector('#imp2-msg'), suite = z.querySelector('#imp2-suite');
   z.querySelector('#imp2-tr').disabled = true;
   try {
-    const { job } = await api('/api/imprimer/trancher', { ...F.demande, fonction: F.fonction, imprimante: F.imprimante, qualite: F.qualite, bobines: F.bobines });
+    const { job } = await api('/api/imprimer/trancher', { ...F.demande, fonction: F.fonction, imprimante: F.imprimante, qualite: F.qualite, bobines: F.bobines, reglages: Object.keys(F.reglages).length ? F.reglages : undefined });
     const r = await attendreJob(job, msg);
     F.tranche = r;
     msg.textContent = '';
@@ -209,7 +222,7 @@ async function preparer(z, iid, job, fichier, opts = {}) {
 
 // ------------------------------------------------------------------ points d'entree
 export function imprimerPieces(demande, titre, qualite, imprimante) {
-  Object.assign(F, { demande, analyse: null, qualite: qualite || 'standard', imprimante: imprimante || demande?.imprimante || null, bobines: {}, fonction: 'deco', tranche: null, titre: (titre || '').replace(/^Imprimer ?/, '').replace(/[«»]/g, '').trim(), lanc: {}, distantes: [] });
+  Object.assign(F, { demande, analyse: null, qualite: qualite || 'standard', imprimante: imprimante || demande?.imprimante || null, bobines: {}, fonction: 'deco', tranche: null, titre: (titre || '').replace(/^Imprimer ?/, '').replace(/[«»]/g, '').trim(), lanc: {}, distantes: [], reglages: {} });
   analyser(fenetre(titre || 'Imprimer'));
 }
 

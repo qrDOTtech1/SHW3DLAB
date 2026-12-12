@@ -61,7 +61,17 @@ ORDRE = list(QUALITES)
 # bornes SURES : rien ne sort d'ici, ni les regles ni le modele appris
 BORNES = {"parois": (2, 6), "dessus": (3, 16), "dessous": (3, 14), "remplissage_pct": (5, 100),
           "vitesse_facteur": (0.4, 1.0), "bordure_mm": (0.0, 10.0), "supports": ("aucun", "arbre", "normal"),
-          "motif": ("grille", "gyroide", "lignes", "nid_abeille", "concentrique")}
+          "motif": ("grille", "gyroide", "lignes", "nid_abeille", "concentrique", "triangles", "trihexagone", "cubique",
+                    "eclair", "zigzag"),
+          # motifs des surfaces VISIBLES (dessus / dessous) : auto = choix de la qualite (lignes monotones)
+          "motif_dessus": ("auto", "lignes", "concentrique", "zigzag", "hilbert", "archimede", "spirale"),
+          "motif_dessous": ("auto", "lignes", "concentrique", "zigzag", "hilbert", "archimede", "spirale")}
+MOTIFS_SURFACE = {"auto": "Auto (lignes monotones)", "lignes": "Lignes", "concentrique": "Concentrique", "zigzag": "Zigzag",
+                  "hilbert": "Courbe de Hilbert", "archimede": "Cordes d'Archimède", "spirale": "Spirale octogramme"}
+MOTIFS_REMPLISSAGE = {"grille": "Grille", "gyroide": "Gyroïde", "lignes": "Lignes", "nid_abeille": "Cubique (nid d'abeille)",
+                      "concentrique": "Concentrique", "triangles": "Triangles", "trihexagone": "Tri-hexagone",
+                      "cubique": "Cubique", "eclair": "Éclair (rapide, décor)", "zigzag": "Zigzag"}
+SURFACE_CURA_SEUL = ("hilbert", "archimede", "spirale")    # CuraEngine (K2 SE) ne les a pas -> concentrique, et c'est dit
 
 
 def borner(r: dict) -> dict:
@@ -71,7 +81,7 @@ def borner(r: dict) -> dict:
             continue
         if isinstance(b[0], str):
             if r[k] not in b:
-                r[k] = b[0] if k == "supports" else "grille"
+                r[k] = b[0] if k in ("supports", "motif_dessus", "motif_dessous") else "grille"
         else:
             lo, hi = b
             v = float(r[k])
@@ -283,8 +293,14 @@ def quatre_qualites(traits, indices=None, fonction="deco", matiere="PLA", machin
 
 
 # ------------------------------------------------------------------ traductions vers les trancheurs
-_MOTIF_CURA = {"grille": "grid", "gyroide": "gyroid", "lignes": "lines", "nid_abeille": "cubic", "concentrique": "concentric"}
-_MOTIF_ORCA = {"grille": "grid", "gyroide": "gyroid", "lignes": "line", "nid_abeille": "honeycomb", "concentrique": "concentric"}
+_MOTIF_CURA = {"grille": "grid", "gyroide": "gyroid", "lignes": "lines", "nid_abeille": "cubic", "concentrique": "concentric",
+               "triangles": "triangles", "trihexagone": "trihexagon", "cubique": "cubic", "eclair": "lightning", "zigzag": "zigzag"}
+_MOTIF_ORCA = {"grille": "grid", "gyroide": "gyroid", "lignes": "line", "nid_abeille": "honeycomb", "concentrique": "concentric",
+               "triangles": "triangles", "trihexagone": "tri-hexagon", "cubique": "cubic", "eclair": "lightning", "zigzag": "zig-zag"}
+_SURF_CURA = {"lignes": "lines", "concentrique": "concentric", "zigzag": "zigzag", "hilbert": "concentric",
+              "archimede": "concentric", "spirale": "concentric"}
+_SURF_ORCA = {"lignes": "monotonicline", "concentrique": "concentric", "zigzag": "rectilinear", "hilbert": "hilbertcurve",
+              "archimede": "archimedeanchords", "spirale": "octagramspiral"}
 
 
 def vers_cura(r: dict) -> dict:
@@ -309,6 +325,23 @@ def vers_cura(r: dict) -> dict:
            "ironing_enabled": bool(r["lissage"]),
            "z_seam_type": {"aligne": "back", "cache": "sharpest_corner", "aleatoire": "random"}[r["joint"]]}
     out.update(_peau_cura(r, v, a))
+    # ACCROCHE de la 1re couche (carte Boutique du 12/12 : filament pas ecrase sur le plateau, bord releve en dome) :
+    # lignes plus larges et un peu plus de matiere a la 1re couche = ecrasement franc sur toute la surface
+    # SAUTS EN Z (meme carte : 2 117 levees de 0,4 mm PAR COUCHE dans la peau du centre, couches 11 a 15 -> sur la K2 le
+    # plateau descend / remonte sans arret, le fil ne se pose plus, dome) : levee seulement si la buse risque de toucher
+    # une piece deja imprimee, deplacements gardes DANS la piece (sans retraction) sauf au-dessus de la peau visible
+    out.update({"retraction_hop_only_when_collides": True, "retraction_combing": "noskin" if QUALITES[r["qualite"]].get("peau_soignee")
+                else "all", "retraction_combing_max_distance": 0, "travel_avoid_other_parts": True,
+                "retraction_min_travel": 1.5, "retraction_count_max": 30, "retraction_extrusion_window": 1.0})
+    soigne = bool(QUALITES[r["qualite"]].get("dessous_soigne"))
+    out.update({"initial_layer_line_width_factor": 120 if soigne else 110, "material_flow_layer_0": 106 if soigne else 103,
+                "cool_fan_speed_0": 0, "cool_fan_full_layer": max(out.get("cool_fan_full_layer", 3), 4)})
+    md, mb = r.get("motif_dessus", "auto"), r.get("motif_dessous", "auto")
+    if md not in (None, "auto"):
+        out.update({"roofing_pattern": _SURF_CURA[md], "top_bottom_pattern": _SURF_CURA[md],
+                    "roofing_monotonic": md == "lignes", "skin_monotonic": md == "lignes"})
+    if mb not in (None, "auto"):
+        out.update({"top_bottom_pattern_0": _SURF_CURA[mb]})
     return out
 
 
@@ -370,6 +403,16 @@ def vers_orca(r: dict) -> dict:
 
 
 def _peau_orca(r: dict, v: float) -> dict:
+    o = _peau_orca_base(r, v)
+    md, mb = r.get("motif_dessus", "auto"), r.get("motif_dessous", "auto")
+    if md not in (None, "auto"):
+        o["top_surface_pattern"] = _SURF_ORCA[md]
+    if mb not in (None, "auto"):
+        o["bottom_surface_pattern"] = _SURF_ORCA[mb]
+    return o
+
+
+def _peau_orca_base(r: dict, v: float) -> dict:
     """Meme soin de peau pour Bambu Studio / OrcaSlicer (A1) : epaisseurs en mm, monotone, dessus lent, lissage."""
     q = QUALITES[r["qualite"]]
     h = float(r["couche_mm"])
@@ -386,7 +429,7 @@ def _peau_orca(r: dict, v: float) -> dict:
         o.update({"ironing_flow": "12%" if fin else "10%", "ironing_spacing": "0.08" if fin else "0.1",
                   "ironing_speed": "22" if fin else "30", "ironing_inset": "0.3"})
     if q.get("dessous_soigne"):
-        o.update({"initial_layer_speed": "30", "initial_layer_infill_speed": "40"})
+        o.update({"initial_layer_speed": "30", "initial_layer_infill_speed": "40", "initial_layer_line_width": "0.5"})
     if r["qualite"] == "vitrine":
         o.update({"outer_wall_speed": str(round(min(v * 0.5, 40))), "outer_wall_acceleration": "1500",
                   "wall_sequence": "outer wall/inner wall", "seam_gap": "10%", "wipe_on_loops": "1"})
