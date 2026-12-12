@@ -151,6 +151,19 @@ def params_moteur(cn, mo, d: dict) -> dict:
         q["face_plateau"] = 1
     if d.get("sans_nfc"):                            # version QR seul (moins chere) : pas de puce posee, pas de pause,
         q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
+    if d.get("bi_tag") and objet in ("carte", "porte_cle") and not d.get("sans_nfc"):   # gamme Bi Tag : 2 puces, un lien par face
+        q.update(nfc_mode="double", icone="les_deux", icone_pos="pastille",
+                 lien_verso=str(d.get("lien_verso") or ""), appel=str(d.get("appel_recto") or "Mon contact")[:40],
+                 appel_verso=str(d.get("appel_verso") or "Laissez un avis")[:40])
+        if objet == "porte_cle":            # petite surface : chaque face = l'icone sans contact + sa phrase (modele recto_verso)
+            q.update(texte_lignes=0, icone_taille=20)
+            if not d.get("logo_image_local"):
+                q["logo"] = "aucun"
+        else:                               # carte : pastille a droite (icone + phrase), textes a gauche, logo en haut a gauche
+            q.update(nfc_x=20.0, icone_taille=18, texte_pos="g", texte_align="gauche", texte_face="recto",
+                     logo_face="recto", logo_pos="hg", logo_taille=min(float(q.get("logo_taille") or 14), 14.0), cadre="aucun")
+            if not d.get("logo_image_local"):   # le picto du modele toucherait le nom : la puce sert de signe
+                q["logo"] = "aucun"
     if objet in ("carte", "support"):
         fmt = d.get("format")
         if fmt and fmt != "eu" and fmt in cn.FORMATS:
