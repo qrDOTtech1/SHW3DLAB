@@ -155,7 +155,14 @@ async function analyser(z) {
   z.querySelector('#imp2-msg')?.replaceChildren('Analyse…');
   if (!F.analyse) z.innerHTML = '<p class="mute">Mesure de la pièce, machines compatibles…</p>';
   try {
-    F.analyse = await api('/api/imprimer/analyser', { ...F.demande, fonction: F.fonction, imprimante: F.imprimante, bobines: F.bobines });
+    const corps = { ...F.demande, fonction: F.fonction, imprimante: F.imprimante, bobines: F.bobines };
+    F.analyse = await api('/api/imprimer/analyser', { ...corps, rapide: true });   // la fenetre s'ouvre tout de suite
+    const jeton = F.jetonAnalyse = (F.jetonAnalyse || 0) + 1;
+    api('/api/imprimer/analyser', corps).then(a => {        // puis temps / grammes du VRAI tranchage de chaque qualite
+      if (jeton !== F.jetonAnalyse || !F.analyse || !z.isConnected) return;
+      for (const [k, x] of Object.entries(a.qualites || {})) if (F.analyse.qualites?.[k]) F.analyse.qualites[k].estimation = x.estimation;
+      rendreAnalyse(z);
+    }).catch(() => {});
     try {                                                  // machines publiees par l'AUTRE poste (file partagee)
       const v = await api('/api/file/vue');
       F.distantes = (v.machines || []).filter(m => m.poste !== v.poste);

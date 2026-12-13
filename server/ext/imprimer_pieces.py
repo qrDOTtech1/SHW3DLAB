@@ -50,6 +50,7 @@ class Demande(BaseModel):
     reglages: dict | None = None            # surcharges de l'utilisateur (bornees)
     bobines: dict | None = None             # nom d'objet ou index -> id de bobine (couleur choisie dans le stock)
     couleurs_hauteur: dict | None = None    # nom d'objet ou index -> id de bobine de la couleur 2 (changement a une hauteur)
+    rapide: bool = False                    # fenetre Imprimer : s'ouvrir tout de suite (estimations), vrais chiffres ensuite
 
 
 class Retour(BaseModel):
@@ -449,8 +450,9 @@ def monter(app, ctx):
         lo, hi = m.bounds
         vol = reg.MODELES[modele_id]["volume_mm"]
         m.apply_translation([vol[0] / 2 - (lo[0] + hi[0]) / 2, vol[1] / 2 - (lo[1] + hi[1]) / 2, -lo[2]])
-        with tempfile.TemporaryDirectory(prefix="shw_est_") as tmp:
-            for k, x in q.items():
+        from concurrent.futures import ThreadPoolExecutor
+
+        def une(k, x, tmp):
                 try:
                     res = T.trancher(modele_id, x["reglages"], [(m, 1, "piece")], Path(tmp) / k, [matiere], timeout=120)
                     st = res.get("stats") or {}
@@ -468,6 +470,11 @@ def monter(app, ctx):
                         e["methode"] = "tranchage"
                 except Exception as err:
                     x["estimation"]["methode_note"] = f"estimation a priori (tranchage d'essai impossible : {err})"
+
+        # toutes les qualites tranchees EN MEME TEMPS (un processus Orca chacune) : la fenetre s'ouvre en ~1 tranchage
+        with tempfile.TemporaryDirectory(prefix="shw_est_") as tmp, ThreadPoolExecutor(max(1, len(q))) as ex:
+            for f in [ex.submit(une, k, x, tmp) for k, x in q.items()]:
+                f.result()
 
     def appel(fn):
         try:
@@ -536,7 +543,7 @@ def monter(app, ctx):
                             x["regeneree"] = True
                     pl = plan_pauses(pz, x["reglages"], mid)
                     x["pauses"], x["pause_problemes"] = pl["pauses"], pl["problemes"]
-            if mid:                                          # vrais chiffres : un tranchage par qualite (< 1 s pour une
+            if mid and not d.rapide:                         # vrais chiffres : un tranchage par qualite (< 1 s pour une
                 reel_qualites(q, mid, tout, mats[0], float(b0.get("prix_kg", 20.0)), couts)   # petite piece), pas a priori
             stock_l = [{"id": b["id"], "nom": b.get("nom"), "matiere": b.get("matiere"), "couleur": b.get("couleur"),
                         "restant_g": b.get("restant_g")} for b in bob.values()]
