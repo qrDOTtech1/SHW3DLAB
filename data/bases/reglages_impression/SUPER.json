@@ -565,10 +565,16 @@
 },
 "temps_tranche_s": 4215,
 "fichier": "Carte-NFC-Steven-Franco_SHW-S-0015_plate_1.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "59e7fdf9c4fa",
+"photo": null,
+"issue": "arretee",
+"date": 1797132686.6608233
+}
 }
 ],
-"date": 1797130711.0612583,
+"date": 1797132686.6608233,
 "poste": "SUPER",
 "version": 1
 }
