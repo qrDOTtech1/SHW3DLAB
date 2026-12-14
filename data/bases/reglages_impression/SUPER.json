@@ -708,9 +708,72 @@
 "issue": "terminee",
 "date": 1797230585.0128946
 }
+},
+{
+"id": "74de7a698005",
+"lance": 1797274520.159047,
+"poste": "SUPER",
+"modele": "creality_k2se",
+"imprimante": "k2se",
+"qualite": "boutique",
+"fonction": "deco",
+"source": "regles",
+"reglages": {
+"qualite": "boutique",
+"couche_mm": 0.12,
+"parois": 3,
+"dessus": 10,
+"dessous": 7,
+"remplissage_pct": 100,
+"motif": "lignes",
+"supports": "aucun",
+"bordure_mm": 0.0,
+"vitesse_facteur": 0.7,
+"premiere_couche_lente": true,
+"lissage": true,
+"lissage_toutes": false,
+"joint": "cache",
+"matiere": "PLA+",
+"dessus_mm": 1.2,
+"dessous_mm": 0.84,
+"motif_dessus": "concentrique",
+"motif_dessous": "concentrique"
+},
+"traits": {
+"dimensions_mm": [
+85.0,
+55.0,
+2.36
+],
+"hauteur_mm": 2.36,
+"volume_cm3": 9.27,
+"surface_cm2": 122.82,
+"surface_plateau_cm2": 46.3,
+"contact_pct": 99.0,
+"elancement": 0.03,
+"surplombs_cm2": 10.21,
+"surplombs_pct": 8.3,
+"ponts_cm2": 10.21,
+"epaisseur_min_mm": 0.35,
+"parois_fines_pct": 26.8,
+"petits_details_pct": 85.6,
+"corps": 33,
+"etanche": true,
+"triangles": 29700
+},
+"estimation": {
+"temps_s": 1832,
+"grammes": 11.5,
+"cout_eur": 0.33,
+"couches": 19,
+"methode": "estimation"
+},
+"temps_tranche_s": 3740,
+"fichier": "Carte-NFC-Steven-Franco_SHW-S-0022_plate_1.gcode",
+"retour": null
 }
 ],
-"date": 1797230585.0128946,
+"date": 1797274520.159047,
 "poste": "SUPER",
 "version": 1
 }
