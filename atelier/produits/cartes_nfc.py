@@ -125,14 +125,18 @@ COUCHES = (0.08, 0.12, 0.16, 0.2, 0.24, 0.28)          # Vitrine, Fine, -, Stand
 EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches de 0.2)
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
-CAP_MIN = 3.6                # capitales des lignes secondaires : jamais moins (retour d'impression : 3 mm pas assez net)
-CAP_NOM_MIN = 5.0            # capitales du nom : jamais moins
+CAP_MIN = 4.0                # capitales des lignes secondaires : jamais moins (retours d'impression : 3 puis 3,6 mm pas assez nets)
+CAP_NOM_MIN = 5.5            # capitales du nom : jamais moins (une taille au-dessus apres retour d'impression du 14/12)
 CAP_VERSO_MIN = 4.5          # tout texte du verso (grave contre le plateau, moins net) : jamais moins
 EP_VERSO = 0.6               # profondeur mini d'une gravure du verso (lisible au doigt et a l'oeil)
 ICONE_MIN = 16.0             # symbole « sans contact » : jamais plus petit
 LOGO_MIN = {"picto": 12.0, "monogramme": 16.0, "shwork": 36.0, "shw3dlab": 44.0, "shw3dlab_v": 28.0, "image": 14.0}
 POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5, "constantia_gras": 6.0,
-              "cambria_gras": 5.0, "lobster": 4.5, "gabriola": 6.0, "script": 5.0, "manuscrite": 5.0}
+              "cambria_gras": 5.0, "lobster": 4.5, "gabriola": 6.0, "script": 5.0, "manuscrite": 5.0,
+              # polices serrees : en dessous, les creux (a, e, R...) se bouchent au nettoyage buse 0,4 (mesure 14/12 :
+              # Impact +9 % de matiere a 5 mm, +1 % a 6 mm)
+              "impact": 6.0, "bangers": 7.0, "chewy": 6.0, "pacifico": 6.0, "titan": 5.0, "bebas": 5.0,
+              "luckiest": 5.0, "marker": 5.0, "comic_gras": 4.5}
 # polices a traits fins (empattements, calligraphie) : capitales mini pour qu'aucun trait ne disparaisse (mesure)
 ANGLE_MIN = 6.0              # inclinaison mini des cartes dans le support : elles s'appuient toujours sur le dossier
 
@@ -449,6 +453,19 @@ def _propre(g, r=0.2, aire_min=0.3):
     return _poly(g.simplify(0.01))           # 10 microns : 7 fois moins de sommets, rien de visible avec une buse de 0.4
 
 
+def _epaissir(g, trait=0.5, gain=0.08):
+    """Epaissit seulement les traits plus fins que `trait` (courbe du S, deliés) de `gain` mm de chaque cote :
+    ils tiennent sur la couche de finition, sans boucher les creux ni grossir le reste de la lettre."""
+    g = _poly(g)
+    if g.is_empty:
+        return g
+    ouvert = g.buffer(-trait / 2, 4).buffer(trait / 2, 4)
+    fins = g.difference(ouvert)
+    if fins.is_empty or fins.area < 1e-4:
+        return g
+    return _poly(unary_union([g, fins.buffer(gain, 4).intersection(g.buffer(gain, 4))]))
+
+
 def _prisme(poly, z0, z1):
     poly = _poly(poly)
     if poly.is_empty or z1 - z0 <= 1e-6:
@@ -537,7 +554,7 @@ def _ligne(texte, police, h_cap):
         return Polygon()
     k = h_cap / _capitale(chemin)
     u = affinity.scale(unary_union(formes).buffer(0), k, k, origin=(0, 0))
-    net = _propre(u, 0.2, 0.05)
+    net = _epaissir(_propre(u, 0.2, 0.05))
     _PERTE[(texte, police, h_cap)] = 1.0 - net.area / u.area if u.area > 0 else 0.0
     return net
 

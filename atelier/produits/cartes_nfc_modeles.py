@@ -24,10 +24,10 @@ ORANGE_SHW = ["Orange SHWork", "#ff6410"]
 MODELES = {
     "avocat": _m(
         "Avocat · Notaire", "Classique et sobre : balance, serif, double filet, guilloché au verso.", [NOIR, OR],
-        {"nom": "Me Claire Duval", "ligne2": "Avocate au Barreau de Lyon", "ligne3": "04 78 00 00 00"},
+        {"nom": "Me Claire Duval", "ligne2": "Avocate · Barreau de Lyon", "ligne3": "04 78 00 00 00"},
         {"police": "georgia_gras", "police2": "segoe_gras", "texte_lignes": 3, "texte_pos": "b", "texte_align": "centre",
          "texte_taille": 4.2, "texte_ratio": 0.55, "texte_filet": 1, "texte_dy": 2.0, "texte_rendu": "relief",
-         "logo": "picto", "logo_picto": "balance", "logo_pos": "h", "logo_taille": 12, "logo_rendu": "relief",
+         "logo": "picto", "logo_picto": "balance", "logo_pos": "h", "logo_taille": 10.5, "logo_rendu": "relief",
          "logo_dy": -1.0, "cadre": "double", "cadre_largeur": 0.8, "couleurs": "details", "bord": "chanfrein",
          "motif": "guilloche", "motif_face": "verso", "motif_zone": "fond", "motif_rendu": "grave",
          "icone": "verso", "icone_pos": "pastille", "qr": 0},
@@ -72,7 +72,7 @@ MODELES = {
          "logo_taille": 13, "logo_dy": -2.0, "cadre": "coins", "cadre_largeur": 1.0, "couleurs": "details",
          "motif": "art_deco", "motif_face": "verso", "motif_rendu": "grave", "icone": "verso", "icone_pos": "pastille"},
         {"forme": "medaille", "largeur": 52, "hauteur": 52, "logo": "picto", "logo_picto": "ciseaux", "logo_face": "recto", "logo_pos": "c",
-         "logo_taille": 20, "texte_lignes": 1, "texte_face": "verso", "texte_rendu": "grave", "police": "georgia_italique",
+         "logo_taille": 20, "texte_lignes": 1, "texte_face": "verso", "texte_rendu": "grave", "police": "segoe_gras",   # nom grave au verso d'un petit porte-cle : serif trop large a 6 mm
          "couleurs": "details"},
         {"police": "georgia_italique", "police2": "segoe_gras", "logo": "picto", "logo_picto": "ciseaux", "logo_pos": "g",
          "texte_pos": "d", "texte_align": "centre", "cadre": "coins", "couleurs": "details"}),
@@ -159,12 +159,12 @@ MODELES = {
         [BLANC, ["Vert sauge", "#7d9a6f"]],
         {"nom": "Rose & Sauge", "ligne2": "Artisan fleuriste", "ligne3": "06 00 00 00 00"},
         {"police": "georgia_italique", "police2": "candara_gras", "texte_lignes": 3, "texte_pos": "c",
-         "texte_align": "centre", "texte_taille": 5.2, "texte_ratio": 0.5, "texte_dy": -4.0, "logo": "picto",
+         "texte_align": "centre", "texte_taille": 5.2, "texte_ratio": 0.5, "texte_dy": -6.0, "logo": "picto",
          "logo_picto": "fleur", "logo_pos": "h", "logo_taille": 12, "logo_dy": -3.0, "motif": "marbre",
          "motif_zone": "pourtour", "motif_rendu": "relief", "couleurs": "details", "bord": "arrondi", "coins": 5,
          "icone": "verso", "icone_pos": "pastille"},
         {"forme": "goutte", "logo": "picto", "logo_picto": "feuille", "logo_face": "recto", "logo_pos": "c",
-         "logo_taille": 18, "texte_lignes": 1, "texte_face": "verso", "texte_rendu": "grave", "police": "georgia_italique",
+         "logo_taille": 18, "texte_lignes": 1, "texte_face": "verso", "texte_rendu": "grave", "police": "segoe_gras",   # nom grave au verso d'un petit porte-cle : serif trop large a 6 mm
          "couleurs": "details"},
         {"police": "georgia_italique", "police2": "candara_gras", "logo": "picto", "logo_picto": "fleur", "logo_pos": "g",
          "texte_pos": "d", "texte_align": "centre", "couleurs": "details"}),
@@ -185,7 +185,7 @@ MODELES = {
         "Boutique · Commerce", "Accueillant : sac, bandeau rayé en haut, nom centré.", [BLANC, ["Corail", "#ff6f61"]],
         {"nom": "La Petite Boutique", "ligne2": "Mode · Cadeaux", "ligne3": "06 00 00 00 00"},
         {"police": "righteous", "police2": "candara_gras", "texte_lignes": 3, "texte_pos": "c", "texte_align": "centre",
-         "texte_taille": 5.0, "texte_dy": -8.0, "logo": "picto", "logo_picto": "sac", "logo_pos": "c", "logo_dy": 9.5,
+         "texte_taille": 5.0, "texte_dy": -10.0, "logo": "picto", "logo_picto": "sac", "logo_pos": "c", "logo_dy": 9.5,
          "logo_taille": 9, "bande": "haut", "bande_taille": 9, "motif": "rayures", "motif_zone": "bande",
          "motif_rendu": "grave", "couleurs": "hauteur", "bord": "arrondi", "coins": 4, "icone": "verso",
          "icone_pos": "pastille"},
@@ -226,7 +226,7 @@ def _outil_carte(outil, picto, police, extra=None):
 MODELES["outil_aimant"] = _m(
     "Carte-aimant (frigo) · plombier, dépannage", "4 aimants noyés : le client la colle sur son frigo, elle y reste des années.",
     [BLANC, ["Bleu", "#1f6feb"]], {"nom": "Durand Plomberie", "ligne2": "Dépannage 7j/7", "ligne3": "06 00 00 00 00"},
-    _outil_carte("aimant", "goutte", "segoe_gras", {"texte_pos": "g", "logo_pos": "d", "logo_taille": 16}), {}, {})
+    _outil_carte("aimant", "goutte", "segoe_gras", {"texte_pos": "bg", "logo_pos": "d", "logo_taille": 12.5}), {}, {})
 MODELES["outil_peigne"] = _m(
     "Carte-peigne · coiffeur, barbier", "Le bas de la carte est un vrai peigne : le client la garde dans sa poche.",
     [NOIR, OR], {"nom": "Atelier Léa", "ligne2": "Coiffure · Barbier", "ligne3": "06 00 00 00 00"},
@@ -234,11 +234,11 @@ MODELES["outil_peigne"] = _m(
 MODELES["outil_regle"] = _m(
     "Carte-règle · bâtiment, architecte", "Règle graduée de 7 cm sur le bord du haut : la carte qu'on sort sur le chantier.",
     [["Jaune chantier", "#f5c400"], NOIR], {"nom": "Durand Rénovation", "ligne2": "Menuiserie", "ligne3": "06 00 00 00 00"},
-    _outil_carte("regle", "equerre", "segoe_gras"), {}, {})
+    _outil_carte("regle", "equerre", "segoe_gras", {"logo": "aucun"}), {}, {})   # la regle sert de signe : pas de picto (place du texte agrandi)
 MODELES["outil_jauge"] = _m(
     "Carte-jauge · garage, mécanique", "Trous de contrôle Ø3 à Ø10 : vis, forets, axes, dans la boîte à outils.",
     [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "Mécanique", "ligne3": "05 00 00 00 00"},
-    _outil_carte("jauge", "garage", "segoe_gras", {"nfc_modele": "rond20", "nfc_taille": 20.0, "appel": "Scannez-moi"}), {}, {})
+    _outil_carte("jauge", "garage", "segoe_gras", {"interligne": 0.3, "nfc_modele": "rond20", "nfc_taille": 20.0, "appel": "Scannez-moi"}), {}, {})
 
 MODELES["outil_pied"] = _m(
     "Carte pied à coulisse · garage, mécanique", "Un vrai pied à coulisse 0-45 mm au 1/10, curseur imprimé en place.",
