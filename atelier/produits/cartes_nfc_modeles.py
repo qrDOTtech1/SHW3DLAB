@@ -240,6 +240,13 @@ MODELES["outil_jauge"] = _m(
     [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "Mécanique", "ligne3": "05 00 00 00 00"},
     _outil_carte("jauge", "garage", "segoe_gras", {"interligne": 0.3, "nfc_modele": "rond20", "nfc_taille": 20.0, "appel": "Scannez-moi"}), {}, {})
 
+MODELES["essai"] = _m(
+    "Carte d'essai · réglages de l'imprimante", "Tailles, espacements, polices, traits fins, gravé : imprimée comme une "
+    "carte client, elle montre les plus petits détails qui sortent propres.",
+    [NOIR, ["Blanc", "#f4f2ee"]], {"nom": "", "ligne2": "", "ligne3": "06 00 00 00 00"},
+    {"outil": "essai", "logo": "aucun", "texte_lignes": 0, "icone": "verso", "icone_pos": "pastille", "appel": "Essai",
+     "couleurs": "details", "bord": "droit", "coins": 3.0, "cadre": "aucun", "motif": "aucun", "qr": 0}, {}, {})
+
 MODELES["outil_pied"] = _m(
     "Carte pied à coulisse · garage, mécanique", "Un vrai pied à coulisse 0-45 mm au 1/10, curseur imprimé en place.",
     [["Gris anthracite", "#3a3d42"], ["Orange", "#f26b1d"]], {"nom": "Garage Lefèvre", "ligne2": "05 00 00 00 00", "ligne3": ""},

@@ -103,7 +103,8 @@ BORDS = {"droit": "Droit", "chanfrein": "Chanfreiné", "arrondi": "Arrondi"}
 OUTILS = {"aucun": "Aucun", "aimant": "Aimants : la carte tient sur le frigo", "peigne": "Peigne (bord du bas)",
           "regle": "Règle graduée (bord du haut)", "jauge": "Jauge de diamètres (vis, forets)",
           "pied": "Pied à coulisse 0-45 mm (curseur imprimé en place)",
-          "denudeur": "Dénudeur 1,5 à 6 mm² (lame de cutter noyée)"}
+          "denudeur": "Dénudeur 1,5 à 6 mm² (lame de cutter noyée)",
+          "essai": "Carte d'essai : tailles, espacements, polices, traits fins (réglages de l'imprimante)"}
 # fils rigides H07V-U : (section, diametre du cuivre, diametre isolant) en mm
 FILS = ((1.5, 1.38, 3.0), (2.5, 1.78, 3.6), (4.0, 2.26, 4.2), (6.0, 2.76, 4.8))
 JAUGE = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
@@ -1771,6 +1772,50 @@ def _pied_3d(P, e):
     return _union(enl), cur
 
 
+def _mire_essai(W, H):
+    """Mire de la carte d'essai (recto) -> {"relief": poly, "graver": poly}.
+    Ligne 1-2 : « S06 » en 4 / 4,5 / 5 mm, espacement actuel puis double ; ligne 3 : polices du nom (5,5 et 6 mm) ;
+    ligne 4 : traits de 0,4 a 1 mm + picto a angles vifs ; ligne 5 : la meme mesure en GRAVE (finition lisse).
+    Chaque bloc porte sa taille : on lit directement la plus petite qui sort propre."""
+    global ESPACE_LETTRES
+    rel, grv, x0, ys = [], [], -W / 2 + 3.5, [H / 2 - 4.0 - i * 10.0 for i in range(5)]
+
+    def poser(g, x, y_haut, liste):
+        b = g.bounds
+        liste.append(affinity.translate(g, x - b[0], y_haut - b[3]))
+        return x + (b[2] - b[0])
+
+    base = ESPACE_LETTRES
+    for ligne, esp in ((0, base), (1, (base[0] * 2, base[1] * 2))):
+        ESPACE_LETTRES = esp
+        x = x0
+        for h in (4.0, 4.5, 5.0):                       # ligne 2 = memes blocs, espacement double
+            x = poser(_ligne_brute(f"{_fr(h, None)}S06", "verdana_gras", h), x, ys[ligne], rel) + 3.4
+    ESPACE_LETTRES = base
+    x = x0
+    for pol, h in (("impact", 6.0), ("bebas", 5.5), ("georgia_gras", 6.0), ("segoe_gras", 5.5)):
+        x = poser(_ligne_brute("Sas", pol, h), x, ys[2], rel) + 3.0
+    x = x0
+    for e in (0.4, 0.5, 0.6, 0.8, 1.0):                 # traits verticaux : le plus fin qui sort entier = limite de la buse
+        rel.append(sbox(x, ys[3] - 6.0, x + e, ys[3]))
+        x += e + 2.4
+    x = poser(_ligne_brute("0,4-1", "verdana_gras", 4.0), x + 0.6, ys[3], rel) + 3.0
+    from atelier.produits import pictos as PIC
+    pic = PIC.picto("casque")
+    b = pic.bounds
+    k = 7.0 / max(b[2] - b[0], b[3] - b[1])
+    poser(_arrondir(_propre(affinity.scale(pic, k, k, origin=(0, 0)), 0.2, 0.08)), x, ys[3] + 0.5, rel)
+    x = x0
+    for h in (4.0, 4.5, 5.0):
+        x = poser(_ligne_brute(f"{_fr(h, None)}S06", "verdana_gras", h), x, ys[4], grv) + 3.4
+    return {"relief": unary_union(rel), "graver": unary_union(grv)}
+
+
+def _ligne_brute(texte, police, h_cap):
+    """Comme _ligne, sans cache (la mire fait varier l'espacement des lettres)."""
+    return _ligne.__wrapped__(texte, police, h_cap)
+
+
 def _outil(q, W, H, trous, exclu):
     """Carte-outil : ajoute ses trous (peigne, jauge) et ses zones interdites au decor ; renvoie ce qu'il faut graver
     (regle, chiffres de la jauge) et les logements d'aimants. Toujours hors de la zone de la pastille."""
@@ -1845,6 +1890,8 @@ def _outil(q, W, H, trous, exclu):
         tb = t.bounds
         num.append(affinity.translate(t, xs - 6.5 - tb[2], yb + 4.8 + 2.2 - tb[1]))
         out.update(graver=unary_union(num), lame=lame, lame_long=round(3 * 10.5 + 8.8, 1), garder=True)
+    elif o == "essai":                                 # carte d'essai : imprimee comme une carte client, revele les reglages
+        out.update(_mire_essai(W, H), garder=True)     # pas de zone interdite : la pastille reste noyee sous la mire
     elif o == "aimant":                                # 4 aimants noyes dans les coins, du cote du verso (contre le frigo)
         r = q["aimant_d"] / 2 + 0.15
         dx, dy = W / 2 - r - 4.5, H / 2 - r - 4.5
@@ -2012,6 +2059,11 @@ def construire(q):
     faces = _faces(q, pl)
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
     ot = pl.get("outil") or {}
+    if ot.get("relief") is not None and not ot["relief"].is_empty:        # carte d'essai : la mire en relief
+        g = _propre(ot["relief"].intersection(pl["plat"]), 0.1, 0.05)
+        grave = q.get("finition") == "grave"          # carte lisse : la mire est gravee comme tout le reste
+        els.append(Element("outil", "recto", g, "grave" if grave else "relief", q["couleurs"] == "details",
+                           max(q["gravure"], 0.6) if grave else max(q["relief"], 0.4)))
     if ot.get("graver") is not None and not ot["graver"].is_empty:
         g = _propre(ot["graver"].intersection(pl["plat"]), 0.1, 0.05)
         els.append(Element("outil", "recto", g, "grave", q["couleurs"] == "details", max(q["gravure"], 0.6)))
