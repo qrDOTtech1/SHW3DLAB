@@ -12,15 +12,15 @@
 245
 ],
 "vitesse": 1.0,
-"disponibilite": "connexion coupée",
-"phrase": "connexion coupée sur son poste",
-"maj": 1797336553.3228018
+"disponibilite": "libre",
+"phrase": "Prête (dernière impression terminée)",
+"maj": 1797336973.5654473
 }
 ],
 "pieces": [],
 "prises": [],
-"machines_maj": 1797336553.3228018,
-"date": 1797336553.3228018,
+"machines_maj": 1797336973.5654473,
+"date": 1797336973.5654473,
 "poste": "SUPER",
 "version": 1
 }
