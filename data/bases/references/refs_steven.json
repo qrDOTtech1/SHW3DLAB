@@ -1,6 +1,6 @@
 {
  "atelier": "steven",
- "compteur": 23,
+ "compteur": 24,
  "refs": {
   "SHW-S-0001": {
    "reference": "SHW-S-0001",
@@ -276,6 +276,18 @@
    "job": "0fb5729122",
    "date": 1797276363.202123,
    "maj": 1797276363.202123,
+   "atelier": "steven"
+  },
+  "SHW-S-0024": {
+   "reference": "SHW-S-0024",
+   "produit": "carte_nfc",
+   "perso": "",
+   "client": "",
+   "entreprise": "",
+   "source": "job:bf3fd3b0e7",
+   "job": "bf3fd3b0e7",
+   "date": 1797336792.9846063,
+   "maj": 1797336792.9846063,
    "atelier": "steven"
   }
  },
