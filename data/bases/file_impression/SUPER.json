@@ -13,14 +13,14 @@
 ],
 "vitesse": 1.0,
 "disponibilite": "occupee",
-"phrase": "Traitement en cours",
-"maj": 1797337483.3220375
+"phrase": "Impression en cours",
+"maj": 1797337513.3377957
 }
 ],
 "pieces": [],
 "prises": [],
-"machines_maj": 1797337483.3220375,
-"date": 1797337483.3220375,
+"machines_maj": 1797337513.3377957,
+"date": 1797337513.3377957,
 "poste": "SUPER",
 "version": 1
 }
