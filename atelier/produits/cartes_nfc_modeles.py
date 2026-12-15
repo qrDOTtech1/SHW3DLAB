@@ -28,7 +28,7 @@ MODELES = {
         {"police": "georgia_gras", "police2": "segoe_gras", "texte_lignes": 3, "texte_pos": "b", "texte_align": "centre",
          "texte_taille": 4.2, "texte_ratio": 0.55, "texte_filet": 1, "texte_dy": 2.0, "texte_rendu": "relief",
          "logo": "picto", "logo_picto": "balance", "logo_pos": "h", "logo_taille": 10.5, "logo_rendu": "relief",
-         "logo_dy": -1.0, "cadre": "filet", "cadre_largeur": 0.8,   # filet simple : place des textes agrandis (15/12) "couleurs": "details", "bord": "chanfrein",
+         "logo_dy": -1.0, "cadre": "filet", "cadre_largeur": 0.8, "couleurs": "details", "bord": "chanfrein",   # filet simple (15/12)
          "motif": "guilloche", "motif_face": "verso", "motif_zone": "fond", "motif_rendu": "grave",
          "icone": "verso", "icone_pos": "pastille", "qr": 0},
         {"forme": "ovale", "largeur": 80, "hauteur": 44, "logo": "picto", "logo_picto": "balance", "logo_face": "recto",
