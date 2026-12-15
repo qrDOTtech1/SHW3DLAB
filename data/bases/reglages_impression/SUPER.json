@@ -948,10 +948,16 @@
 },
 "temps_tranche_s": 4024,
 "fichier": "Carte-NFC_SHW-S-0030_plate_1.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "fe9942eaed77",
+"photo": null,
+"issue": "terminee",
+"date": 1797344455.369273
+}
 }
 ],
-"date": 1797337483.493398,
+"date": 1797344455.369273,
 "poste": "SUPER",
 "version": 1
 }
