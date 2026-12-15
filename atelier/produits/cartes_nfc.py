@@ -126,7 +126,11 @@ EP_MIN = 0.4                 # aucune epaisseur imprimee en dessous (2 couches d
 PIED = 0.15                  # 1re couche en retrait : pas de « pied d'elephant » sur le contour
 CARTON = 0.40                # epaisseur d'une carte en carton de 350 g/m2 (mm)
 CAP_MIN = 4.0                # capitales des lignes secondaires : jamais moins (retours d'impression : 3 puis 3,6 mm pas assez nets)
-CAP_NOM_MIN = 5.5            # capitales du nom : jamais moins (une taille au-dessus apres retour d'impression du 14/12)
+CAP_NOM_MIN = 5.5            # capitales du nom : jamais moins (retour d'impression 14/12)
+CAP_CARTE = (5.5, 4.5)       # carte de visite (85 mm) : lignes (telephone...) une taille au-dessus (retour du 15/12) ;
+                             # porte-cles et supports, plus petits, gardent CAP_NOM_MIN / CAP_MIN
+ESPACE_LETTRES = (0.05, 0.05)  # espace ajoute entre les lettres = 0,05 mm + 5 % des capitales (15/12 : chiffres colles)
+ARRONDI = 0.15               # coins vifs arrondis (lettres, logos) : la buse ne deborde plus dans les angles (15/12)
 CAP_VERSO_MIN = 4.5          # tout texte du verso (grave contre le plateau, moins net) : jamais moins
 EP_VERSO = 0.6               # profondeur mini d'une gravure du verso (lisible au doigt et a l'oeil)
 ICONE_MIN = 16.0             # symbole « sans contact » : jamais plus petit
@@ -453,6 +457,17 @@ def _propre(g, r=0.2, aire_min=0.3):
     return _poly(g.simplify(0.01))           # 10 microns : 7 fois moins de sommets, rien de visible avec une buse de 0.4
 
 
+def _arrondir(g, r=None):
+    """Arrondit les coins vifs saillants de r mm (ouverture) : la buse ne deborde plus en tournant dans les angles.
+    Sans effet sur les traits (deja >= 0,4 mm apres _propre) ni sur les creux."""
+    r = ARRONDI if r is None else r
+    g = _poly(g)
+    if g.is_empty or r <= 0:
+        return g
+    o = _poly(g.buffer(-r, 2).buffer(r, 2).simplify(0.02))        # 2 segments par quart : arrondi suffisant, maillage leger
+    return o if not o.is_empty and o.area > 0.9 * g.area else g
+
+
 def _epaissir(g, trait=0.5, gain=0.08):
     """Epaissit seulement les traits plus fins que `trait` (courbe du S, deliés) de `gain` mm de chaque cote :
     ils tiennent sur la couche de finition, sans boucher les creux ni grossir le reste de la lettre."""
@@ -463,7 +478,7 @@ def _epaissir(g, trait=0.5, gain=0.08):
     fins = g.difference(ouvert)
     if fins.is_empty or fins.area < 1e-4:
         return g
-    return _poly(unary_union([g, fins.buffer(gain, 4).intersection(g.buffer(gain, 4))]))
+    return _poly(unary_union([g, fins.buffer(gain, 2).intersection(g.buffer(gain, 2))]).simplify(0.02))
 
 
 def _prisme(poly, z0, z1):
@@ -539,6 +554,8 @@ def _ligne(texte, police, h_cap):
     absents = sorted({c for c in texte if not c.isspace() and ord(c) not in cmap})
     if absents:
         raise ValueError(f"la police « {police} » ne sait pas dessiner : {' '.join(absents)}")
+    k = h_cap / _capitale(chemin)
+    espace = (ESPACE_LETTRES[0] + ESPACE_LETTRES[1] * h_cap) / k      # en unites de la police
     x, formes = 0.0, []
     for c in texte:
         nom = cmap.get(ord(c))
@@ -549,17 +566,21 @@ def _ligne(texte, police, h_cap):
             g = _glyphe(jeu, nom)
             if not g.is_empty:
                 formes.append(affinity.translate(g, x, 0))
-        x += jeu[nom].width
+        x += jeu[nom].width + espace
     if not formes:
         return Polygon()
-    k = h_cap / _capitale(chemin)
     u = affinity.scale(unary_union(formes).buffer(0), k, k, origin=(0, 0))
-    net = _epaissir(_propre(u, 0.2, 0.05))
+    net = _epaissir(_arrondir(_propre(u, 0.2, 0.05)))
     _PERTE[(texte, police, h_cap)] = 1.0 - net.area / u.area if u.area > 0 else 0.0
     return net
 
 
 _PERTE = {}   # part des traits perdus au nettoyage (trop fins pour la buse), par ligne
+
+
+def _caps(q):
+    """(nom, lignes) : capitales minimales du texte pour cet objet."""
+    return CAP_CARTE if q.get("objet") == "carte" else (CAP_NOM_MIN, CAP_MIN)
 
 
 def _bloc_texte(q):
@@ -570,7 +591,7 @@ def _bloc_texte(q):
         if not t:
             continue
         pol = q["police"] if i == 0 else q["police2"]
-        h = max(CAP_NOM_MIN if i == 0 else CAP_MIN, POLICE_MIN.get(pol, 0.0),
+        h = max(_caps(q)[0] if i == 0 else _caps(q)[1], POLICE_MIN.get(pol, 0.0),
                 CAP_VERSO_MIN if q.get("texte_face") == "verso" else 0.0,
                 q["texte_taille"] * (1.0 if i == 0 else q["texte_ratio"]))
         if h_prec is not None:
@@ -682,7 +703,7 @@ def _logo_net(source, ident, taille, seuil, inverser, methode="seuil"):
         b = unite.bounds
         k = taille / max(b[2] - b[0], b[3] - b[1])
         poly = affinity.scale(_centrer(unite), k, k, origin=(0, 0))
-    poly = _propre(poly, 0.2, 0.08)
+    poly = _arrondir(_propre(poly, 0.2, 0.08))
     if poly.is_empty:
         raise ValueError("logo : rien d'imprimable à cette taille, agrandis-le")
     return _centrer(poly), rep
@@ -1212,8 +1233,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     if tx is not None:
         s = poser("texte", tx, q["texte_face"], q["texte_pos"], q["texte_dx"], q["texte_dy"], q["texte_rendu"],
                   hauteur(q["texte_rendu"]), echelle_min=max(
-                      (CAP_VERSO_MIN if q["texte_face"] == "verso" else CAP_MIN) / min(x["capitales_mm"] for x in ti),
-                      CAP_NOM_MIN / ti[0]["capitales_mm"]))
+                      (CAP_VERSO_MIN if q["texte_face"] == "verso" else _caps(q)[1]) / min(x["capitales_mm"] for x in ti),
+                      _caps(q)[0] / ti[0]["capitales_mm"]))
         info["texte"] = [{**x, "capitales_mm": round(x["capitales_mm"] * s, 2)} for x in ti]
         petit = min(x["capitales_mm"] for x in info["texte"])
         if petit < CAP_MIN - 0.05:

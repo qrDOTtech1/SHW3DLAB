@@ -24,11 +24,11 @@ ORANGE_SHW = ["Orange SHWork", "#ff6410"]
 MODELES = {
     "avocat": _m(
         "Avocat · Notaire", "Classique et sobre : balance, serif, double filet, guilloché au verso.", [NOIR, OR],
-        {"nom": "Me Claire Duval", "ligne2": "Avocate · Barreau de Lyon", "ligne3": "04 78 00 00 00"},
+        {"nom": "Me Claire Duval", "ligne2": "Avocate · Lyon", "ligne3": "04 78 00 00 00"},
         {"police": "georgia_gras", "police2": "segoe_gras", "texte_lignes": 3, "texte_pos": "b", "texte_align": "centre",
          "texte_taille": 4.2, "texte_ratio": 0.55, "texte_filet": 1, "texte_dy": 2.0, "texte_rendu": "relief",
          "logo": "picto", "logo_picto": "balance", "logo_pos": "h", "logo_taille": 10.5, "logo_rendu": "relief",
-         "logo_dy": -1.0, "cadre": "double", "cadre_largeur": 0.8, "couleurs": "details", "bord": "chanfrein",
+         "logo_dy": -1.0, "cadre": "filet", "cadre_largeur": 0.8,   # filet simple : place des textes agrandis (15/12) "couleurs": "details", "bord": "chanfrein",
          "motif": "guilloche", "motif_face": "verso", "motif_zone": "fond", "motif_rendu": "grave",
          "icone": "verso", "icone_pos": "pastille", "qr": 0},
         {"forme": "ovale", "largeur": 80, "hauteur": 44, "logo": "picto", "logo_picto": "balance", "logo_face": "recto",
@@ -92,7 +92,7 @@ MODELES = {
     "btp": _m(
         "Artisan du bâtiment", "Robuste : écharpe diagonale jaune chantier, casque, police épaisse.",
         [NOIR, ["Jaune chantier", "#f5c400"]],
-        {"nom": "Durand Rénovation", "ligne2": "Plomberie · Électricité", "ligne3": "06 00 00 00 00"},
+        {"nom": "Durand Rénovation", "ligne2": "Électricité", "ligne3": "06 00 00 00 00"},
         {"police": "impact", "police2": "verdana_gras", "texte_lignes": 3, "texte_pos": "hg", "texte_align": "gauche",
          "texte_taille": 5.0, "logo": "picto", "logo_picto": "casque", "logo_pos": "bg", "logo_taille": 13,
          "logo_rendu": "relief", "bande": "diagonale", "bande_taille": 10, "bande_rendu": "relief",
@@ -225,7 +225,7 @@ def _outil_carte(outil, picto, police, extra=None):
 
 MODELES["outil_aimant"] = _m(
     "Carte-aimant (frigo) · plombier, dépannage", "4 aimants noyés : le client la colle sur son frigo, elle y reste des années.",
-    [BLANC, ["Bleu", "#1f6feb"]], {"nom": "Durand Plomberie", "ligne2": "Dépannage 7j/7", "ligne3": "06 00 00 00 00"},
+    [BLANC, ["Bleu", "#1f6feb"]], {"nom": "Durand", "ligne2": "Plomberie 7j/7", "ligne3": "06 00 00 00 00"},
     _outil_carte("aimant", "goutte", "segoe_gras", {"texte_pos": "bg", "logo_pos": "d", "logo_taille": 12.5}), {}, {})
 MODELES["outil_peigne"] = _m(
     "Carte-peigne · coiffeur, barbier", "Le bas de la carte est un vrai peigne : le client la garde dans sa poche.",
@@ -281,7 +281,7 @@ _D_ONDES = {
                 "police": "segoe_gras", "police2": "segoe_gras", "texte_filet": 1, "couleurs": "details", "icone": "aucune"},
 }
 _D_ECHARPE = {
-    "carte": {"logo": "shw3dlab_v", "logo_pos": "c", "logo_taille": 34, "logo_dx": 4.0, "logo_dy": 6.0,
+    "carte": {"logo": "shw3dlab_v", "logo_pos": "c", "logo_taille": 30.5, "logo_dx": 5.0, "logo_dy": 6.0,
               "bande": "diagonale", "bande_taille": 9, "bande_rendu": "relief", "texte_lignes": 3, "texte_angle": 90,
               "texte_pos": "g", "texte_taille": 4.6, "texte_ratio": 0.55, "police": "bebas", "police2": "segoe_gras",
               "couleurs": "hauteur", "bord": "droit", "coins": 2, "icone": "verso", "icone_pos": "pastille"},
