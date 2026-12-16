@@ -465,7 +465,9 @@ def carte_postale_sure(cn, mo, carte: dict) -> tuple[dict, list, list]:
         try:
             inf = cn.infos(q)
             rem = inf.get("remarques") or []
-            df = defauts(rem) or ecarts_trop_justes(cn, q)
+            # bloquants du moteur (texte qui sort ou colle : export refuse) + ce qu'il ne bloque pas encore pour une
+            # carte offerte (QR non genere, element qui ne tient pas) + l'air autour du texte
+            df = list(dict.fromkeys((inf.get("bloquants") or []) + defauts(rem))) or ecarts_trop_justes(cn, q)
             if not df and not inf.get("qr"):
                 df = ["QR absent de la carte"]
             imp = inf.get("impression") or {}
