@@ -8,6 +8,9 @@
     POST /api/boutique_shw3d/commandes/{id}/attribuer   {atelier}
     POST /api/boutique_shw3d/commandes/{id}/statut      {statut: en_fabrication|prete|annulee|retournee, suivi?}
     POST /api/boutique_shw3d/commandes/{id}/photo       {image: data URL ou base64} : photo de fin envoyee au client
+    GET  /api/boutique_shw3d/postal                     tournees postales + leurs cartes offertes (+ plateaux prepares ici)
+    POST /api/boutique_shw3d/postal/{lot}/plateau       toutes les cartes du lot -> projets Creation 3D, un par plateau K2 SE
+    POST /api/boutique_shw3d/postal/{lot}/imprime       lot marque « imprime » sur le site
 
 Fil de fond : les rendus photo demandes par le configurateur du site (et pour chaque commande) sont calcules ici avec
 le moteur atelier/rendu_boutique (Blender s'il est installe, sinon lancer de rayons interne) puis renvoyes au site.
@@ -274,5 +277,89 @@ def monter(app, ctx):
             raise HTTPException(400, "image invalide")
         try:
             return {"ok": True, "commande": client().agir(cid, action="photo", image=brut)}
+        except Exception as e:
+            erreur(e)
+
+    # ------------------------------------------------------------ tournees postales (cartes offertes)
+    CLE_PLATEAUX = "boutique_shw3d_plateaux"           # {lot: [{projet, cartes}]} projets Creation 3D prepares ici
+
+    def plateaux_prepares() -> dict:
+        return dict((ctx.lire() or {}).get(CLE_PLATEAUX) or {})
+
+    @app.get("/api/boutique_shw3d/postal", dependencies=garde)
+    def bq_postal(statuts: str = "preparation,imprime"):
+        from atelier.produits import cartes_nfc_modeles as mo
+        try:
+            lots = client().postal([s for s in statuts.split(",") if s])
+        except Exception as e:
+            erreur(e)
+        faits = plateaux_prepares()
+        connus = mo.tous()
+        for l in lots:
+            for c in l.get("cartes") or []:
+                cle = B.modele_du_metier(c.get("metier"), connus)
+                c["modele"], c["modele_nom"] = cle, (connus.get(cle) or {}).get("nom", cle)
+            l["par_plateau"] = B.plateaux(1, 85.0, 55.0)[2]
+            l["plateaux"] = faits.get(l["id"]) or []
+        return {"lots": lots}
+
+    @app.post("/api/boutique_shw3d/postal/{lot_id}/plateau", dependencies=garde)
+    def bq_postal_plateau(lot_id: str, request: Request):
+        """Genere toutes les cartes du lot et les range en plateaux K2 SE (un projet Creation 3D par plateau).
+        Aucune impression : Steven ouvre chaque plateau, le verifie a l'ecran, puis imprime avec son bouton."""
+        from atelier.ateliers import modele as M
+        from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+        try:
+            lot = next((l for l in client().postal(["preparation", "imprime", "distribue", "relance"]) if l.get("id") == lot_id), None)
+            if not lot:
+                raise HTTPException(404, "tournée introuvable")
+            cartes = lot.get("cartes") or []
+            if not cartes:
+                raise HTTPException(400, "aucune carte dans cette tournée")
+            q0 = B.params_carte_postale(cn, mo, cartes[0])
+            grilles, rot, _ = B.plateaux(len(cartes), float(q0.get("largeur") or 85), float(q0.get("hauteur") or 55))
+            bobines = (ctx.lire() or {}).get("bobines") or []
+            atelier = M.atelier_local(ctx.DATA)
+            date = (lot.get("cree") or "")[:10].split("-")
+            date = "/".join(reversed(date)) if len(date) == 3 else ""
+            projets, k = [], 0
+            for n, pos in enumerate(grilles, 1):
+                objets, noms = [], []
+                for (x, y) in pos:
+                    c = cartes[k]
+                    k += 1
+                    q = B.params_carte_postale(cn, mo, c)
+                    gen = local_post(request, "/api/c3d/generer", {"nom": "carte_nfc", "params": q})
+                    try:
+                        imp = local_post(request, "/api/cartes_nfc/infos", {"params": q}).get("impression")
+                    except Exception:
+                        imp = None
+                    cm = (mo.tous().get(q["modele"]) or {}).get("couleurs") or []
+                    col = (cm[0][1], cm[1][1]) if len(cm) >= 2 else ("#1d1d1f", "#ff6410")
+                    objets += B.objets_plateau(gen["objets"], q, imp, x, y, rot, bobines, col, atelier,
+                                               f"Carte offerte {c.get('ordre') or k} - {c.get('entreprise')}")
+                    noms.append(c.get("entreprise") or c.get("code"))
+                desc = (f"Tournée postale « {lot.get('nom')} » du {date} — plateau {n}/{len(grilles)} — "
+                        + ", ".join(noms))
+                pid = local_post(request, "/api/projets", {
+                    "nom": f"Tournée {date} plateau {n}/{len(grilles)}"[:80], "type": "creation3d",
+                    "donnees": {"objets": objets}, "description": desc[:500]}).get("id")
+                projets.append({"projet": pid, "cartes": noms, "numero": n})
+            with ctx.verrou:
+                d = ctx.lire()
+                tout = dict(d.get(CLE_PLATEAUX) or {})
+                tout[lot_id] = projets
+                d[CLE_PLATEAUX] = tout
+                ctx.ecrire(d)
+            return {"ok": True, "plateaux": projets}
+        except HTTPException:
+            raise
+        except Exception as e:
+            erreur(e)
+
+    @app.post("/api/boutique_shw3d/postal/{lot_id}/imprime", dependencies=garde)
+    def bq_postal_imprime(lot_id: str):
+        try:
+            return {"ok": True, "lot": client().lot_imprime(lot_id)}
         except Exception as e:
             erreur(e)

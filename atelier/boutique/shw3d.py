@@ -4,6 +4,8 @@ Contrat de l'API de la boutique (depot qrDOTtech1/SHW3DLABSHOP, Bearer ATELIER_A
     POST /api/nfc/worker/next | done | fail       file des rendus photo du configurateur et des commandes
     POST /api/atelier/commandes {etats}           commandes (recue, en_fabrication, prete, annulee, retournee)
     POST /api/atelier/commandes/{id} {action...}  attribuer | projet | statut | photo
+    POST /api/atelier/postal {statuts}            tournees postales (lots de courrier) et leurs cartes offertes
+    POST /api/atelier/postal/{id} {action:imprime} lot imprime (meme effet que « Marquer imprime » du site)
 """
 from __future__ import annotations
 
@@ -64,6 +66,13 @@ class Client:
 
     def agir(self, cid: str, **corps) -> dict:
         return self.appel(f"/api/atelier/commandes/{cid}", corps).get("commande") or {}
+
+    # tournees postales
+    def postal(self, statuts=("preparation", "imprime")) -> list:
+        return self.appel("/api/atelier/postal", {"statuts": list(statuts)}).get("lots", [])
+
+    def lot_imprime(self, lot_id: str) -> dict:
+        return self.appel(f"/api/atelier/postal/{lot_id}", {"action": "imprime"}).get("lot") or {}
 
     # rendus
     def prochain_rendu(self) -> dict | None:
@@ -304,6 +313,87 @@ def objets_creation3d(generes: list, q: dict, impression: dict | None, quantite:
                         "fichier": g["fichier"], "trou": False, "bobine": b_corps if i == 0 else b_decor,
                         "matrice": matrice, "enfants": None})
     return out
+
+
+# ------------------------------------------------------------------ tournees postales : cartes offertes
+_METIERS = [   # mots du metier du prospect (texte libre) -> modele de carte du moteur (cartes_nfc_modeles)
+    ("coiffure", "coiff barb esth institut beaut ongl manucur maquill spa tatou"),
+    ("mecanique", "garag mecan auto carross pneu moto contr"),
+    ("avocat", "avocat notair juris huissier comptab expert-compt"),
+    ("immobilier", "immobil agence immo mandatair syndic"),
+    ("restaurant", "restau traiteur boulang patiss boucher charcut caf bar pizz brasser chocolat fromag epicer trait cuisin glac"),
+    ("btp", "plomb electric macon menuis peintr couvr chauff carrel serrur btp batiment artisan charpent plaqu vitri"),
+    ("sante", "kine osteo infirm medec dent pharma sante podo psych sophro naturo opticien orthop veterin"),
+    ("photo", "photo graphi video studio imprim"),
+    ("coach", "coach sport fitness yoga pilates danse salle"),
+    ("tech", "informat consult tech digital web numer"),
+    ("fleuriste", "fleur paysag jardin"),
+    ("architecte", "architect decor design interieur"),
+]
+
+
+def modele_du_metier(metier: str, connus=None) -> str:
+    """Modele par defaut du metier (texte libre de la prospection) ; « commerce » si aucun mot ne correspond."""
+    import unicodedata
+    m = unicodedata.normalize("NFD", str(metier or "").lower())
+    m = "".join(ch for ch in m if unicodedata.category(ch) != "Mn")
+    for cle, mots in _METIERS:
+        if (connus is None or cle in connus) and any(w in m for w in mots.split()):
+            return cle
+    return "commerce"
+
+
+def params_carte_postale(cn, mo, carte: dict) -> dict:
+    """Carte offerte d'une tournee : nom du commerce, modele de son metier, QR (en fenetre si le moteur la connait)
+    vers SON lien court ; la puce NFC recoit le meme lien a la pose."""
+    modele = modele_du_metier(carte.get("metier"), mo.tous())
+    ident = {"objet": "carte", "nom": str(carte.get("entreprise") or "")[:40],
+             "ligne2": str(carte.get("metier") or "")[:40].capitalize(), "ligne3": str(carte.get("ville") or "")[:40],
+             "lien": carte["lien"]}
+    q = mo.appliquer(ident, modele, cn.defauts("carte"))
+    q["qr"] = 1
+    if hasattr(cn, "QR_FENETRE_MODULE"):              # finition « QR en fenetre » du moteur (si elle existe)
+        q["qr_fenetre"] = 1
+    q["apercu"] = False
+    return q
+
+
+def plateaux(n: int, largeur: float, hauteur: float, volume=(220.0, 215.0), marge: float = 8.0, pas: float = 6.0):
+    """Repartit n cartes sur des plateaux (K2 SE : 220 x 215 mm) : [[(x, y), ...], ...] centres sur le plateau.
+    Garde l'orientation qui loge le plus de cartes (cartes tournees de 90 degres si c'est mieux : rot=True)."""
+    def grille(w, h):
+        cols = max(1, int((volume[0] - 2 * marge + pas) // (w + pas)))
+        rangs = max(1, int((volume[1] - 2 * marge + pas) // (h + pas)))
+        return cols, rangs
+    c1, r1 = grille(largeur, hauteur)
+    c2, r2 = grille(hauteur, largeur)
+    rot = c2 * r2 > c1 * r1
+    cols, rangs = (c2, r2) if rot else (c1, r1)
+    w, h = (hauteur, largeur) if rot else (largeur, hauteur)
+    par = cols * rangs
+    out = []
+    for debut in range(0, max(0, n), par):
+        k = min(par, n - debut)
+        cl, rg = min(cols, k), math.ceil(k / cols)
+        pos = []
+        for i in range(k):
+            ci, ri = i % cols, i // cols
+            pos.append((round((ci - (cl - 1) / 2) * (w + pas), 2), round(((rg - 1) / 2 - ri) * (h + pas), 2)))
+        out.append(pos)
+    return out, rot, par
+
+
+def objets_plateau(generes: list, q: dict, impression: dict | None, x: float, y: float, rot: bool,
+                   bobines: list, couleurs: tuple[str, str], atelier: str | None, nom: str) -> list:
+    """Objets Creation 3D d'UNE carte posee en (x, y) (tournee de 90 degres si rot) : meme forme que objets_creation3d."""
+    b_corps = bobine_proche(bobines, couleurs[0], atelier)
+    b_decor = bobine_proche(bobines, couleurs[1], atelier) or b_corps
+    lot = "nfc" + uuid.uuid4().hex[:6]
+    m = ([0, 1, 0, 0, -1, 0, 0, 0] if rot else [1, 0, 0, 0, 0, 1, 0, 0]) + [0, 0, 1, 0, round(x, 3), round(y, 3), 0, 1]
+    return [{"id": "o" + uuid.uuid4().hex[:5], "nom": nom if i == 0 else nom + " : décor (couleur 2)", "type": "gen_carte_nfc",
+             "params": {**q, "_lot": lot, "_role": "corps" if i == 0 else "details", "_impression": impression},
+             "fichier": g["fichier"], "trou": False, "bobine": b_corps if i == 0 else b_decor,
+             "matrice": m, "enfants": None} for i, g in enumerate(generes)]
 
 
 def png_vers_jpeg(chemin, qualite: int = 86) -> bytes:

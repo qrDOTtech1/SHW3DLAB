@@ -212,3 +212,23 @@ if __name__ == "__main__":
     test_rendu_deux_couleurs_a_la_hauteur()
     test_client_et_routes()
     print(f"OK : {ok} verifications ({time.time() - t0:.1f} s)")
+
+
+def test_tournee_postale():
+    from atelier.boutique import shw3d as B
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    g, rot, par = B.plateaux(10, 85, 55)                   # K2 SE 220 x 215 : 6 cartes par plateau
+    assert par == 6 and [len(x) for x in g] == [6, 4] and not rot
+    for pos in g:
+        assert all(abs(x) + 42.5 <= 110 and abs(y) + 27.5 <= 107.5 for x, y in pos)
+    assert B.modele_du_metier("coiffeur / barbier", mo.tous()) == "coiffure"
+    assert B.modele_du_metier("garage automobile", mo.tous()) == "mecanique"
+    assert B.modele_du_metier("Tabac presse", mo.tous()) == "commerce"
+    q = B.params_carte_postale(cn, mo, {"entreprise": "Au Petit Duc", "metier": "boulangerie", "ville": "Fontenay",
+                                        "lien": "https://shw3d.pro/r/cewcae9"})
+    assert q["nom"] == "Au Petit Duc" and q["lien"].endswith("/r/cewcae9") and q["qr"] == 1 and q["modele"] == "restaurant"
+
+
+if __name__ == "__main__":
+    test_tournee_postale()
+    print("ok")
