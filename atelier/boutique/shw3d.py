@@ -367,7 +367,8 @@ def modele_du_metier(metier: str, connus=None) -> str:
     return "commerce"
 
 
-BLOQUANTS = ("chevauche", "trop grand pour tenir", "dépasse", "illisible", "hors de la carte")
+BLOQUANTS = ("chevauche", "trop grand pour tenir", "dépasse", "illisible", "hors de la carte", "pas généré",
+             "ne tient pas")
 
 
 TEXTE_MIN = 4.0      # mm : en dessous, plus lisible a l'impression (retour d'impression du 10/12)
@@ -411,9 +412,17 @@ def ecarts_trop_justes(cn, q) -> list:
     return out
 
 
-def params_carte_postale(cn, mo, carte: dict, lignes: int = 2) -> dict:
-    """Carte offerte d'une tournee : nom du commerce, modele de son metier, QR vers SON lien court ; la puce NFC
-    recoit le meme lien a la pose. lignes : 2 = nom + metier (la ville n'apprend rien au commerce), 1 = nom seul."""
+NOIR_SHW, ORANGE_SHW = "#1d1d1f", "#ff6410"    # couleurs de marque : TOUTES les cartes offertes d'une tournee
+MARQUE = "shw3d.pro"
+
+
+def params_carte_postale(cn, mo, carte: dict, lignes: int = 3, cadre: bool = True, dispo=("g", "d")) -> dict:
+    """Carte offerte d'une tournee : style du modele du metier (police, cadre) mais couleurs SHW3D pour tout le plateau
+    (corps NOIR, decor ORANGE : une seule bobine a la fois, UNE pause de couleur au meme niveau pour toutes les
+    cartes), sans logo. Recto : nom, metier, ville + QR en fenetre vers SON lien court (QR au recto : un seul
+    changement de couleur). Verso : symbole sans contact et « shw3d.pro » en petit sur le bord bas. Jamais « demo ».
+    lignes : 3 = nom + metier + ville, 2 = nom + metier, 1 = nom seul. dispo : (texte, QR) ; ("hg", "bd") = nom sur
+    toute la largeur en haut, QR en bas a droite (noms longs)."""
     modele = modele_du_metier(carte.get("metier"), mo.tous())
     metier = str(carte.get("metier") or "").split("/")[0].strip()[:28]
     ident = {"objet": "carte", "nom": str(carte.get("entreprise") or "")[:40],
@@ -430,26 +439,28 @@ def params_carte_postale(cn, mo, carte: dict, lignes: int = 2) -> dict:
 
 
 def carte_postale_sure(cn, mo, carte: dict) -> tuple[dict, list, list]:
-    """Reglages d'une carte offerte SANS defaut : essaie nom + metier puis nom seul ; si le moteur ne sait pas faire
-    le QR en fenetre avec un seul changement de couleur, QR grave simple (aucune promesse fausse).
+    """Reglages d'une carte offerte SANS defaut (remarque bloquante du moteur, element non genere, texte colle).
+    Essais dans l'ordre : garder toutes les lignes et le style, puis taille, police, cadre, enfin moins de lignes.
     Renvoie (reglages, remarques, defauts) ; defauts non vide = carte a corriger, jamais mise sur un plateau."""
     meilleur = None
     base = float(params_carte_postale(cn, mo, carte, 1).get("texte_taille") or 5.0)
     tailles = [base] + [t for t in (4.6, TEXTE_MIN) if t < base]
-    # d'abord garder le design ; puis la ligne metier ; puis la police des lignes pour le nom (une serif ne descend pas
-    # sous 6 mm : un nom long n'y tient pas) ; jamais sous la taille lisible, que le moteur garde lui-meme
-    essais = [(n, t, p) for p in (False, True) for t in tailles for n in (2, 1)]
-    for n, t, pol in essais:
-        q = params_carte_postale(cn, mo, carte, n)
+    essais = [(n, t, pol, cad, dp) for n in (3, 2, 1) for dp in (("g", "d"), ("hg", "bd")) for cad in (True, False)
+              for pol in (False, True) for t in tailles]
+    for n, t, pol, cad, dp in essais:
+        q = params_carte_postale(cn, mo, carte, n, cad, dp)
         q["texte_taille"] = t
         if pol and q.get("police2"):
             q["police"] = q["police2"]
         try:
-            rem = cn.infos(q).get("remarques") or []
-            if any("qr en fenêtre : il faut 2 couleurs" in r.lower() for r in rem):
-                q["qr_fenetre"] = 0
-                rem = cn.infos(q).get("remarques") or []
+            inf = cn.infos(q)
+            rem = inf.get("remarques") or []
             df = defauts(rem) or ecarts_trop_justes(cn, q)
+            if not df and not inf.get("qr"):
+                df = ["QR absent de la carte"]
+            imp = inf.get("impression") or {}
+            if not df and len(imp.get("changement_couleur_z") or []) != 1:
+                df = [f"{len(imp.get('changement_couleur_z') or [])} changements de couleur (une seule pause attendue)"]
         except Exception as e:                    # un essai qui fait echouer le moteur ne sort jamais : essai suivant
             rem, df = [], [f"le moteur a échoué sur cet essai ({type(e).__name__})"]
         if not df:
@@ -484,7 +495,7 @@ def plateaux(n: int, largeur: float, hauteur: float, volume=(220.0, 215.0), marg
     return out, rot, par
 
 
-def pauses_plateau(impressions: list) -> list:
+def pauses_plateau(impressions: list, bobines: tuple | None = None) -> list:
     """Pauses manuelles d'un plateau, dans l'ordre de hauteur : poses (puce NFC...) et changements de filament.
     Les cartes d'un plateau partagent les memes hauteurs ; des hauteurs differentes donnent des pauses distinctes."""
     vues = {}
@@ -506,6 +517,10 @@ def pauses_plateau(impressions: list) -> list:
         if p["type"] == "couleur":
             n += 1
             p["quoi"] = f"changement de bobine n° {n}"
+            if bobines and len(bobines) == 2 and sum(x["type"] == "couleur" for x in out) == 1:
+                p["quoi"] += f" : bobine {bobines[0]} -> bobine {bobines[1]}"
+                p["message"] = (f"Pause : retire la bobine {bobines[0]}, charge la bobine {bobines[1]}, purge jusqu'à "
+                                f"la bonne couleur, puis Reprendre. Commence l'impression avec la bobine {bobines[0]}.")
     return out
 
 

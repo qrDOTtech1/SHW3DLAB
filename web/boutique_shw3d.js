@@ -198,7 +198,7 @@ function brancher(p) {
   });
   p.querySelectorAll('[data-preparer]').forEach(b => b.onclick = () => {
     const l = (B.lots || []).find(x => x.id === b.dataset.preparer);
-    b.disabled = true; b.textContent = `Génération des ${l?.cartes?.length || ''} cartes… (environ 5 s par carte)`;
+    b.disabled = true; b.textContent = `Génération des ${l?.cartes?.length || ''} cartes… (environ 30 s par carte : chaque carte est contrôlée)`;
     agir(() => api(`/api/boutique_shw3d/postal/${b.dataset.preparer}/plateau`, {}),
       r => `${r.plateaux.length} plateau(x) prêt(s)${r.a_corriger?.length ? `, ${r.a_corriger.length} carte(s) écartée(s) pour défaut` : ''} : ouvre-les pour les vérifier avant d'imprimer`);
   });

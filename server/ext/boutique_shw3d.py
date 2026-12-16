@@ -339,12 +339,11 @@ def monter(app, ctx):
                     except Exception:
                         imp = None
                     imps.append(imp)
-                    cm = (mo.tous().get(q["modele"]) or {}).get("couleurs") or []
-                    col = (cm[0][1], cm[1][1]) if len(cm) >= 2 else ("#1d1d1f", "#ff6410")
+                    col = (B.NOIR_SHW, B.ORANGE_SHW)          # tout le plateau : corps NOIR, relief ORANGE
                     objets += B.objets_plateau(gen["objets"], q, imp, x, y, rot, bobines, col, atelier,
                                                f"Carte offerte {c.get('ordre') or k} - {c.get('entreprise')}")
                     noms.append(c.get("entreprise") or c.get("code"))
-                pauses = B.pauses_plateau(imps)
+                pauses = B.pauses_plateau(imps, ("NOIRE", "ORANGE SHW3D"))
                 desc = (f"Tournée postale « {lot.get('nom')} » du {date} — plateau {n}/{len(grilles)} — "
                         + "PAUSES MANUELLES (pas de CFS / AMS) : "
                         + " ; ".join(f"{p['ordre']}) z = {p['z_mm']:.2f} mm : {p['quoi']}" for p in pauses)
