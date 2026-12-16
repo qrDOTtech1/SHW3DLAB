@@ -103,7 +103,7 @@ def region_du_cp(cp: str | None) -> str | None:
 
 
 # ------------------------------------------------------------------ commande -> repartition
-GRAMMES = {"nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
+GRAMMES = {"presentoir": 95.0, "nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
 
 
 def vers_repartition(c: dict) -> dict:
@@ -182,7 +182,23 @@ def params_moteur(cn, mo, d: dict) -> dict:
                      logo_face="recto", logo_pos="hg", logo_taille=min(float(q.get("logo_taille") or 14), 14.0), cadre="aucun")
             if not d.get("logo_image_local"):   # le picto du modele toucherait le nom : la puce sert de signe
                 q["logo"] = "aucun"
-    if objet in ("carte", "support"):
+    if objet == "presentoir":                               # presentoir avis : variante, plaque, etoiles, phrase
+        if d.get("variante") in cn.VARIANTES:
+            q["variante"] = d["variante"]
+        if d.get("plaque") in cn.PLAQUES:
+            q["plaque"] = d["plaque"]
+        if "etoiles" in d:
+            q["etoiles"] = 1 if d.get("etoiles") else 0
+        if d.get("appel"):
+            q["appel"] = str(d["appel"])[:40]
+        if "ligne2" not in d:                               # phrase de la variante (« Laissez-nous un avis »...)
+            q["ligne2"] = cn.VARIANTES[q.get("variante", "avis")][1]
+        q["qr"] = 0 if d.get("qr") is False else 1          # QR de secours par defaut (telephones sans NFC)
+        if d.get("sans_nfc"):
+            q.update(icone="aucune", appel="")
+        _, w, h = cn.PLAQUES[q.get("plaque", "a6")]            # encombrement a plat (plaque + socle) : rangees en
+        q["largeur"], q["hauteur"] = w + 10.0, h + 50.0          # Creation 3D sans chevauchement
+    elif objet in ("carte", "support"):
         fmt = d.get("format")
         if fmt and fmt != "eu" and fmt in cn.FORMATS:
             _, w, h, r = cn.FORMATS[fmt]

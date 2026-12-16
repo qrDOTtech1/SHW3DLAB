@@ -6,6 +6,9 @@
                logo) avec patte ou trou d'anneau
     support    presentoir de bureau pour les cartes en carton (bloc ou berceau) : tablette avant « approchez votre
                telephone » avec la pastille dessous, logo et nom
+    presentoir plaque debout de comptoir (avis Google, Instagram, rendez-vous, Wi-Fi) : plaque A6 / carree imprimee a plat
+               (pastille noyee, QR de secours, etoiles, logo, nom, appel) + SOCLE a fente inclinee imprime a cote,
+               sans support ; le socle est dimensionne pour que l'ensemble ne bascule pas (angles de basculement au bilan)
 
 Pastille : ronde ou carree (taille, epaisseur, jeu), NOYEE (pause d'impression : la pastille est scellee) ou par DESSOUS
 (logement ouvert sur la face du plateau, pastille autocollante, aucune pause). Le logement est cale sur la grille des
@@ -47,7 +50,21 @@ from atelier.produits import pictos as PIC
 RACINE = Path(__file__).resolve().parents[2]
 
 # ================================================================== catalogue
-OBJETS = {"carte": "Carte de visite", "porte_cle": "Porte-clé", "support": "Support de cartes"}
+OBJETS = {"carte": "Carte de visite", "porte_cle": "Porte-clé", "support": "Support de cartes",
+          "presentoir": "Présentoir avis (plaque + socle)"}
+PLAQUES = {   # presentoir : cle -> (libelle, largeur, hauteur) ; portrait sauf le carre
+    "a6": ("A6 105 × 148", 105.0, 148.0),
+    "carre": ("Carré 120 × 120", 120.0, 120.0),
+}
+VARIANTES = {  # presentoir : cle -> (libelle, phrase par defaut (ligne 2), etoiles) ; jamais de logo de marque deposee
+    "avis": ("Avis Google", "Laissez-nous un avis", 1),
+    "instagram": ("Instagram", "Suivez-nous", 0),
+    "rdv": ("Prise de rendez-vous", "Prenez rendez-vous", 0),
+    "wifi": ("Wi-Fi", "Wi-Fi gratuit", 0),
+}
+SOCLE_ANGLE = 12.0           # inclinaison de la plaque vers l'arriere dans le socle (degres)
+SOCLE_CACHE = 13.0           # hauteur de plaque cachee dans le socle (aucun decor dans cette bande)
+BASCULE_MIN = 14.0           # basculement : il faut incliner l'ensemble d'au moins ce nombre de degres (avant et arriere)
 FORMATS = {   # cle -> (libelle, largeur, hauteur, rayon de coin conseille) ; paysage
     "eu": ("Europe 85 × 55", 85.0, 55.0, 3.0),
     "cb": ("Carte bancaire 85,6 × 54", 85.6, 53.98, 3.18),
@@ -183,6 +200,16 @@ DEFAUTS = {
                 "texte_align": "gauche", "texte_rendu": "relief", "qr_face": "recto", "qr_pos": "c",
                 "qr_taille": 22.0, "icone": "recto", "icone_pos": "pastille", "icone_taille": 18.0, "icone_rendu": "relief",
                 "appel": "Approchez votre téléphone", "motif_face": "recto", "relief": 0.6, "gravure": 0.6},
+    "presentoir": {**_ELEMENTS, "variante": "avis", "plaque": "a6", "epaisseur": 4.0, "coins": 6.0,
+                   "bord": "chanfrein", "marge": 5.0, "nom": "Votre établissement", "ligne2": "Laissez-nous un avis",
+                   "ligne3": "", "logo": "aucun", "logo_face": "recto", "logo_pos": "h", "logo_taille": 22.0,
+                   "logo_rendu": "relief", "texte_lignes": 2, "texte_face": "recto", "texte_pos": "h",
+                   "texte_taille": 9.0, "texte_ratio": 0.62, "texte_align": "centre", "texte_rendu": "relief",
+                   "qr": 1, "qr_face": "recto", "qr_pos": "bd", "qr_taille": 28.0, "qr_rendu": "relief",
+                   "icone": "recto", "icone_pos": "pastille", "icone_taille": 18.0, "icone_rendu": "relief",
+                   "appel": "Approchez votre téléphone", "motif_face": "recto", "relief": 0.6, "gravure": 0.6,
+                   "couleurs": "hauteur", "police": "bebas", "police2": "verdana_gras",
+                   "lien": "https://g.page/r/votre-fiche/review"},
 }
 
 
@@ -190,7 +217,7 @@ def defauts(objet="carte") -> dict:
     """Tous les reglages par defaut d'un objet (l'interface s'en sert pour regler ses champs)."""
     if objet not in DEFAUTS:
         raise ValueError(f"objet inconnu : {objet} (connus : {', '.join(OBJETS)})")
-    return {"objet": objet, **COMMUNS, **DEFAUTS[objet]}
+    return {"objet": objet, **COMMUNS, **DEFAUTS[objet]}   # le presentoir remplace aussi des communs (nom, lien...)
 
 
 def polices_permises() -> dict:
@@ -201,8 +228,8 @@ def polices_permises() -> dict:
 
 def _modeles():
     from atelier.produits import cartes_nfc_modeles as MO
-    return {k: {x: v[x] for x in ("nom", "idee", "couleurs", "exemple", "identite", "carte", "porte_cle", "support")
-                if x in v} for k, v in MO.tous().items()}
+    return {k: {x: v[x] for x in ("nom", "idee", "couleurs", "exemple", "identite", "carte", "porte_cle", "support", "presentoir",
+                                   "exemple_presentoir") if x in v} for k, v in MO.tous().items()}
 
 
 def _methodes_logo() -> dict:
@@ -215,7 +242,9 @@ def catalogue() -> dict:
                                           for k, v in FORMATS.items()},
             "formes": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "anneau": v[3], "anneau_type": v[4]}
                        for k, v in FORMES.items()},
-            "styles": STYLES, "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
+            "styles": STYLES, "plaques": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2]} for k, v in PLAQUES.items()},
+            "variantes": {k: {"nom": v[0], "phrase": v[1], "etoiles": bool(v[2])} for k, v in VARIANTES.items()},
+            "pastilles": {k: {"nom": v[0], "forme": v[1], "taille": v[2], "epaisseur": v[3]}
                                             for k, v in PASTILLES.items()},
             "ancres": ANCRES, "faces": FACES, "rendus": RENDUS, "couleurs": COULEURS, "zones_motif": ZONES_MOTIF,
             "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "modes_nfc": MODES_NFC, "outils": OUTILS, "lumieres": LUMIERES, "methodes_logo": _methodes_logo(),
@@ -283,6 +312,12 @@ def reglages(p: dict) -> dict:
     d = defauts(objet)
     q = {"objet": objet, "apercu": _b(p, "apercu", 0)}
     # --- identite
+    if objet == "presentoir":
+        q["variante"] = _c(p, "variante", d["variante"], VARIANTES)
+        if p.get("ligne2") is None:                     # phrase de la variante tant que le client n'en a pas ecrit
+            p["ligne2"] = VARIANTES[q["variante"]][1]
+        q["etoiles"] = _b(p, "etoiles", VARIANTES[q["variante"]][2])
+        q["plaque"] = _c(p, "plaque", d["plaque"], PLAQUES)
     for k, n in (("nom", 40), ("ligne2", 50), ("ligne3", 50), ("appel", 40)):
         q[k] = _t(p, k, d[k], n)
     q["lien"] = str(p.get("lien", d["lien"]) or "").strip()      # jamais coupe : une URL tronquee est une URL fausse
@@ -321,7 +356,9 @@ def reglages(p: dict) -> dict:
     q["aimant_d"] = _f(p, "aimant_d", 10.0, 4.0, 20.0)          # aimants neodyme du commerce : 10 x 1 mm par defaut
     q["aimant_e"] = _f(p, "aimant_e", 1.0, 0.5, 3.0)
     q["grattoir"] = _b(p, "grattoir", 0) and objet == "carte"
-    q["braille"] = _b(p, "braille", 0) and objet != "support"
+    if objet == "presentoir" and q["nfc_mode"] == "double":   # une plaque debout se lit d'un seul cote
+        q["nfc_mode"] = "noyee"
+    q["braille"] = _b(p, "braille", 0) and objet not in ("support", "presentoir")
     q["braille_texte"] = _t(p, "braille_texte", "", 30)
     q["braille_pos"] = _c(p, "braille_pos", "bd", ANCRES)        # ferrite + alu + ferrite entre les 2 pastilles (mode double)
     q["lien_verso"] = str(p.get("lien_verso", "") or "").strip()
@@ -411,6 +448,13 @@ def reglages(p: dict) -> dict:
             q["epaisseur"] = max(q["epaisseur"], 2.4)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
+    elif objet == "presentoir":                     # plaque rigide : 3,2 mm mini (elle tient debout dans le socle)
+        q["coins"] = _f(p, "coins", d["coins"], 0.0, 20.0)
+        q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 3.2, 6.0)
+        q["bord"] = _c(p, "bord", d["bord"], BORDS)
+        q["trou"], q["outil"], q["face_plateau"] = "aucun", "aucun", 0
+        if q["plaque"] != "a6" and q["logo"] != "aucun":    # plaque plus basse : logo plus petit, tout tient au-dessus
+            q["logo_taille"] = max(min(q["logo_taille"], 15.0), LOGO_MIN.get(q["logo"], 0.0))
     elif objet == "porte_cle":
         q["forme"] = _c(p, "forme", d["forme"], FORMES)
         fo = FORMES[q["forme"]]                         # forme choisie sans ses cotes : celles de la forme, pas du defaut
@@ -1136,8 +1180,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         p, echelle = place(g), 1.0
         occupe = [(_miroir(e.poly) if f.miroir else e.poly).buffer(ECART_ELEMENTS + silence.get(e.nom, 0.0)
                                                                      + silence.get(nom, 0.0))
-                  for e in els if e.face == face and e.nom != "motif"]
-        if occupe:                                         # jamais par-dessus un element deja pose (logo sur le texte...)
+                  for e in els if e.face == face and e.nom != "motif"
+                  and not (q["objet"] == "presentoir" and "texte" in (e.nom, nom) or q["objet"] == "presentoir" and "logo" in (e.nom, nom))]
+        if occupe:                                         # presentoir : logo et texte sont re-empiles ensuite                                         # jamais par-dessus un element deja pose (logo sur le texte...)
             libre = f.zone.difference(unary_union(occupe))
             zone = _zone_preparee(libre, 0.3) if not libre.is_empty else _zone_preparee(f.zone, 0.3)
             if not zone.contains(p) and nom == "texte" and any(e.face == face and e.nom == "logo" for e in els):
@@ -1257,7 +1302,7 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             # zone de silence normalisee (4 modules vides) RESERVEE autour du QR : aucun autre element n'y entre
             # (un cadre colle au QR empeche sa lecture tant qu'il est a moins de 6 modules : verifie au decodeur)
             silence["qr"] = 4 * mod
-            if q["couleurs"] != "details":
+            if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief"):
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
             if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]),
                      reduire=False):
@@ -1301,6 +1346,8 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     for i, a in enumerate(els):
         for b in els[i + 1:]:
             if "bande" in (a.nom, b.nom):
+                continue
+            if q["objet"] == "presentoir" and {a.nom, b.nom} & {"logo", "texte"}:   # verifie apres l'empilement
                 continue
             if a.face == b.face and a.poly.intersection(b.poly).area > 0.5:
                 rem.append(f"{_NOMS_EL[a.nom].capitalize()} chevauche {_NOMS_EL[b.nom]} ({a.face}) : déplace l'un des deux.")
@@ -2026,6 +2073,134 @@ def _plan_support(q, rem):
                      "hauteur_mm": round(H, 1)}}
 
 
+def _etoile(r, n=5, creux=0.45):
+    """Etoile a n branches de rayon r (pointe en haut), angles arrondis pour la buse."""
+    pts = [((r if k % 2 == 0 else r * creux) * math.sin(math.pi * k / n),
+            (r if k % 2 == 0 else r * creux) * math.cos(math.pi * k / n)) for k in range(2 * n)]
+    return Polygon(pts).buffer(-0.3, 8).buffer(0.3, 8)
+
+
+def _etoiles(largeur, r_max=6.0):
+    """Rangee de 5 etoiles en relief, centree sur (0, 0) : jamais plus petites que 9 mm de haut."""
+    r = float(np.clip(largeur / 12.5, 4.8, r_max))
+    pas = 2.3 * r
+    g = unary_union([affinity.translate(_etoile(r), (k - 2) * pas, 0.0) for k in range(5)])
+    return _centrer(g)
+
+
+def _socle(q, W, H, e):
+    """Socle du presentoir : bloc a fente inclinee (la plaque s'y glisse, penchee de SOCLE_ANGLE vers l'arriere),
+    imprime a plat a cote de la plaque, sans support. Profondeur allongee jusqu'a ce que l'ensemble plaque + socle
+    resiste a BASCULE_MIN degres d'inclinaison vers l'avant ET vers l'arriere (centre de gravite au-dessus de la semelle).
+    Repere local : avant du socle en y = 0, semelle en z = 0. -> (solide, bilan)."""
+    jeu, paroi, fw = 0.35, 4.0, 4.0
+    a = math.radians(SOCLE_ANGLE)
+    ta, ca, sa = math.tan(a), math.cos(a), math.sin(a)
+    t = e + 2 * jeu                                     # fente un peu plus large que la plaque (bords chanfreines)
+    dy = t / ca
+    zf = 3.0                                            # fond de fente
+    Hs = zf + SOCLE_CACHE * ca                          # la fente cache SOCLE_CACHE mm de plaque
+    Ls = W + 2 * jeu + 0.6
+    Ws = Ls + 2 * paroi
+    ys0 = fw
+    y_haut_fente = ys0 + dy + (Hs - zf) * ta            # arriere de la fente au ras du dessus
+    fente = Polygon([(ys0, zf), (ys0 + dy, zf), (ys0 + dy + (Hs + 2 - zf) * ta, Hs + 2), (ys0 + (Hs + 2 - zf) * ta, Hs + 2)])
+    # plaque : centre de gravite a mi-hauteur le long de la pente, depuis le milieu du fond de fente
+    yp = ys0 + dy / 2 + sa * (H / 2)
+    zp = zf + ca * (H / 2)
+    mp = e * W * H                                      # masses ~ volumes (meme matiere, plein)
+    queue_h = 6.0                                       # arriere du socle plus bas : moins de matiere, meme semelle
+    D = y_haut_fente + paroi
+    while True:
+        prof = Polygon([(0, 0), (D, 0), (D, queue_h), (y_haut_fente + paroi, queue_h), (y_haut_fente + paroi, Hs),
+                        (0, Hs)]) if D > y_haut_fente + paroi + 1 else sbox(0, 0, D, Hs)
+        sec = prof.difference(fente)
+        ms_ = sec.area * Ls + prof.area * 2 * paroi
+        c = sec.centroid
+        Y = (mp * yp + ms_ * c.x) / (mp + ms_)
+        Z = (mp * zp + ms_ * c.y) / (mp + ms_)
+        arr = math.degrees(math.atan2(D - Y, Z))
+        av = math.degrees(math.atan2(Y, Z))
+        if arr >= BASCULE_MIN or D > 160:
+            break
+        D += 1.0
+    sol = _profil_yz(prof, Ws) - _profil_yz(fente, Ls)
+    sol = sol - _profil_yz(sbox(-1, -1, D + 1, PIED), Ws + 2) + _profil_yz(sbox(PIED, 0, D - PIED, PIED), Ws - 2 * PIED)
+    info = {"largeur_mm": round(Ws, 1), "profondeur_mm": round(D, 1), "hauteur_mm": round(Hs, 1),
+            "fente_mm": round(t, 2), "angle_deg": SOCLE_ANGLE, "plaque_cachee_mm": SOCLE_CACHE,
+            "bascule_avant_deg": round(av, 1), "bascule_arriere_deg": round(arr, 1),
+            "volume_mm3": round(ms_, 0)}
+    return sol, info
+
+
+def _plan_presentoir(q, rem):
+    lib, W, H = PLAQUES[q["plaque"]]
+    contour = _rect_arrondi(W, H, q["coins"], 24)
+    e, g = _grille(q, q["epaisseur"], rem)
+    base, plat = _plaque(contour, e, q["couche"], q["bord"])
+    cache = sbox(-W / 2 - 1, -H / 2 - 1, W / 2 + 1, -H / 2 + SOCLE_CACHE + 1.0)   # bande glissee dans le socle
+    m = q["marge"]
+    yb = -H / 2 + SOCLE_CACHE + 1.0 + m                 # bas de la zone decoree
+    a_qr = q["qr"] and bool(q["lien"])
+    # la pastille sous l'icone ; bloc icone + phrase en bas a gauche (QR a droite) ou centre (sans QR)
+    s = max(ICONE_MIN, q["icone_taille"])
+    xg = plat.bounds[0] + m                             # bord gauche de la zone decoree
+    if q["icone"] != "aucune":
+        gi, _ = _icone({**q, "icone": "recto"})         # bloc icone + phrase : il tient en entier dans la zone
+        bi = gi.bounds
+        cible = (xg - bi[0] + 0.6 if a_qr else 0.0, yb - bi[1] + 0.6)
+    else:
+        cible = (xg + 16.0 if a_qr else 0.0, yb + 16.0)
+    cible = (cible[0] + q["nfc_x"], cible[1] + q["nfc_y"])
+    zone = _poly(plat.difference(cache))
+    centre, msg = _caler_poche(q, zone, cible, (0.0, 0.0))
+    if msg:
+        rem.append(msg.capitalize() + ".")
+    socle, si = _socle(q, W, H, e)
+    if si["bascule_arriere_deg"] < BASCULE_MIN or si["bascule_avant_deg"] < BASCULE_MIN:
+        rem.append(f"Stabilité limite : il suffit d'incliner le présentoir de {_fr(min(si['bascule_avant_deg'], si['bascule_arriere_deg']), 0)}° pour le renverser.")
+    ecart = 6.0
+    socle = socle.translate((0.0, -H / 2 - ecart - si["profondeur_mm"], 0.0))
+    info = {"plaque": lib, "variante": VARIANTES[q["variante"]][0], "largeur_mm": W, "hauteur_mm": H, "socle": si,
+            "debout_mm": [round(si["largeur_mm"], 1), round(si["profondeur_mm"], 1),
+                          round(3.0 + H * math.cos(math.radians(SOCLE_ANGLE)), 1)]}
+    return {"base": base, "contour": contour, "plat": plat, "e": e, "grille": g, "pastille": tuple(centre),
+            "exclu": cache, "dims": (W, H), "socle": socle, "zone_bas": yb, "info": info}
+
+
+def _empiler_presentoir(q, els, pl, rem):
+    """Presentoir : logo, nom + phrase, etoiles empiles depuis le haut, centres ; l'icone et le QR restent en bas."""
+    plat = pl["plat"]
+    x0, y0, x1, y1 = _poly(plat.buffer(-q["marge"], 16)).bounds
+    det = q["couleurs"] == "details"
+    pile = [x for x in els if x.face == "recto" and x.nom in ("logo", "texte")]
+    pile.sort(key=lambda x: 0 if x.nom == "logo" else 1)
+    if q["etoiles"]:
+        st = _etoiles(x1 - x0, 6.0 if q["plaque"] == "a6" else 5.0)
+        pile.append(Element("etoiles", "recto", st, "relief" if q["finition"] != "grave" else "grave", det,
+                            q["relief"] if q["finition"] != "grave" else q["gravure"]))
+        els.append(pile[-1])
+    bas = [x for x in els if x.face == "recto" and x.nom in ("icone", "qr")]
+    haut_bas = max([x.poly.bounds[3] + (4 * (pl.get("_module_qr") or 0) if x.nom == "qr" else 0.0) for x in bas],
+                   default=pl["zone_bas"])
+    ecart = 4.0
+    if pile:                                    # l'espace libre se repartit entre les elements (jamais moins de 4 mm)
+        libre = (y1 - haut_bas - 2.0) - sum(x.poly.bounds[3] - x.poly.bounds[1] for x in pile) - ecart * (len(pile) - 1)
+        ecart += max(0.0, min(libre / (len(pile) + 1), 8.0))
+    y = y1
+    for x in pile:
+        b = x.poly.bounds
+        x.poly = affinity.translate(x.poly, -(b[0] + b[2]) / 2, y - b[3])
+        y = x.poly.bounds[1] - ecart
+    if bas:
+        if y + ecart < haut_bas + 2.0:              # 2 mm de jour entre le haut et le bas du decor
+            rem.append("Le haut du présentoir (logo, nom, étoiles) touche l'icône ou le QR : réduis le logo, "
+                       "enlève une ligne ou prends la plaque A6.")
+    if pile and pile[-1].poly.bounds[1] < pl["zone_bas"]:
+        rem.append("Le décor descend dans la partie cachée par le socle : réduis le logo ou le texte.")
+    return els
+
+
 # ================================================================== assemblage
 def _faces(q, pl):
     m = q["marge"]
@@ -2053,11 +2228,18 @@ def _faces(q, pl):
 def construire(q):
     """-> (corps, details, bilan). Manifolds dans le repere final (pose sur z = 0, centre en X / Y)."""
     rem = []
-    pl = {"carte": _plan_carte, "porte_cle": _plan_porte_cle, "support": _plan_support}[q["objet"]](q, rem)
+    pl = {"carte": _plan_carte, "porte_cle": _plan_porte_cle, "support": _plan_support,
+          "presentoir": _plan_presentoir}[q["objet"]](q, rem)
     poche = _poche(q, *pl["pastille"])
     pl["poche"] = poche
     faces = _faces(q, pl)
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
+    if q["objet"] == "presentoir":
+        pl["_module_qr"] = (info.get("qr") or {}).get("module_mm")
+        els = _empiler_presentoir(q, els, pl, rem)
+        if q["etoiles"]:
+            info["etoiles"] = {"nombre": 5, "hauteur_mm": round(next(x for x in els if x.nom == "etoiles").poly.bounds[3]
+                                                                 - next(x for x in els if x.nom == "etoiles").poly.bounds[1], 1)}
     ot = pl.get("outil") or {}
     if ot.get("relief") is not None and not ot["relief"].is_empty:        # carte d'essai : la mire en relief
         g = _propre(ot["relief"].intersection(pl["plat"]), 0.1, 0.05)
@@ -2121,6 +2303,8 @@ def construire(q):
     if ap["poses"]:                                     # reliefs au fond d'une bande creusee : apres les gravures
         corps = corps + _union(ap["poses"])
     corps = _propre3d(corps) - vide
+    if pl.get("socle") is not None:                    # presentoir : le socle s'imprime a cote de la plaque
+        corps = corps + pl["socle"]
     details = _union(det)
     if ap["coupes_det"] and not details.is_empty():     # texte en negatif a travers une bande en couleur 2
         details = details - _union(ap["coupes_det"])
@@ -2221,6 +2405,12 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
                  "Feuille ferrite NFC 0,1-0,2 mm (2 disques) + alu de canette aplati (1 disque)"]
     if q["objet"] == "porte_cle":
         quinc.append("Anneau brisé Ø25 mm (+ chaînette si besoin)")
+    if q["objet"] == "presentoir":
+        si = pl["info"]["socle"]
+        etapes.append(f"Glisse la plaque dans la fente du socle, décor vers l'avant : elle se penche de "
+                      f"{_fr(SOCLE_ANGLE, None)}° et reste stable (il faut incliner l'ensemble de "
+                      f"{_fr(min(si['bascule_avant_deg'], si['bascule_arriere_deg']), 0)}° pour le renverser).")
+        quinc.append("4 patins silicone adhésifs Ø8 mm sous le socle (conseillés sur un comptoir lisse)")
     if q["objet"] == "support" and pl["info"].get("patins"):
         quinc.append(f"{pl['info']['patins']} patins silicone adhésifs Ø8 × 2 mm")
     if len(q["lien"]) > LIEN_MAX["NTAG213"]:
@@ -2234,7 +2424,7 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     out = {"objet": q["objet"], "nom": OBJETS[q["objet"]], "dimensions_mm": dims,
            "tient_sur_plateau": dims[0] <= PLATEAU[0] and dims[1] <= PLATEAU[1],
            "volume_mm3": round(corps.volume() + (0 if details.is_empty() else details.volume()), 1),
-           "pieces": 1 + (0 if details.is_empty() else 1), "nfc": nfc, "etapes": etapes, "quincaillerie": quinc,
+           "pieces": (2 if q["objet"] == "presentoir" else 1) + (0 if details.is_empty() else 1), "nfc": nfc, "etapes": etapes, "quincaillerie": quinc,
            "remarques": list(dict.fromkeys(rem)), "impression": ip, "reglages": {k: v for k, v in q.items() if k != "apercu"},
            **pl["info"], **info, **({"lumiere": pl["fenetre_led"]} if pl.get("fenetre_led") else {})}
     if q["objet"] == "support":
@@ -2374,6 +2564,8 @@ def generer(p: dict) -> list:
         m.metadata["impression"] = inf["impression"]
         m.metadata["infos"] = inf
         out.append(m)
+    if p.get("monte") and q["objet"] == "presentoir" and out:   # PHOTOS seulement : plaque debout dans son socle
+        out = _monter(q, out, inf)
     if q.get("face_plateau") and out:                 # recto contre le plateau : demi-tour autour de X, MEME decalage
         import trimesh as _tm                          # pour toutes les pieces (le decor reste dans ses gravures)
         rot = _tm.transformations.rotation_matrix(math.pi, [1, 0, 0])
@@ -2383,6 +2575,38 @@ def generer(p: dict) -> list:
         for m in out:
             m.apply_translation([0, 0, dz])
     return out
+
+
+def _monter(q, out, inf):
+    """Presentoir ASSEMBLE pour les photos de la boutique (jamais pour imprimer) : la plaque est relevee, penchee de
+    SOCLE_ANGLE vers l'arriere, posee au fond de la fente du socle. 2 couleurs a la hauteur : le relief de la plaque
+    (au-dessus de son epaisseur) devient un maillage a part -> [corps (plaque + socle), decor]."""
+    import trimesh as _tm
+    corps = out[0]
+    parts = corps.split(only_watertight=False)
+    parts = sorted(parts, key=lambda m: -m.volume)
+    socle = min(parts[:2], key=lambda m: m.extents[1])            # le socle : le moins long en Y
+    plaque = _tm.util.concatenate([m for m in parts if m is not socle])
+    e = float(inf["reglages"]["epaisseur"])
+    decor = list(out[1:])
+    if q["couleurs"] == "hauteur":                                 # relief de la plaque = couleur 2
+        haut = plaque.slice_plane([0, 0, e], [0, 0, 1], cap=True)
+        plaque = plaque.slice_plane([0, 0, e], [0, 0, -1], cap=True)
+        decor = [haut]
+    a = math.radians(SOCLE_ANGLE)
+    R = _tm.transformations.rotation_matrix(math.pi / 2 - a, [1, 0, 0])   # dessus de la plaque vers l'avant (-Y)
+    pieces = [plaque, *decor]
+    for m in pieces:
+        m.apply_transform(R)
+    bp = _tm.util.concatenate(pieces).bounds
+    bs = socle.bounds
+    t = [(bs[0][0] + bs[1][0]) / 2 - (bp[0][0] + bp[1][0]) / 2, bs[0][1] + 4.0 + 0.05 - bp[0][1], 3.0 - bp[0][2]]
+    for m in pieces:
+        m.apply_translation(t)
+    res = [_tm.util.concatenate([plaque, socle]), *decor]
+    for m in res:
+        m.metadata.update({"nom": "Présentoir monté (photo)", "infos": {**inf, "monte": True}, "impression": inf["impression"]})
+    return res
 
 
 def infos(p: dict) -> dict:

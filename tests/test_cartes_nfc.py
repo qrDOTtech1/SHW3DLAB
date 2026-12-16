@@ -601,10 +601,10 @@ def test_api():
         check("API : aucune extension en erreur", not ext["erreurs"], ", ".join(ext["erreurs"]))
         r = c.get("/api/cartes_nfc/catalogue")
         cat = r.json() if r.status_code == 200 else {}
-        check("API : catalogue (3 objets, 10 formes, 32 motifs, modeles, polices permises, defauts)", r.status_code == 200
-              and set(cat.get("objets", {})) == {"carte", "porte_cle", "support"} and len(cat.get("formes", {})) == 10
+        check("API : catalogue (4 objets, 10 formes, 32 motifs, modeles, polices permises, defauts)", r.status_code == 200
+              and set(cat.get("objets", {})) == {"carte", "porte_cle", "support", "presentoir"} and len(cat.get("formes", {})) == 10
               and len(cat.get("motifs", {})) == 32 and len(cat.get("modeles", {})) >= 25 and cat.get("polices") and "pricedown" not in cat["polices"]
-              and all(cat["defauts"][o]["objet"] == o for o in ("carte", "porte_cle", "support")), f"HTTP {r.status_code}")
+              and all(cat["defauts"][o]["objet"] == o for o in ("carte", "porte_cle", "support", "presentoir")), f"HTTP {r.status_code}")
         from atelier.noyau.c3d import GENERATEURS
         check("generateur carte_nfc enregistre dans GENERATEURS", "carte_nfc" in GENERATEURS, str(GENERATEURS.get("carte_nfc")))
         for o in ("carte", "porte_cle", "support"):
@@ -979,8 +979,77 @@ def test_outils():
               (len(neg) == 1) == ferme and inf["lumiere"]["peau_mm"] == (0.4 if ferme else 0.0), str(inf.get("lumiere")))
 
 
+# ====================================================================== 11. presentoir avis (plaque + socle)
+def test_presentoir():
+    cn = _cn()
+    from atelier.produits import cartes_nfc_modeles as MO
+    _gen({"objet": "presentoir"})                                     # a chaud (polices chargees)
+    for plaque in cn.PLAQUES:
+        for variante in cn.VARIANTES:
+            nom = f"presentoir {plaque} / {variante}"
+            ms, inf, dt = _gen({"objet": "presentoir", "plaque": plaque, "variante": variante,
+                                "logo": "picto", "logo_picto": "couverts", "nom": "Le Bistrot"})
+            q = inf["reglages"]
+            check(f"{nom} : apercu en moins de 3 s", dt < 3.0, f"{dt:.2f} s")
+            check(f"{nom} : etanche, sur le plateau", all(m.is_watertight for m in ms) and inf["tient_sur_plateau"],
+                  str(inf["dimensions_mm"]))
+            pos, neg = _composantes(ms[0])
+            check(f"{nom} : 2 pieces (plaque + socle) + 1 logement ferme", len(pos) == 2 and len(neg) == 1,
+                  f"{len(pos)} solides, {len(neg)} cavites")
+            # stabilite recalculee sur les maillages : plaque penchee dans le socle, centre de gravite commun
+            sol = ms[0].split(only_watertight=False)
+            plaque_m, socle_m = sorted(sol, key=lambda m: -m.extents[1])[:2]
+            W, H, e = float(inf["largeur_mm"]), float(inf["hauteur_mm"]), float(q["epaisseur"])
+            si = inf["socle"]
+            a = math.radians(si["angle_deg"])
+            D, Hs = si["profondeur_mm"], si["hauteur_mm"]
+            # socle : centre de gravite du maillage, repere avant du socle = y min
+            cs = socle_m.center_mass
+            ys = cs[1] - socle_m.bounds[0][1]
+            zs = cs[2]
+            yp = 4.0 + si["fente_mm"] / math.cos(a) / 2 + math.sin(a) * H / 2
+            zp = 3.0 + math.cos(a) * H / 2
+            mp, ms_ = plaque_m.volume, socle_m.volume
+            Y = (mp * yp + ms_ * ys) / (mp + ms_)
+            Z = (mp * zp + ms_ * zs) / (mp + ms_)
+            arr, av = math.degrees(math.atan2(D - Y, Z)), math.degrees(math.atan2(Y, Z))
+            check(f"{nom} : stable (basculement avant {av:.0f} deg, arriere {arr:.0f} deg >= {cn.BASCULE_MIN:g})",
+                  min(arr, av) >= cn.BASCULE_MIN - 0.5 and socle_m.extents[2] < 20)
+            check(f"{nom} : fente plus large que la plaque, plaque >= 3,2 mm",
+                  si["fente_mm"] > e + 0.4 and e >= 3.2 - 1e-6, f"fente {si['fente_mm']} plaque {e}")
+            # pastille noyee : couverture et plancher >= 0,4 mm, pause sur la grille
+            n = inf["nfc"]
+            check(f"{nom} : poche NFC noyee, couverture et plancher >= 0,4", n["mode"] == "noyee"
+                  and n["couverture_mm"] >= EP_MIN - 1e-6 and n["plancher_mm"] >= EP_MIN - 1e-6 and n.get("pause_z"),
+                  f"{n['couverture_mm']} / {n['plancher_mm']}")
+            # bande cachee par le socle : rien ne depasse de la plaque (z <= e) sur les 13 mm du bas
+            pb = plaque_m.bounds
+            sec = _coupe(_sol(plaque_m), e + 0.1)
+            from shapely.geometry import box
+            bas = box(pb[0][0], pb[0][1], pb[1][0], pb[0][1] + cn.SOCLE_CACHE)
+            check(f"{nom} : aucun decor dans la partie cachee par le socle", sec.intersection(bas).area < 0.5,
+                  f"{sec.intersection(bas).area:.1f} mm2")
+            mauvais = [r for r in inf["remarques"] if any(g in r for g in ("touche", "chevauche", "trop grand", "ne tient pas", "dépasse", "descend"))]
+            check(f"{nom} : mise en page sans defaut", not mauvais, str(mauvais[:1]))
+            caps = [x["capitales_mm"] for x in inf["texte"]]
+            check(f"{nom} : nom >= 5,5 mm, phrase >= 4 mm, phrase d'appel >= 4 mm", caps[0] >= 5.5 - 1e-6
+                  and min(caps) >= 4.0 - 1e-6 and inf["icone"]["appel_capitales_mm"] >= 4.0 - 1e-6, str(caps))
+            check(f"{nom} : etoiles selon la variante", ("etoiles" in inf) == bool(cn.VARIANTES[variante][2]))
+    # QR relu sur le maillage (lien d'avis)
+    ms, inf, _ = _gen({"objet": "presentoir", "lien": "https://g.page/r/CabcdEFGH/review"})
+    check("presentoir : QR present, module >= 0,8 mm", inf.get("qr", {}).get("module_mm", 0) >= 0.8, str(inf.get("qr")))
+    # modeles par metier
+    for cle in MO.MODELES:
+        p = MO.appliquer({"objet": "presentoir"}, cle, cn.defauts("presentoir"), exemple=True)
+        ms, inf, dt = _gen(p)
+        mauvais = [r for r in inf["remarques"] if any(g in r for g in ("touche", "chevauche", "trop grand", "ne tient pas"))]
+        check(f"presentoir modele {cle} : etanche, mise en page sans defaut", all(m.is_watertight for m in ms) and not mauvais,
+              f"{inf['reglages']['nom']} {mauvais[:1]}")
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
-           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils}
+           "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
+           "presentoir": test_presentoir}
 
 
 def main(args):

@@ -84,10 +84,12 @@ def monter(app, ctx):
         from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
         d = B.logo_local(client(), job["params"], ctx.DATA / "images")
         q = B.params_moteur(cn, mo, d)
+        if q.get("objet") == "presentoir":              # photo : le presentoir monte, debout dans son socle
+            q = {**q, "monte": 1}
         with ctx.cao:                                   # un calcul lourd a la fois sur le poste
             ms = cn.generer(q)
             inf = ms[0].metadata["infos"]
-            coupe = inf["reglages"]["epaisseur"] if inf["reglages"].get("couleurs") == "hauteur" else None
+            coupe = inf["reglages"]["epaisseur"] if inf["reglages"].get("couleurs") == "hauteur" and not inf.get("monte") else None
             cols = list(B.couleurs_de(d))
             fin = B.finitions_de(d)
             return {v: B.png_vers_jpeg(RB.rendre(ms, cols, vue=v, fond="blanc", taille=TAILLE, coupe_z=coupe, finitions=fin))
@@ -210,7 +212,7 @@ def monter(app, ctx):
                 nfc = B.logo_local(client(), nfc, ctx.DATA / "images")
                 produit = c.get("produit") or {}
                 bobines = (ctx.lire() or {}).get("bobines") or []
-                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Présentoir"}
+                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Support de cartes", "presentoir": "Présentoir avis"}
                 objets, y = [], 0.0
                 for d, nombre, libelle in B.articles(nfc, int(produit.get("quantite") or 1)):
                     q = B.params_moteur(cn, mo, d)

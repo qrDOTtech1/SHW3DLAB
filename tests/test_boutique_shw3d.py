@@ -130,6 +130,10 @@ def test_params_moteur():
     verifie([(d["nom"], n) for d, n, _ in eq] == [("Léa", 1), ("Tom", 1), ("Léa", 2)], "equipe : un exemplaire par nom")
     une = B.params_moteur(cn, mo, {**REGLAGES, "objet": "carte", "modele": "avocat", "unicolore": True})
     verifie(une["couleurs"] == "une", "produit 1 couleur")
+    pres = cn.reglages(B.params_moteur(cn, mo, {**{k: v for k, v in REGLAGES.items() if k != "ligne2"}, "objet": "presentoir", "modele": "restaurant",
+                                                "variante": "wifi", "plaque": "carre", "nom": "Chez Léa"}))
+    verifie(pres["objet"] == "presentoir" and pres["variante"] == "wifi" and pres["plaque"] == "carre"
+            and pres["ligne2"] == "Wi-Fi gratuit" and pres["qr"] and not pres["etoiles"], "presentoir : variante, plaque, phrase, QR")
 
 
 def test_rendu_deux_couleurs_a_la_hauteur():

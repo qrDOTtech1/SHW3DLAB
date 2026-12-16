@@ -358,6 +358,46 @@ for _p, _ident in (("steven", _STEVEN), ("hugo", _HUGO)):
                                  "couleurs": [BLANC, NOIR], "identite": _ident, **_D_TRAME}
 
 
+# ------------------------------------------------------------------ presentoirs (plaque avis + socle) par metier
+# Mise en page fixe du presentoir (logo, nom, phrase, etoiles en haut ; icone sur la pastille + QR en bas) : le modele
+# donne le style (polices, pictogramme, cadre, motif de fond, couleurs). Jamais de logo de marque (Google, Instagram).
+_P_BASE = {"logo_pos": "h", "texte_pos": "h", "texte_align": "centre", "icone": "recto", "icone_pos": "pastille",
+           "qr": 1, "qr_pos": "bd", "qr_rendu": "relief", "logo_rendu": "relief", "texte_rendu": "relief"}
+_P_STYLE = {   # metier -> (police du nom, police des lignes, pictogramme, cadre, motif de fond, couleurs du rendu, phrase d'exemple)
+    "avocat": ("georgia_gras", "segoe_gras", "balance", "double", "aucun", "details", "Cabinet Duval"),
+    "immobilier": ("segoe_gras", "calibri_gras", "maison", "filet", "aucun", "hauteur", "Agence du Centre"),
+    "mecanique": ("impact", "verdana_gras", "garage", "aucun", "aucun", "hauteur", "Garage du Centre"),
+    "coiffure": ("bebas", "segoe_gras", "ciseaux", "filet", "aucun", "hauteur", "Salon Élégance"),
+    "restaurant": ("georgia_gras", "segoe_gras", "couverts", "double", "aucun", "details", "Le Bistrot du Port"),
+    "btp": ("impact", "verdana_gras", "casque", "aucun", "aucun", "hauteur", "Bâti Rénov"),
+    "sante": ("segoe_gras", "calibri_gras", "coeur_pouls", "filet", "aucun", "hauteur", "Cabinet Santé"),
+    "photo": ("bebas", "segoe_gras", "appareil_photo", "aucun", "aucun", "hauteur", "Studio Lumière"),
+    "coach": ("impact", "verdana_gras", "haltere", "aucun", "aucun", "hauteur", "Salle Énergie"),
+    "tech": ("segoe_gras", "verdana_gras", "puce", "filet", "aucun", "hauteur", "Atelier Numérique"),
+    "fleuriste": ("georgia_gras", "segoe_gras", "fleur", "filet", "aucun", "details", "Fleurs de Saison"),
+    "architecte": ("segoe_gras", "calibri_gras", "equerre", "filet", "aucun", "hauteur", "Atelier Archi"),
+    "commerce": ("bebas", "segoe_gras", "sac", "filet", "aucun", "hauteur", "La Boutique"),
+}
+
+
+def _presentoir(cle):
+    pol, pol2, picto, cadre, motif, coul, nom = _P_STYLE.get(cle, ("bebas", "verdana_gras", "", "aucun", "aucun", "hauteur", "Votre établissement"))
+    d = {**_P_BASE, "police": pol, "police2": pol2, "cadre": cadre, "motif": motif, "couleurs": coul}
+    d.update({"logo": "picto", "logo_picto": picto, "logo_taille": 18} if picto else {"logo": "aucun"})
+    return d
+
+
+for _cle in list(MODELES) + list(DEMOS):
+    _base = MODELES.get(_cle) or DEMOS[_cle]
+    if _cle in DEMOS:                                       # demos SHW 3DLAB : logo SHW, identite de la demo
+        _base["presentoir"] = {**_P_BASE, "logo": "shw3dlab_v", "logo_taille": 30, "police": "bebas",
+                               "police2": "segoe_gras", "couleurs": "details", "cadre": "aucun"}
+    else:
+        _base["presentoir"] = _presentoir(_cle)
+for _cle, _m_ in MODELES.items():                         # exemple du presentoir : un nom d'etablissement
+    _m_["exemple_presentoir"] = {"nom": _P_STYLE[_cle][6] if _cle in _P_STYLE else _m_["exemple"]["nom"]}
+
+
 def tous():
     return {**MODELES, **DEMOS}
 
@@ -369,13 +409,13 @@ def appliquer(p: dict, cle: str, defauts_objet: dict, exemple=False) -> dict:
     if m is None:
         raise ValueError(f"modèle inconnu : {cle} (connus : {', '.join(tous())})")
     objet = p.get("objet") or defauts_objet.get("objet", "carte")
-    q = {**defauts_objet, **m[objet], "objet": objet, "modele": cle}
+    q = {**defauts_objet, **m.get(objet, {}), "objet": objet, "modele": cle}
     for k in IDENTITE:                      # identite du client, sauf ce que le modele impose (ex. mode recto / verso)
-        if k in p and k not in m[objet]:
+        if k in p and k not in m.get(objet, {}):
             q[k] = p[k]
     if p.get("logo") == "image" and p.get("logo_image"):
         q["logo"] = "image"
-    if objet != "carte" and "icone" not in m[objet]:          # petits objets : l'icone ne doit pas croiser le texte
+    if objet != "carte" and "icone" not in m.get(objet, {}):          # petits objets : l'icone ne doit pas croiser le texte
         q["icone"] = "aucune"
     if objet == "porte_cle" and q.get("logo_face", "recto") == q.get("texte_face", "recto") == "recto"             and q.get("logo", "aucun") != "aucun":            # logo et nom cote a cote sur le porte-cle
         q["logo_taille"] = min(q.get("logo_taille", 14), 12)
@@ -390,6 +430,8 @@ def appliquer(p: dict, cle: str, defauts_objet: dict, exemple=False) -> dict:
         q["logo_taille"] = min(q.get("logo_taille", 26), 26 if q.get("logo", "").startswith("shw3dlab") else 16)
     if "identite" in m:
         q.update(m["identite"])
+    elif exemple and objet == "presentoir":                 # un etablissement, pas une personne ; phrase de la variante
+        q.update(m.get("exemple_presentoir") or {"nom": m["exemple"]["nom"]})
     elif exemple:
         q.update(m["exemple"])
     return q
