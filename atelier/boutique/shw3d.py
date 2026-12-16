@@ -496,12 +496,16 @@ def pauses_plateau(impressions: list) -> list:
                                      "message": pz.get("message") or ""})
         for z in (imp or {}).get("changement_couleur_z") or []:
             z = round(float(z), 2)
-            vues.setdefault(("couleur", z), {"z_mm": z, "type": "couleur", "quoi": "changement de bobine (couleur 2)",
-                                             "message": "Pause : decharge la bobine, charge la couleur 2, purge, puis Reprendre. "
-                                                        "Tout ce qui est au-dessus sort en couleur 2."})
+            vues.setdefault(("couleur", z), {"z_mm": z, "type": "couleur", "quoi": "changement de bobine",
+                                             "message": "Pause : décharge la bobine, charge l'autre couleur, purge, "
+                                                        "puis Reprendre. Tout ce qui est au-dessus sort dans cette couleur."})
     out = sorted(vues.values(), key=lambda x: (x["z_mm"], x["type"] != "pose"))
+    n = 0
     for i, p in enumerate(out, 1):
         p["ordre"] = i
+        if p["type"] == "couleur":
+            n += 1
+            p["quoi"] = f"changement de bobine n° {n}"
     return out
 
 

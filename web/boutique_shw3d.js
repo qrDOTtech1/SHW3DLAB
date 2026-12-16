@@ -116,13 +116,20 @@ function vueCommandes() {
 }
 
 // ------------------------------------------------------------------ tournée postale
+// K2 SE sans CFS ni AMS : chaque pause est manuelle (poser la puce, changer de bobine), dans l'ordre des hauteurs.
+function pausesHtml(ps) {
+  if (!ps) return '<p class="bad">Pauses inconnues : prépare le plateau à nouveau.</p>';
+  if (!ps.length) return '<p class="mute">Aucune pause : une seule couleur, sans puce.</p>';
+  return `<ol class="bq-pauses">${ps.map(p => `<li><b>z = ${p.z_mm.toFixed(2).replace('.', ',')} mm</b> · ${p.type === 'couleur'
+    ? '<span class="badge warn">changement de bobine manuel</span>' : '<span class="badge ok">pose</span>'} ${esc(p.quoi)}<br><span class="mute">${esc(p.message)}</span></li>`).join('')}</ol>`;
+}
 function vueLot(l) {
   if (!l) return '<p class="mute">Tournée introuvable.</p>';
   const st = LOTS[l.statut] || [l.statut, ''];
   const cartes = l.cartes || [];
   const nbPl = Math.ceil(cartes.length / (l.par_plateau || 6));
   const plateaux = (l.plateaux || []).map(p => `<div class="bq-plateau"><b>Plateau ${p.numero}/${l.plateaux.length}</b> <span class="mute">${p.cartes.length} cartes : ${esc(p.cartes.join(', '))}</span>
-      <button class="primary" data-plateau="${esc(p.projet)}">Voir le plateau</button></div>`).join('');
+      <button class="primary" data-plateau="${esc(p.projet)}">Voir le plateau</button></div>${pausesHtml(p.pauses)}`).join('');
   return `<div class="bq-lot-tete">
       <div><h3 style="margin:0">${esc(l.nom)}</h3><span class="mute">créée le ${jour(l.cree)} · ${esc(l.responsable)} · ${cartes.length} cartes offertes</span>
         <span class="badge ${st[1]}">${esc(st[0])}</span>${l.imprime_le ? ` <span class="mute">imprimée le ${jour(l.imprime_le)}</span>` : ''}</div>
@@ -130,7 +137,8 @@ function vueLot(l) {
         <button class="primary" data-preparer="${esc(l.id)}" title="Génère les ${cartes.length} cartes (nom du commerce, modèle de son métier, QR en fenêtre vers son lien court), rangées en ${nbPl} plateau(x) K2 SE de ${l.par_plateau} cartes au plus">${l.plateaux?.length ? 'Préparer le plateau à nouveau' : 'Préparer le plateau'} (${nbPl} plateau${nbPl > 1 ? 'x' : ''})</button>
         ${l.statut === 'preparation' ? `<button data-imprime="${esc(l.id)}" title="Passe la tournée à « Imprimée » sur shw3d.pro (aucune commande envoyée à l'imprimante)">Marquer imprimée</button>` : ''}
       </div></div>
-    ${plateaux ? `<div class="bq-plateaux">${plateaux}<p class="mute">Ouvre chaque plateau dans Création 3D, vérifie-le à l'écran, puis imprime avec ton bouton habituel (confirmation demandée). La puce NFC de chaque carte reçoit le même lien court.</p></div>` : ''}
+    ${(l.a_corriger || []).length ? `<div class="bq-defauts"><b class="bad">${l.a_corriger.length} carte(s) écartée(s) du plateau : défaut trouvé au contrôle</b><ul>${l.a_corriger.map(c => `<li><b>${esc(c.entreprise)}</b> (${esc(c.code)}) : ${esc(c.defauts.join(' · '))}</li>`).join('')}</ul></div>` : ''}
+    ${plateaux ? `<div class="bq-plateaux">${plateaux}<p class="mute">Ouvre chaque plateau dans Création 3D, vérifie-le à l'écran, puis imprime avec ton bouton habituel (confirmation demandée). Ta K2 SE n'a ni CFS ni AMS : chaque pause ci-dessus est manuelle, dans cet ordre, aucune couleur ne change toute seule. La puce NFC de chaque carte reçoit le même lien court.</p></div>` : ''}
     <table class="tbl bq-table"><thead><tr><th>#</th><th>Entreprise</th><th>Métier</th><th>Ville</th><th>Modèle</th><th>Code de la carte</th><th>Code secret</th><th>Lien court</th></tr></thead>
     <tbody>${cartes.map(c => `<tr><td>${esc(c.ordre ?? '')}</td><td><b>${esc(c.entreprise)}</b></td><td>${esc(c.metier)}</td><td>${esc(c.ville)}</td>
       <td>${esc(c.modele_nom || c.modele)}</td><td class="mono">${esc(c.code)}</td><td class="mono">${esc(c.code_secret ?? '—')}</td>
@@ -192,7 +200,7 @@ function brancher(p) {
     const l = (B.lots || []).find(x => x.id === b.dataset.preparer);
     b.disabled = true; b.textContent = `Génération des ${l?.cartes?.length || ''} cartes… (environ 5 s par carte)`;
     agir(() => api(`/api/boutique_shw3d/postal/${b.dataset.preparer}/plateau`, {}),
-      r => `${r.plateaux.length} plateau(x) prêt(s) : ouvre-les pour les vérifier avant d'imprimer`);
+      r => `${r.plateaux.length} plateau(x) prêt(s)${r.a_corriger?.length ? `, ${r.a_corriger.length} carte(s) écartée(s) pour défaut` : ''} : ouvre-les pour les vérifier avant d'imprimer`);
   });
   p.querySelectorAll('[data-imprime]').forEach(b => b.onclick = () => {
     if (confirm('Marquer cette tournée « Imprimée » sur shw3d.pro ? (Rien n’est envoyé à l’imprimante.)'))
