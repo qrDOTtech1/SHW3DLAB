@@ -192,8 +192,8 @@ MODELES = {
         {"forme": "rectangle", "largeur": 76, "hauteur": 36, "logo": "picto", "logo_picto": "sac", "logo_face": "recto", "logo_pos": "c",
          "logo_taille": 18, "texte_lignes": 1, "texte_pos": "c", "texte_face": "verso", "texte_rendu": "grave", "police": "righteous",
          "couleurs": "hauteur"},
-        {"police": "righteous", "police2": "candara_gras", "logo": "picto", "logo_picto": "sac", "logo_pos": "g",
-         "texte_pos": "d", "bande": "haut", "bande_taille": 8, "couleurs": "hauteur"}),
+        {"police": "righteous", "police2": "candara_gras", "logo": "picto", "logo_picto": "sac", "logo_pos": "h",
+         "texte_pos": "b", "texte_align": "centre", "bande": "haut", "bande_taille": 8, "couleurs": "hauteur"}),   # nom long : sous le logo
 }
 
 MODELES["recto_verso"] = _m(

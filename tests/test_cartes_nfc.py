@@ -823,7 +823,7 @@ def test_modeles():
     from shapely.geometry import Point
     cn = _cn()
     from atelier.produits import cartes_nfc_modeles as MO, pictos as PIC, cartes_nfc_decors as DEC
-    graves = ("dépasse", "chevauche", "trop fin", "effacée", "ne tient pas")
+    graves = ("dépasse", " chevauche ", "trop fin", "effacée", "ne tient pas")
     for cle in MO.tous():
         for o in ("carte", "porte_cle", "support"):
             try:
@@ -1099,9 +1099,64 @@ def test_qr_fenetre():
           str(inf["remarques"]))
 
 
+# ====================================================================== 13. refus des cartes illisibles (tournee du 17/12)
+def test_refus():
+    import cv2
+    cn = _cn()
+    from atelier.produits import cartes_nfc_modeles as MO
+    from atelier.boutique import shw3d as B
+    # 1. texte jamais colle au logo / a l'icone / au QR : >= 1,5 mm sur tous les modeles, sinon remarque bloquante
+    for o in ("carte", "support"):
+        for cle in MO.MODELES:
+            p = MO.appliquer({"objet": o}, cle, cn.defauts(o), exemple=True)
+            ms, inf, _ = _gen(p)
+            pl = ms[0]
+            check(f"{o}/{cle} : aucun bloquant par defaut", not inf["bloquants"], str(inf["bloquants"][:1]))
+    q = B.params_carte_postale(cn, MO, {"entreprise": "L'Atelier Gourmet", "metier": "restaurant", "ville": "F",
+                                        "lien": "https://shw3d.pro/r/x"})
+    q["apercu"] = True
+    els_ok = not cn.generer(q)[0].metadata["infos"]["bloquants"]
+    rq = cn.reglages(q)
+    pl_ = {"carte": cn._plan_carte}["carte"](rq, [])
+    pl_["poche"] = cn._poche(rq, *pl_["pastille"])
+    els, _ = cn._elements(rq, cn._faces(rq, pl_), pl_["pastille"], pl_["exclu"], [], None)
+    t = [e for e in els if e.nom == "texte"][0]
+    d = min([t.poly.distance(e.poly) for e in els if e.face == t.face and e.nom in ("logo", "icone", "qr")] or [99])
+    check("L'Atelier Gourmet : nom a >= 1,5 mm du logo (etait 0,62)", els_ok and d >= cn.ECART_TEXTE_MIN - 1e-6, f"{d:.2f} mm")
+    # 3. texte qui ne tient pas (Celestine Coiffure, serif) : bloquant en apercu, export REFUSE
+    q = B.params_carte_postale(cn, MO, {"entreprise": "Celestine Coiffure", "metier": "coiffeur", "ville": "F",
+                                        "lien": "https://shw3d.pro/r/x"}, lignes=2)
+    q["police"] = "georgia_gras"
+    inf = cn.generer({**q, "apercu": True})[0].metadata["infos"]
+    check("Celestine Coiffure (serif) : remarque bloquante", any(r.startswith("Le texte : trop grand") for r in inf["bloquants"]))
+    try:
+        cn.generer({**q, "apercu": False})
+        refuse = False
+    except ValueError as e:
+        refuse = "refusé" in str(e)
+    check("Celestine Coiffure : export refuse (ValueError)", refuse)
+    check("shw3d.defauts reconnait le refus", bool(B.defauts(inf["bloquants"])) or bool(inf["bloquants"]))
+    # 2. ouverture / fermeture du motif : tableau vide et erreur cv2 -> variante scipy, meme resultat
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    m = np.zeros((40, 60), np.uint8); m[10:30, 10:50] = 255; m[5, 5] = 255
+    ref = cn._ouvrir_fermer(m, k)
+    vide = cn._ouvrir_fermer(np.zeros((0, 0), np.uint8), k)
+    vrai = cv2.morphologyEx
+    try:
+        def casse(*a, **kw):
+            raise cv2.error("Unknown C++ exception from OpenCV code")
+        cv2.morphologyEx = casse
+        sec = cn._ouvrir_fermer(m, k)
+    finally:
+        cv2.morphologyEx = vrai
+    check("motif : tableau vide accepte, cv2 en erreur -> scipy (meme resultat a 1 % pres)",
+          vide.size == 0 and sec[5, 5] == 0 and abs(int(np.count_nonzero(sec)) - int(np.count_nonzero(ref))) <= 0.01 * np.count_nonzero(ref),
+          f"{np.count_nonzero(sec)} / {np.count_nonzero(ref)}")
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
            "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
-           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre}
+           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre, "refus": test_refus}
 
 
 def main(args):

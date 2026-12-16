@@ -1192,6 +1192,12 @@ _ZONES: dict = {}
 
 
 ECART_ELEMENTS = 0.6       # mm minimum (une ligne de buse) entre deux elements d'une meme face (logo, texte, QR, icone)
+ECART_TEXTE = 1.8          # texte <-> logo, icone, QR : en dessous, l'oeil les lit colles (« L'Atelier Gourmet », 17/12)
+ECART_TEXTE_MIN = 1.5      # en dessous : remarque BLOQUANTE (la carte n'est pas exportee)
+
+
+def _ecart(a, b):
+    return ECART_TEXTE if "texte" in (a, b) and {a, b} & {"logo", "icone", "qr"} else ECART_ELEMENTS
 
 
 def _zone_preparee(zone, marge=0.02):
@@ -1221,7 +1227,7 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
         place = lambda x: _placer(x, f.zone, "pastille", 0.0, 0.0, centre) if centre is not None \
             else _placer(x, f.zone, ancre, dx, dy, pl)
         p, echelle = place(g), 1.0
-        occupe = [(_miroir(e.poly) if f.miroir else e.poly).buffer(ECART_ELEMENTS + silence.get(e.nom, 0.0)
+        occupe = [(_miroir(e.poly) if f.miroir else e.poly).buffer(_ecart(e.nom, nom) + silence.get(e.nom, 0.0)
                                                                      + silence.get(nom, 0.0))
                   for e in els if e.face == face and e.nom != "motif"
                   and not (q["objet"] == "presentoir" and "texte" in (e.nom, nom) or q["objet"] == "presentoir" and "logo" in (e.nom, nom))]
@@ -1236,9 +1242,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 c0 = base.centroid
                 for sc in (0.9, 0.8, 0.7, 0.6, 0.5):
                     lg2 = affinity.scale(base, sc, sc, origin=c0)
-                    if not p.intersects(lg2.buffer(ECART_ELEMENTS)):
+                    if not p.intersects(lg2.buffer(ECART_TEXTE)):
                         els[k] = dataclasses.replace(lo_, poly=_miroir(lg2) if f.miroir else lg2)
-                        occ2 = [(_miroir(e.poly) if f.miroir else e.poly).buffer(ECART_ELEMENTS + silence.get(e.nom, 0.0))
+                        occ2 = [(_miroir(e.poly) if f.miroir else e.poly).buffer(_ecart(e.nom, nom) + silence.get(e.nom, 0.0))
                                 for e in els if e.face == face and e.nom != "motif"]
                         lib2 = f.zone.difference(unary_union(occ2))
                         zone = _zone_preparee(lib2 if not lib2.is_empty else f.zone, 0.3)
@@ -1405,6 +1411,14 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
     if bande is not None:
         els.append(Element("bande", "recto", bande, q["bande_rendu"], det,
                            q["relief"] if q["bande_rendu"] == "relief" else q["gravure"]))
+    # texte colle a un autre element (logo, icone, QR) : illisible, carte refusee (presentoir : verifie apres empilement)
+    if q["objet"] != "presentoir":
+        for t_ in [x for x in els if x.nom == "texte"]:
+            for o_ in [x for x in els if x.face == t_.face and x.nom in ("logo", "icone", "qr")]:
+                dist = t_.poly.distance(o_.poly)
+                if dist < ECART_TEXTE_MIN - 1e-6:
+                    rem.append(f"Le texte touche {_NOMS_EL[o_.nom]} ({t_.face}, {_fr(dist, 1)} mm) : illisible, "
+                               "déplace l'un des deux ou réduis le logo.")
     # chevauchements (meme face) ; la bande est faite pour etre survolee
     for i, a in enumerate(els):
         for b in els[i + 1:]:
@@ -1591,6 +1605,22 @@ def _champ_motif(nom, taille, rotation, bx, res, centre=None, boite=None):
     return champ(nom, X, Y, {"taille": taille, "rotation": rotation}) >= 0.5
 
 
+def _ouvrir_fermer(m, k):
+    """Ouverture puis fermeture (uint8 0 / 255). cv2 a deja leve « Unknown C++ exception » sur ce point (non reproduit :
+    appels concurrents de plusieurs fils d'execution, ou tableau vide) : tableau vide rendu tel quel, et en cas d'erreur
+    cv2 le meme calcul par scipy (plus lent, meme resultat aux bords pres)."""
+    import cv2
+    if m.size == 0 or min(m.shape) < 1 or not m.any():
+        return m
+    try:
+        return cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, k), cv2.MORPH_CLOSE, k)
+    except Exception:                                   # cv2.error (« Unknown C++ exception »)
+        from scipy import ndimage
+        st = k.astype(bool)
+        b = ndimage.binary_closing(ndimage.binary_opening(m > 0, structure=st), structure=st)
+        return (b * 255).astype(np.uint8)
+
+
 def _motif_net(nom, taille, rotation, bx, rendu, zone, centre=None, boite=None):
     """Matiere du motif dans `zone` (relief : parties hautes ; grave : parties basses), NETTOYEE sur le raster (ouverture
     puis fermeture de 0,4 mm : ce qui reste s'imprime avec une buse de 0,4) -> (polygone, aire avant nettoyage).
@@ -1610,7 +1640,7 @@ def _motif_net(nom, taille, rotation, bx, rendu, zone, centre=None, boite=None):
     brut = float(np.count_nonzero(m)) * res * res
     r = max(1, int(math.ceil(0.2 / res)))
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-    m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, k), cv2.MORPH_CLOSE, k) & zr
+    m = _ouvrir_fermer(np.ascontiguousarray(m), k) & zr
     m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
     cs, hi = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hi is None:
@@ -2500,7 +2530,18 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
         zs = [p_["z_mm"] for p_ in ip.get("pauses") or [] if p_.get("type") == "couleur"]
         out["tranches_couleur"] = {"z": [round(z + d[2], 3) for z in zs], "roles": ["decor", "corps", "decor"]}
     out["remarques"] = list(dict.fromkeys(rem))
+    out["bloquants"] = bloquants(out["remarques"])
     return out
+
+
+BLOQUANTS = ("Le texte : trop grand pour tenir", "Le texte touche", "Le haut du présentoir", "Le décor descend")
+
+
+def bloquants(remarques) -> list:
+    """Remarques qui rendent l'objet INVENDABLE (texte qui sort ou colle a un autre element) : l'export est refuse."""
+    out = [r for r in remarques or [] if r.startswith(BLOQUANTS)]
+    out += [r for r in remarques or [] if " chevauche " in r and "texte" in r]
+    return list(dict.fromkeys(out))
 
 
 def _retourner_indices(q, pl, ip, rem):
@@ -2636,6 +2677,8 @@ def generer(p: dict) -> list:
     q = reglages(p)
     corps, details, inf = construire(q)
     _memoriser(q, inf)
+    if not q["apercu"] and inf.get("bloquants") and not p.get("forcer"):
+        raise ValueError("objet refusé, il ne serait pas lisible : " + " ".join(inf["bloquants"]))
     out = []
     for nom, s in ((OBJETS[q["objet"]], corps), ("Décor (couleur 2)", details)):
         if s.is_empty():
