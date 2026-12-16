@@ -1,7 +1,7 @@
 {
  "atelier": "steven",
  "poste": "SUPER",
- "maj": 1797336609.6860595,
+ "maj": 1797432190.9543755,
  "bobines": [
   {
    "id": "b1",
@@ -10,7 +10,7 @@
    "matiere": "PLA",
    "couleur": "#151515",
    "couleurs": null,
-   "restant_g": 636.4,
+   "restant_g": 625.4,
    "initial_g": 1000,
    "prix_kg": 20.0,
    "imprimante": "k2se",
