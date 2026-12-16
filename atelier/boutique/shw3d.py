@@ -429,12 +429,12 @@ def params_carte_postale(cn, mo, carte: dict, lignes: int = 3, cadre: bool = Tru
              "ligne2": metier[:1].upper() + metier[1:] if lignes >= 2 else "",
              "ligne3": str(carte.get("ville") or "")[:40] if lignes >= 3 else "", "lien": carte["lien"]}
     q = mo.appliquer(ident, modele, cn.defauts("carte"))
-    q["qr"] = 1
-    q["couleurs"] = "hauteur"     # K2 SE sans CFS ni AMS : 2e couleur par UN changement manuel a une hauteur, jamais auto
-    cols = (mo.tous().get(modele) or {}).get("couleurs") or []
-    if len(cols) >= 2:                                  # QR lisible tel quel (sombre sur clair), pause manuelle
-        q["qr_clair"] = qr_clair_de(cols[0][1], cols[1][1])
-    q["apercu"] = False
+    q.update(qr=1, couleurs="hauteur", qr_face="recto", qr_pos=dispo[1], qr_clair=qr_clair_de(NOIR_SHW, ORANGE_SHW),
+             logo="aucun", logo_picto="", texte_face="recto", texte_pos=dispo[0], texte_align="gauche",
+             icone="verso", icone_pos="b", appel=MARQUE, motif="aucun", bande="aucune", apercu=False,
+             texte_dx=0.0, texte_dy=0.0, qr_dx=0.0, qr_dy=0.0, texte_lignes=lignes)   # decalages du modele : autre mise en page
+    if not cadre:
+        q["cadre"] = "aucun"
     return q
 
 
