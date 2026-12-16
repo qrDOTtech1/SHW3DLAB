@@ -234,6 +234,19 @@ if __name__ == "__main__":
     print("ok")
 
 
+def test_pack_sans_qr_infabricable():
+    from atelier.boutique import shw3d as B
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    pack = [{"objet": "carte", "quantite": 1}, {"objet": "porte_cle", "quantite": 1}, {"objet": "support", "quantite": 1}]
+    for cle in mo.MODELES:                 # tout le Pack Artisan se fabrique, QR coche sur la carte
+        for d, _, _ in B.articles({**REGLAGES, "objet": "carte", "modele": cle, "qr": 1, "lien": "https://shw3d.pro/r/x",
+                                   "pack": pack}, 1):
+            q = B.params_moteur(cn, mo, d)
+            inf = cn.generer({**q, "apercu": True})[0].metadata["infos"]
+            assert not inf["bloquants"], (cle, d["objet"], inf["bloquants"])
+            assert bool(q["qr"]) == (d["objet"] == "carte"), (cle, d["objet"])
+
+
 def test_reservee_ams():
     from atelier.boutique import shw3d as B
     c = {"ams_requis": True, "atelier_impose": "hugo"}
@@ -261,6 +274,8 @@ def test_pauses_manuelles():
 
 
 if __name__ == "__main__":
+    test_pack_sans_qr_infabricable()
+    print("ok packs")
     test_reservee_ams()
     print("ok ams")
     test_pauses_manuelles()

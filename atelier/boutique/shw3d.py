@@ -293,6 +293,8 @@ def articles(d: dict, quantite: int = 1) -> list[tuple[dict, int, str]]:
             if v["objet"] != "carte":
                 v["face_plateau"] = False
                 v.pop("format", None)
+                if not v["sans_nfc"]:       # le QR de secours est sur la carte du pack ; porte-cle et support : la puce
+                    v["qr"] = 0             # suffit (le QR n'y tient pas toujours : objet refuse = commande infabricable)
             out.append((v, int(it.get("quantite") or 1) * max(1, quantite), it.get("libelle") or v["objet"]))
         return out
     noms = [n for n in (d.get("noms") or []) if n]
