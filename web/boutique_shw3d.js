@@ -83,14 +83,16 @@ function photo(c) {
 
 function ligneCommande(c, local) {
   const p = c.produit || {}, st = STATUTS[c.statut] || [c.statut, ''];
-  const prop = c.atelier || c.proposition?.atelier || local;
+  const prop = c.atelier_impose || c.atelier || c.proposition?.atelier || local;
+  const ams = c.ams_requis && local !== c.atelier_impose;     // couleurs « détails séparés » : AMS de Hugo seulement
   const sel = `<select data-at>${Object.entries(ATELIERS).map(([k, n]) => `<option value="${k}"${k === prop ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   const pourquoi = c.proposition?.raisons?.length ? ` title="${esc(c.proposition.raisons.join(' · '))}"` : '';
   const r = c.nfc?.reglages_3dlab;
   const nfc = r ? `<span class="badge">${esc({ carte: 'Carte', porte_cle: 'Porte-clé', support: 'Support', presentoir: 'Présentoir' }[r.objet] || r.objet)} · ${esc(r.modele || '')}</span>` : '';
   const perso = [r?.nom, r?.ligne2, r?.ligne3].filter(Boolean).join(' · ') || p.personnalisation || '';
   const actions = [
-    !c.atelier_projet && ['recue', 'en_fabrication'].includes(c.statut) ? `<button class="primary" data-prep${pourquoi}>${c.nfc ? 'Générer le fichier d’impression' : 'Lancer la fabrication'}</button>` : '',
+    ams ? '<span class="badge" title="Couleurs « détails séparés » : 2 corps imprimés ensemble, il faut un AMS">Réservée à l’atelier de Hugo (AMS)</span>' : '',
+    !ams && !c.atelier_projet && ['recue', 'en_fabrication'].includes(c.statut) ? `<button class="primary" data-prep${pourquoi}>${c.nfc ? 'Générer le fichier d’impression' : 'Lancer la fabrication'}</button>` : '',
     c.atelier_projet ? `<button class="primary" data-ouvrir="${esc(c.atelier_projet)}" title="Ouvre le plateau dans Création 3D : vérifie-le, puis imprime avec le bouton habituel">Ouvrir le fichier d’impression</button>` : '',
     c.statut === 'recue' ? '<button data-fab>En fabrication</button>' : '',
     c.statut === 'en_fabrication' ? '<button data-prete>Prête…</button><button data-photo>Photo de fin…</button>' : '',

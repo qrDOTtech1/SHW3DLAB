@@ -234,19 +234,35 @@ if __name__ == "__main__":
     print("ok")
 
 
+def test_reservee_ams():
+    from atelier.boutique import shw3d as B
+    c = {"ams_requis": True, "atelier_impose": "hugo"}
+    assert "réservée à l'atelier de Hugo" in B.reservee_ailleurs(c, "steven")
+    assert B.reservee_ailleurs(c, "hugo") is None
+    assert B.reservee_ailleurs({"ams_requis": False, "atelier_impose": None}, "steven") is None
+    # cartes de tournee : couleurs « a la hauteur », imprimables chez Steven
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    q = B.params_carte_postale(cn, mo, {"entreprise": "A", "metier": "restaurant", "ville": "F", "lien": "https://shw3d.pro/r/x"})
+    assert q["couleurs"] == "hauteur"
+
+
 def test_pauses_manuelles():
     from atelier.boutique import shw3d as B
     from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
     q = B.params_carte_postale(cn, mo, {"entreprise": "A", "metier": "coiffeur", "ville": "F", "lien": "https://shw3d.pro/r/x"})
     assert q["couleurs"] == "hauteur"                      # jamais de changement automatique de couleur
     ps = B.pauses_plateau([cn.infos(q)["impression"]] * 2)
-    # QR au verso en pause manuelle : couleur du fond a 0,6 mm, puce NFC, retour a la couleur du decor
-    assert [p["type"] for p in ps] == ["couleur", "pose", "couleur"], ps
-    assert ps[0]["z_mm"] < ps[1]["z_mm"] < ps[2]["z_mm"] and [p["ordre"] for p in ps] == [1, 2, 3]
+    # cartes de tournee : QR au recto (8f9c01e) -> puce NFC puis UN changement de couleur ; QR au verso -> semelle :
+    # couleur a 0,6 mm, puce NFC, couleur du dessus. Dans les deux cas, pauses dans l'ordre des hauteurs.
+    types = [p["type"] for p in ps]
+    assert types in (["pose", "couleur"], ["couleur", "pose", "couleur"]), ps
+    assert [p["z_mm"] for p in ps] == sorted(p["z_mm"] for p in ps) and [p["ordre"] for p in ps] == list(range(1, len(ps) + 1))
     assert q["qr_clair"] in ("corps", "decor") and cn.infos(q).get("qr")      # QR present et lisible tel quel
 
 
 if __name__ == "__main__":
+    test_reservee_ams()
+    print("ok ams")
     test_pauses_manuelles()
     print("ok pauses")
 

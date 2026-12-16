@@ -115,6 +115,16 @@ def region_du_cp(cp: str | None) -> str | None:
 GRAMMES = {"presentoir": 95.0, "nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
 
 
+def reservee_ailleurs(c: dict, atelier_local: str | None) -> str | None:
+    """Commande a couleurs « details separes » (AMS obligatoire) ouverte dans un autre atelier que celui impose par la
+    boutique (Hugo) : message de refus, et aucun plateau n'est genere. Sinon None."""
+    impose = c.get("atelier_impose")
+    if c.get("ams_requis") and impose and atelier_local != impose:
+        return ("commande réservée à l'atelier de Hugo (AMS) : couleurs « détails séparés », 2 corps imprimés "
+                "ensemble ; aucun plateau n'est généré ici")
+    return None
+
+
 def vers_repartition(c: dict) -> dict:
     """Commande de la boutique -> format de atelier/ateliers/repartition.proposer."""
     p = c.get("produit") or {}

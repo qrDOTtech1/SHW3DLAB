@@ -191,6 +191,9 @@ def monter(app, ctx):
                 t = (p.get("taches") or [{}])[0]
                 c["proposition"] = {"atelier": t.get("atelier"), "nom": t.get("nom"),
                                     "raisons": ((t.get("lignes") or [{}])[0]).get("raisons", [])}
+                if c.get("atelier_impose"):                # AMS obligatoire : atelier impose par la boutique
+                    c["proposition"] = {**c["proposition"], "atelier": c["atelier_impose"],
+                                        "raisons": ["couleurs « détails séparés » : AMS obligatoire (atelier de Hugo)"]}
             except Exception:
                 c["proposition"] = None
         return {"commandes": cmds, "atelier_local": local}
@@ -206,7 +209,10 @@ def monter(app, ctx):
         try:
             from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
             c = trouver(cid)
-            atelier = p.atelier or (c.get("proposition") or {}).get("atelier") or M.atelier_local(ctx.DATA)
+            refus = B.reservee_ailleurs(c, M.atelier_local(ctx.DATA))
+            if refus:
+                raise HTTPException(409, refus)
+            atelier = c.get("atelier_impose") or p.atelier or (c.get("proposition") or {}).get("atelier") or M.atelier_local(ctx.DATA)
             pid = None
             nfc = (c.get("nfc") or {}).get("reglages_3dlab")
             if nfc:
