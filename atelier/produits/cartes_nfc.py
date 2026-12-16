@@ -1323,10 +1323,12 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 cadre_qr = sbox(-cote / 2 - 4 * mod, -cote / 2 - 4 * mod, cote / 2 + 4 * mod, cote / 2 + 4 * mod)
                 g = _poly(cadre_qr.difference(g.buffer(-0.03, join_style=2)))
                 silence["qr"] = 0.0
-                if q["couleurs"] != "details":
-                    rem.append("QR en fenêtre : il faut 2 couleurs en détails séparés (AMS / CFS) pour que le fond "
-                               "du QR soit rempli de blanc à fleur ; sinon il reste creux.")
-            if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief"):
+                if q["couleurs"] == "hauteur" and q["qr_face"] == "recto":
+                    pass                                  # 1 pause : le fond creuse montre la couleur du dessous
+                elif q["couleurs"] != "details":
+                    rem.append("QR en fenêtre : il faut 2 couleurs en détails séparés (AMS / CFS), ou le QR au recto "
+                               "avec le changement de couleur à la hauteur ; sinon le fond du QR reste de la même couleur.")
+            if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief" and q["finition"] != "grave"):
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
             if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"],
                      max(hauteur(q["qr_rendu"]), QR_FENETRE_PROF) if q["qr_fenetre"] else hauteur(q["qr_rendu"]),
