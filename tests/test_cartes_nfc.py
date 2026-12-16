@@ -1112,9 +1112,9 @@ def test_refus():
             ms, inf, _ = _gen(p)
             pl = ms[0]
             check(f"{o}/{cle} : aucun bloquant par defaut", not inf["bloquants"], str(inf["bloquants"][:1]))
-    q = B.params_carte_postale(cn, MO, {"entreprise": "L'Atelier Gourmet", "metier": "restaurant", "ville": "F",
-                                        "lien": "https://shw3d.pro/r/x"})
-    q["apercu"] = True
+    q, _, defauts_ = B.carte_postale_sure(cn, MO, {"entreprise": "L'Atelier Gourmet", "metier": "restaurant",
+                                                   "ville": "F", "lien": "https://shw3d.pro/r/x"})
+    q = {**q, "apercu": True}
     els_ok = not cn.generer(q)[0].metadata["infos"]["bloquants"]
     rq = cn.reglages(q)
     pl_ = {"carte": cn._plan_carte}["carte"](rq, [])
@@ -1136,6 +1136,11 @@ def test_refus():
         refuse = "refusé" in str(e)
     check("Celestine Coiffure : export refuse (ValueError)", refuse)
     check("shw3d.defauts reconnait le refus", bool(B.defauts(inf["bloquants"])) or bool(inf["bloquants"]))
+    # QR demande mais qui ne tient pas : objet sans son QR = invendable -> bloquant (suggestion 3DLAB, 17/12)
+    inf = cn.generer({"objet": "porte_cle", "qr": 1, "qr_face": "recto", "qr_taille": 40, "lien": "https://shw3d.pro/r/x",
+                      "apercu": True})[0].metadata["infos"]
+    check("QR qui ne tient pas : remarque bloquante", any(r.startswith("Le qr code ne tient pas") for r in inf["bloquants"]),
+          str(inf["bloquants"][:1]))
     # 2. ouverture / fermeture du motif : tableau vide et erreur cv2 -> variante scipy, meme resultat
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     m = np.zeros((40, 60), np.uint8); m[10:30, 10:50] = 255; m[5, 5] = 255

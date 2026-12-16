@@ -2534,7 +2534,8 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     return out
 
 
-BLOQUANTS = ("Le texte : trop grand pour tenir", "Le texte touche", "Le haut du présentoir", "Le décor descend")
+BLOQUANTS = ("Le texte : trop grand pour tenir", "Le texte touche", "Le haut du présentoir", "Le décor descend",
+             "Le qr code ne tient pas")     # carte sans son QR : invendable
 
 
 def bloquants(remarques) -> list:
