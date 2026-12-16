@@ -1047,9 +1047,39 @@ def test_presentoir():
               f"{inf['reglages']['nom']} {mauvais[:1]}")
 
 
+# ====================================================================== 12. QR en fenetre (fond blanc a fleur, polarite normale)
+def test_qr_fenetre():
+    import cv2
+    from shapely import affinity
+    cn = _cn()
+    lien = "https://shw3d.pro/r/AB12CD"
+    _gen({"objet": "carte", "qr": 1, "lien": lien})                  # a chaud (polices chargees)
+    ms, inf, dt = _gen({"objet": "carte", "qr": 1, "qr_face": "verso", "qr_pos": "d", "lien": lien, "couleurs": "details", "qr_fenetre": 1})
+    check("QR fenetre : 2 corps etanches, apercu < 3 s", len(ms) == 2 and all(m.is_watertight for m in ms) and dt < 3.0, f"{dt:.2f} s")
+    q = inf["qr"]
+    check("QR fenetre : modules >= 1 mm, fenetre de 0,6 mm", q.get("fenetre") and q["module_mm"] >= 1.0 - 1e-6 and q["profondeur_mm"] >= 0.6, str(q))
+    blanc = affinity.scale(_coupe(_sol(ms[1]), 0.3), -1, 1, origin=(0, 0))
+    x0, y0, x1, y1 = _coupe(_sol(ms[0]), 0.3).bounds
+    k = 16.0
+    img = np.full((int((y1 - y0 + 16) * k), int((x1 - x0 + 16) * k)), 255, np.uint8)
+    cv2.rectangle(img, (int(8 * k), int(8 * k)), (int((x1 - x0 + 8) * k), int((y1 - y0 + 8) * k)), 0, -1)
+    pts = lambda cs: np.array([[(x - x0 + 8) * k, (y1 + 8 - y) * k] for x, y in cs], np.int32)
+    for p in _geoms(blanc):
+        cv2.fillPoly(img, [pts(p.exterior.coords)], 255)
+        for r in p.interiors:
+            cv2.fillPoly(img, [pts(r.coords)], 0)
+    check("QR fenetre : lu en polarite NORMALE sur une carte noire (modules sombres sur blanc)",
+          cv2.QRCodeDetector().detectAndDecode(img)[0] == lien)
+    n = inf["nfc"]
+    check("QR fenetre : pastille noyee intacte (plancher >= 0,4 sous la fenetre du verso)", n["plancher_mm"] >= 0.6 - 1e-6
+          and n.get("pause_z"), f"plancher {n['plancher_mm']}")
+    check("QR fenetre : rien a reprendre dans la mise en page", not [r for r in inf["remarques"] if "chevauche" in r or "trop grand" in r],
+          str(inf["remarques"]))
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
            "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
-           "presentoir": test_presentoir}
+           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre}
 
 
 def main(args):

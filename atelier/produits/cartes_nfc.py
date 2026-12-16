@@ -151,6 +151,8 @@ ESPACE_LETTRES = (0.05, 0.05)  # espace ajoute entre les lettres = 0,05 mm + 5 %
 ARRONDI = 0.15               # coins vifs arrondis (lettres, logos) : la buse ne deborde plus dans les angles (15/12)
 CAP_VERSO_MIN = 4.5          # tout texte du verso (grave contre le plateau, moins net) : jamais moins
 EP_VERSO = 0.6               # profondeur mini d'une gravure du verso (lisible au doigt et a l'oeil)
+QR_FENETRE_MODULE = 1.0      # QR en fenetre : modules d'au moins 1 mm (ilots sombres et trous clairs de 2 lignes de buse)
+QR_FENETRE_PROF = 0.6        # profondeur de la fenetre : 3 couches de 0,2 de blanc -> blanc opaque sur fond noir
 ICONE_MIN = 16.0             # symbole « sans contact » : jamais plus petit
 LOGO_MIN = {"picto": 12.0, "monogramme": 16.0, "shwork": 36.0, "shw3dlab": 44.0, "shw3dlab_v": 28.0, "image": 14.0}
 POLICE_MIN = {"georgia_gras": 6.0, "georgia_italique": 6.0, "palatino_gras": 6.5, "constantia_gras": 6.0,
@@ -392,12 +394,22 @@ def reglages(p: dict) -> dict:
     q["interligne"] = _f(p, "interligne", d["interligne"], 0.2, 2.0)
     q["qr"] = _b(p, "qr", d["qr"])
     q["qr_taille"] = _f(p, "qr_taille", d["qr_taille"], 8.0, 80.0)
+    # QR EN FENETRE : le fond clair du QR (et sa zone de silence) est creuse a travers le dessus et rempli de la
+    # couleur 2 (blanc), a fleur ; les modules sombres restent dans la matiere du corps. Polarite normale.
+    q["qr_fenetre"] = _b(p, "qr_fenetre", 0) and q["qr"]
+    if q["qr_fenetre"]:
+        q["qr_rendu"] = "grave"
+        if objet == "carte" and p.get("nfc_x") in (None, "") and q["nfc_x"] == 0.0:   # fenetre (zone de silence
+            cote_qr = 1.0 if q["qr_pos"] in ("d", "hd", "bd") else -1.0          # comprise) : l'icone a cote
+            q["nfc_x"] = -19.0 * cote_qr * (-1.0 if q["qr_face"] == "verso" else 1.0)   # verso : lu en miroir
     q["icone"] = _c(p, "icone", d["icone"], ("aucune", "recto", "verso", "les_deux"))
     if q["nfc_mode"] == "double" and q["icone"] in ("recto", "verso"):   # 2 pastilles : une icone par face
         q["icone"] = "les_deux"
     if objet == "support" and q["icone"] == "verso":
         q["icone"] = "recto"
     q["icone_pos"] = _c(p, "icone_pos", d["icone_pos"], ANCRES)
+    if q["qr_fenetre"] and objet == "carte" and q["icone"] == q["qr_face"]:   # 85 x 55 : fenetre de 33 mm + ondes
+        q["appel"] = ""                                 # seules ; la phrase ne tient plus a cote en restant lisible
     q["icone_dx"] = _f(p, "icone_dx", d["icone_dx"], -80, 80)
     q["icone_dy"] = _f(p, "icone_dy", d["icone_dy"], -80, 80)
     q["icone_taille"] = _f(p, "icone_taille", d["icone_taille"], ICONE_MIN, 40.0)
@@ -1302,11 +1314,25 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             # zone de silence normalisee (4 modules vides) RESERVEE autour du QR : aucun autre element n'y entre
             # (un cadre colle au QR empeche sa lecture tant qu'il est a moins de 6 modules : verifie au decodeur)
             silence["qr"] = 4 * mod
+            if q["qr_fenetre"]:                          # le fond clair (zone de silence comprise) devient la gravure
+                if mod < QR_FENETRE_MODULE - 1e-6:
+                    cote = round(math.ceil(n * QR_FENETRE_MODULE * 10) / 10, 2)
+                    g, mod, n = _qr(q["lien"], cote)
+                    rem.append(f"QR en fenêtre agrandi à {_fr(cote, 1)} mm : modules d'au moins "
+                               f"{_fr(QR_FENETRE_MODULE, None)} mm (îlots et trous nets avec une buse de 0,4).")
+                cadre_qr = sbox(-cote / 2 - 4 * mod, -cote / 2 - 4 * mod, cote / 2 + 4 * mod, cote / 2 + 4 * mod)
+                g = _poly(cadre_qr.difference(g.buffer(-0.03, join_style=2)))
+                silence["qr"] = 0.0
+                if q["couleurs"] != "details":
+                    rem.append("QR en fenêtre : il faut 2 couleurs en détails séparés (AMS / CFS) pour que le fond "
+                               "du QR soit rempli de blanc à fleur ; sinon il reste creux.")
             if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief"):
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
-            if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"], hauteur(q["qr_rendu"]),
+            if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"],
+                     max(hauteur(q["qr_rendu"]), QR_FENETRE_PROF) if q["qr_fenetre"] else hauteur(q["qr_rendu"]),
                      reduire=False):
-                info["qr"] = {"module_mm": round(mod, 2), "modules": n, "cote_mm": round(cote, 1)}
+                info["qr"] = {"module_mm": round(mod, 2), "modules": n, "cote_mm": round(cote, 1),
+                              **({"fenetre": True, "profondeur_mm": QR_FENETRE_PROF} if q["qr_fenetre"] else {})}
     faces_ic = {"aucune": [], "recto": [("recto", q["appel"])], "verso": [("verso", q["appel"])],
                 "les_deux": [("recto", q["appel"]), ("verso", q["appel_verso"])]}[q["icone"]]
     if q["objet"] == "support":
