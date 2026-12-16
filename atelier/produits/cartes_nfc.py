@@ -397,19 +397,15 @@ def reglages(p: dict) -> dict:
     # QR EN FENETRE : le fond clair du QR (et sa zone de silence) est creuse a travers le dessus et rempli de la
     # couleur 2 (blanc), a fleur ; les modules sombres restent dans la matiere du corps. Polarite normale.
     q["qr_fenetre"] = _b(p, "qr_fenetre", 0) and q["qr"]
-    if q["qr_fenetre"]:
-        q["qr_rendu"] = "grave"
-        if objet == "carte" and p.get("nfc_x") in (None, "") and q["nfc_x"] == 0.0:   # fenetre (zone de silence
-            cote_qr = 1.0 if q["qr_pos"] in ("d", "hd", "bd") else -1.0          # comprise) : l'icone a cote
-            q["nfc_x"] = -19.0 * cote_qr * (-1.0 if q["qr_face"] == "verso" else 1.0)   # verso : lu en miroir
+    # couleur la plus CLAIRE des deux (la boutique la deduit de la palette) : le QR est alors dessine pour etre lu en
+    # polarite normale (modules sombres sur fond clair), avec UNE SEULE pause de couleur (pas d'AMS / CFS)
+    q["qr_clair"] = _c(p, "qr_clair", "", ("", "corps", "decor"))
     q["icone"] = _c(p, "icone", d["icone"], ("aucune", "recto", "verso", "les_deux"))
     if q["nfc_mode"] == "double" and q["icone"] in ("recto", "verso"):   # 2 pastilles : une icone par face
         q["icone"] = "les_deux"
     if objet == "support" and q["icone"] == "verso":
         q["icone"] = "recto"
     q["icone_pos"] = _c(p, "icone_pos", d["icone_pos"], ANCRES)
-    if q["qr_fenetre"] and objet == "carte" and q["icone"] == q["qr_face"]:   # 85 x 55 : fenetre de 33 mm + ondes
-        q["appel"] = ""                                 # seules ; la phrase ne tient plus a cote en restant lisible
     q["icone_dx"] = _f(p, "icone_dx", d["icone_dx"], -80, 80)
     q["icone_dy"] = _f(p, "icone_dy", d["icone_dy"], -80, 80)
     q["icone_taille"] = _f(p, "icone_taille", d["icone_taille"], ICONE_MIN, 40.0)
@@ -440,6 +436,7 @@ def reglages(p: dict) -> dict:
     if q["finition"] == "grave":                    # une seule profondeur, assez franche pour la lecture et la couleur
         q["gravure"] = max(q["gravure"], 0.6)
         q["motif_profondeur"] = q["gravure"]
+    _polarite_qr(q, p, objet)
     q["marge"] = _f(p, "marge", d["marge"], 1.0, 12.0)
     # --- forme de l'objet
     if objet in ("carte", "support"):
@@ -488,6 +485,40 @@ def reglages(p: dict) -> dict:
         q["encoche"] = _b(p, "encoche", d["encoche"])
         q["patins"] = _b(p, "patins", d["patins"])
     return q
+
+
+def _polarite_qr(q, p, objet):
+    """QR lisible TEL QUEL : la couleur visible du QR (decor en relief ou incruste, ou fond des gravures d'une carte
+    gravee a la hauteur) est comparee a la couleur la plus claire. Claire : on dessine le FOND du QR et sa zone de
+    silence (fenetre) ; sombre : on dessine les modules. Changement a la hauteur (pause manuelle) : le verso est d'une
+    seule couleur, le QR passe au recto."""
+    if not q["qr"]:
+        q["qr_fenetre"] = False
+        return
+    if q["qr_clair"] and q["couleurs"] in ("hauteur", "details"):
+        if q["couleurs"] == "hauteur" and q["qr_face"] == "verso" and objet in ("carte", "porte_cle"):
+            # PAUSE MANUELLE, QR au verso : les 3 premieres couches (la « semelle ») sortent dans la couleur du DECOR,
+            # le QR y est creuse et montre la couleur du CORPS imprimee juste au-dessus (2e changement : retour au
+            # decor pour le relief ou le dessus grave). Modules creuses si le decor est clair, fond creuse sinon.
+            q["_qr_semelle"] = True
+            q["qr_rendu"] = "grave"
+            visible = "corps"
+        elif q["couleurs"] == "hauteur":
+            if q["qr_face"] == "verso":
+                q["qr_face"] = "recto"
+                q["_qr_recto"] = True
+            q["qr_rendu"] = "grave" if q["finition"] == "grave" else "relief"
+            visible = "corps" if q["qr_rendu"] == "grave" else "decor"
+        else:
+            visible = "decor"
+        q["qr_fenetre"] = visible == q["qr_clair"]
+    elif q["qr_fenetre"]:
+        q["qr_rendu"] = "grave"
+    if q["qr_fenetre"] and objet == "carte" and p.get("nfc_x") in (None, "") and q["nfc_x"] == 0.0:
+        cote_qr = 1.0 if q["qr_pos"] in ("d", "hd", "bd") else -1.0          # fenetre de 33 mm : l'icone a cote
+        q["nfc_x"] = -19.0 * cote_qr * (-1.0 if q["qr_face"] == "verso" else 1.0)   # verso : lu en miroir
+    if q["qr_fenetre"] and objet == "carte" and q["icone"] == q["qr_face"]:   # 85 x 55 : fenetre + ondes seules
+        q["appel"] = ""
 
 
 # ================================================================== outils 2D / 3D
@@ -1314,6 +1345,9 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
             # zone de silence normalisee (4 modules vides) RESERVEE autour du QR : aucun autre element n'y entre
             # (un cadre colle au QR empeche sa lecture tant qu'il est a moins de 6 modules : verifie au decodeur)
             silence["qr"] = 4 * mod
+            if q.get("_qr_recto"):
+                rem.append("QR passé au recto : avec un seul changement de couleur, le verso est d'une seule "
+                           "couleur et le QR n'y serait pas lisible.")
             if q["qr_fenetre"]:                          # le fond clair (zone de silence comprise) devient la gravure
                 if mod < QR_FENETRE_MODULE - 1e-6:
                     cote = round(math.ceil(n * QR_FENETRE_MODULE * 10) / 10, 2)
@@ -1323,12 +1357,13 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                 cadre_qr = sbox(-cote / 2 - 4 * mod, -cote / 2 - 4 * mod, cote / 2 + 4 * mod, cote / 2 + 4 * mod)
                 g = _poly(cadre_qr.difference(g.buffer(-0.03, join_style=2)))
                 silence["qr"] = 0.0
-                if q["couleurs"] == "hauteur" and q["qr_face"] == "recto":
+                if q.get("_qr_semelle") or (q["couleurs"] == "hauteur" and q["qr_face"] == "recto"):
                     pass                                  # 1 pause : le fond creuse montre la couleur du dessous
                 elif q["couleurs"] != "details":
                     rem.append("QR en fenêtre : il faut 2 couleurs en détails séparés (AMS / CFS), ou le QR au recto "
                                "avec le changement de couleur à la hauteur ; sinon le fond du QR reste de la même couleur.")
-            if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief" and q["finition"] != "grave"):
+            if q["couleurs"] == "une" or (q["couleurs"] == "hauteur" and q["qr_rendu"] != "relief" and q["finition"] != "grave"
+                                          and not q.get("_qr_semelle")):
                 rem.append("QR code d'une seule couleur : il se lit mieux en 2 couleurs (détails séparés).")
             if poser("qr", g, q["qr_face"], q["qr_pos"], q["qr_dx"], q["qr_dy"], q["qr_rendu"],
                      max(hauteur(q["qr_rendu"]), QR_FENETRE_PROF) if q["qr_fenetre"] else hauteur(q["qr_rendu"]),
@@ -2461,6 +2496,9 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
     if out.get("anneau"):                                 # repere final (piece recentree), comme la pastille
         out["anneau"] = {**out["anneau"], "centre": [round(out["anneau"]["centre"][0] + d[0], 2),
                                                      round(out["anneau"]["centre"][1] + d[1], 2)]}
+    if q.get("_qr_semelle") and q["couleurs"] == "hauteur":     # photos : 3 tranches de couleur (decor, corps, decor)
+        zs = [p_["z_mm"] for p_ in ip.get("pauses") or [] if p_.get("type") == "couleur"]
+        out["tranches_couleur"] = {"z": [round(z + d[2], 3) for z in zs], "roles": ["decor", "corps", "decor"]}
     out["remarques"] = list(dict.fromkeys(rem))
     return out
 
@@ -2557,6 +2595,21 @@ def _indices(q, pl, els, details):
             "logement": {"z_bas": round(za, 3), "z_haut": round(zb, 3), "epaisseur": round(q["aimant_e"], 3)}})
         k["pauses"].sort(key=lambda x: x["z_mm"])
         rem.append(f"PAUSE à z = {_fr(zb)} mm pour poser les aimants.")
+    if q.get("_qr_semelle") and q["couleurs"] == "hauteur":   # 2 changements de bobine, messages explicites
+        zs = _haut(max(q["gravure"], EP_VERSO), h)
+        zc = (k.pop("changement_couleur_z", None) or [round(e, 2)])[0]
+        k.setdefault("pauses", []).extend([
+            {"z_mm": round(zs, 3), "type": "couleur", "objet": "bobine du FOND (couleur 1)",
+             "message": "Couleur : retire la bobine du DÉCOR (couleur 2) et mets celle du FOND (couleur 1), purge, puis "
+                        "Reprendre. Le QR du verso est terminé."},
+            {"z_mm": round(zc, 3), "type": "couleur", "objet": "bobine du DÉCOR (couleur 2)",
+             "message": "Couleur : remets la bobine du DÉCOR (couleur 2), purge, puis Reprendre."}])
+        k["pauses"].sort(key=lambda x: x["z_mm"])
+        k["couleurs"] = [{"element": "verso (semelle) et décor du dessus", "role": "detail"},
+                         {"element": "corps de la carte", "role": "corps"}]
+        rem.append(f"Pause manuelle, 2 changements de bobine : COMMENCE avec la couleur du décor ; à z = {_fr(zs)} mm "
+                   f"mets la couleur du fond, à z = {_fr(zc)} mm remets celle du décor. Le QR du verso se lit en "
+                   "couleur du fond sur couleur du décor.")
     k["remarques"] = " ".join(rem)
     return indices(**k)
 
@@ -2635,6 +2688,36 @@ def _monter(q, out, inf):
     for m in res:
         m.metadata.update({"nom": "Présentoir monté (photo)", "infos": {**inf, "monte": True}, "impression": inf["impression"]})
     return res
+
+
+def pour_photo(ms, couleurs):
+    """Maillages + couleurs a passer au rendu photo -> (maillages, couleurs, coupe_z). Carte a 2 changements de bobine
+    (QR au verso en pause manuelle) : la piece est coupee en 3 tranches (decor, corps, decor) ; un seul changement a la
+    hauteur : coupe_z ; sinon tel quel. couleurs = [fond (corps), accent (decor)]."""
+    inf = ms[0].metadata.get("infos") or {}
+    fond, accent = (list(couleurs) + ["#e8e3d8", "#d4a017"])[:2]
+    tr = inf.get("tranches_couleur")
+    if tr and len(ms) == 1:
+        import trimesh as _tm
+        m = ms[0]
+        bornes = [None, *tr["z"], None]
+        out, cols = [], []
+        for i, role in enumerate(tr["roles"]):
+            x = m.copy()
+            if bornes[i] is not None:
+                x = x.slice_plane([0, 0, bornes[i]], [0, 0, 1], cap=True)
+            if bornes[i + 1] is not None:
+                x = x.slice_plane([0, 0, bornes[i + 1]], [0, 0, -1], cap=True)
+            if len(x.faces):
+                out.append(x)
+                cols.append(accent if role == "decor" else fond)
+        return out, cols, None
+    reg = inf.get("reglages") or {}
+    coupe = reg.get("epaisseur") if reg.get("couleurs") == "hauteur" and not inf.get("monte") else None
+    if coupe is not None:
+        zc = (inf.get("impression") or {}).get("changement_couleur_z") or [coupe]
+        coupe = zc[0]
+    return list(ms), [fond, accent], coupe
 
 
 def infos(p: dict) -> dict:

@@ -1073,6 +1073,28 @@ def test_qr_fenetre():
     n = inf["nfc"]
     check("QR fenetre : pastille noyee intacte (plancher >= 0,4 sous la fenetre du verso)", n["plancher_mm"] >= 0.6 - 1e-6
           and n.get("pause_z"), f"plancher {n['plancher_mm']}")
+    # PAUSE MANUELLE (pas d'AMS) : QR au verso dans la « semelle » couleur decor, 2 changements de bobine, tous modeles
+    from atelier.produits import cartes_nfc_modeles as MO
+    for cle in [m for m in MO.MODELES if not m.startswith("outil_")]:
+        for fin, clair in (("modele", "decor"), ("grave", "corps")):
+            p = MO.appliquer({"objet": "carte", "finition": fin}, cle, cn.defauts("carte"), exemple=True)
+            ms2, inf2, _ = _gen({**p, "couleurs": "hauteur", "qr": 1, "qr_face": "verso", "lien": lien, "qr_clair": clair})
+            pz = [(x["z_mm"], x["type"]) for x in inf2["impression"].get("pauses") or []]
+            sec = affinity.scale(_coupe(_sol(ms2[0]), 0.3), -1, 1, origin=(0, 0))
+            a0, b0, a1, b1 = sec.bounds
+            im = np.zeros((int((b1 - b0 + 16) * k), int((a1 - a0 + 16) * k)), np.uint8)
+            pt = lambda cs: np.array([[(x - a0 + 8) * k, (b1 + 8 - y) * k] for x, y in cs], np.int32)
+            for g in _geoms(sec):
+                cv2.fillPoly(im, [pt(g.exterior.coords)], 255)
+                for r in g.interiors:
+                    cv2.fillPoly(im, [pt(r.coords)], 0)
+            if clair == "corps":
+                im = 255 - im
+            im = cv2.copyMakeBorder(im, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
+            ordre = [t for _, t in pz] == ["couleur", "insertion", "couleur"] and abs(pz[0][0] - 0.6) < 1e-6
+            check(f"pause manuelle {cle}/{fin} : QR verso lu tel quel, pauses couleur 0,6 / NFC / couleur",
+                  inf2.get("qr") and cv2.QRCodeDetector().detectAndDecode(im)[0] == lien and ordre
+                  and "tranches_couleur" in inf2, str(pz))
     check("QR fenetre : rien a reprendre dans la mise en page", not [r for r in inf["remarques"] if "chevauche" in r or "trop grand" in r],
           str(inf["remarques"]))
 

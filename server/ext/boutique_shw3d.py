@@ -91,9 +91,7 @@ def monter(app, ctx):
             q = {**q, "monte": 1}
         with ctx.cao:                                   # un calcul lourd a la fois sur le poste
             ms = cn.generer(q)
-            inf = ms[0].metadata["infos"]
-            coupe = inf["reglages"]["epaisseur"] if inf["reglages"].get("couleurs") == "hauteur" and not inf.get("monte") else None
-            cols = list(B.couleurs_de(d))
+            ms, cols, coupe = cn.pour_photo(ms, list(B.couleurs_de(d)))   # tranches de couleur (pauses manuelles)
             fin = B.finitions_de(d)
             return {v: B.png_vers_jpeg(RB.rendre(ms, cols, vue=v, fond="blanc", taille=TAILLE, coupe_z=coupe, finitions=fin))
                     for v in VUES}
@@ -301,6 +299,7 @@ def monter(app, ctx):
                 c["modele"], c["modele_nom"] = cle, (connus.get(cle) or {}).get("nom", cle)
             l["par_plateau"] = B.plateaux(1, 85.0, 55.0)[2]
             l["plateaux"] = faits.get(l["id"]) or []
+            l["a_corriger"] = ((ctx.lire() or {}).get(CLE_PLATEAUX + "_defauts") or {}).get(l["id"]) or []
         return {"lots": lots}
 
     @app.post("/api/boutique_shw3d/postal/{lot_id}/plateau", dependencies=garde)
@@ -316,42 +315,52 @@ def monter(app, ctx):
             cartes = lot.get("cartes") or []
             if not cartes:
                 raise HTTPException(400, "aucune carte dans cette tournée")
-            q0 = B.params_carte_postale(cn, mo, cartes[0])
-            grilles, rot, _ = B.plateaux(len(cartes), float(q0.get("largeur") or 85), float(q0.get("hauteur") or 55))
+            with ctx.cao:                               # controle de CHAQUE carte avant tout plateau
+                sures = [(c, *B.carte_postale_sure(cn, mo, c)) for c in cartes]
+            a_corriger = [{"code": c.get("code"), "entreprise": c.get("entreprise"), "defauts": df} for c, _, _, df in sures if df]
+            sures = [(c, q) for c, q, _, df in sures if not df]       # une carte avec un defaut ne va JAMAIS au plateau
+            if not sures:
+                return {"ok": False, "plateaux": [], "a_corriger": a_corriger}
+            q0 = sures[0][1]
+            grilles, rot, _ = B.plateaux(len(sures), float(q0.get("largeur") or 85), float(q0.get("hauteur") or 55))
             bobines = (ctx.lire() or {}).get("bobines") or []
             atelier = M.atelier_local(ctx.DATA)
             date = (lot.get("cree") or "")[:10].split("-")
             date = "/".join(reversed(date)) if len(date) == 3 else ""
             projets, k = [], 0
             for n, pos in enumerate(grilles, 1):
-                objets, noms = [], []
+                objets, noms, imps = [], [], []
                 for (x, y) in pos:
-                    c = cartes[k]
+                    c, q = sures[k]
                     k += 1
-                    q = B.params_carte_postale(cn, mo, c)
                     gen = local_post(request, "/api/c3d/generer", {"nom": "carte_nfc", "params": q})
                     try:
                         imp = local_post(request, "/api/cartes_nfc/infos", {"params": q}).get("impression")
                     except Exception:
                         imp = None
+                    imps.append(imp)
                     cm = (mo.tous().get(q["modele"]) or {}).get("couleurs") or []
                     col = (cm[0][1], cm[1][1]) if len(cm) >= 2 else ("#1d1d1f", "#ff6410")
                     objets += B.objets_plateau(gen["objets"], q, imp, x, y, rot, bobines, col, atelier,
                                                f"Carte offerte {c.get('ordre') or k} - {c.get('entreprise')}")
                     noms.append(c.get("entreprise") or c.get("code"))
+                pauses = B.pauses_plateau(imps)
                 desc = (f"Tournée postale « {lot.get('nom')} » du {date} — plateau {n}/{len(grilles)} — "
-                        + ", ".join(noms))
+                        + "PAUSES MANUELLES (pas de CFS / AMS) : "
+                        + " ; ".join(f"{p['ordre']}) z = {p['z_mm']:.2f} mm : {p['quoi']}" for p in pauses)
+                        + " — " + ", ".join(noms))
                 pid = local_post(request, "/api/projets", {
                     "nom": f"Tournée {date} plateau {n}/{len(grilles)}"[:80], "type": "creation3d",
                     "donnees": {"objets": objets}, "description": desc[:500]}).get("id")
-                projets.append({"projet": pid, "cartes": noms, "numero": n})
+                projets.append({"projet": pid, "cartes": noms, "numero": n, "pauses": pauses})
             with ctx.verrou:
                 d = ctx.lire()
                 tout = dict(d.get(CLE_PLATEAUX) or {})
                 tout[lot_id] = projets
                 d[CLE_PLATEAUX] = tout
+                d.setdefault(CLE_PLATEAUX + "_defauts", {})[lot_id] = a_corriger
                 ctx.ecrire(d)
-            return {"ok": True, "plateaux": projets}
+            return {"ok": True, "plateaux": projets, "a_corriger": a_corriger}
         except HTTPException:
             raise
         except Exception as e:

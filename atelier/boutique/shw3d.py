@@ -217,8 +217,32 @@ def params_moteur(cn, mo, d: dict) -> dict:
         if forme and forme != d.get("forme_defaut") and forme in cn.FORMES:
             _, w, h, anneau, typ = cn.FORMES[forme]
             q.update(forme=forme, largeur=w, hauteur=h, anneau=anneau, anneau_type=typ)
+    fond, accent = couleurs_de(d)                     # QR lisible tel quel : la couleur claire fait le fond du QR
+    if d.get("couleurs_filament") and q.get("couleurs") in ("hauteur", "details") and not d.get("unicolore"):
+        q["qr_clair"] = qr_clair_de(fond, accent)
     q["apercu"] = False
     return q
+
+
+def luminance(hexa: str) -> float:
+    """Luminance relative (0 noir, 1 blanc) d'une couleur #rrggbb."""
+    h = (hexa or "#000000").lstrip("#")
+    if len(h) != 6:
+        return 0.0
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def qr_clair_de(fond: str, accent: str) -> str:
+    """« corps » si la couleur du fond est la plus claire, sinon « decor » (reglage qr_clair du moteur)."""
+    return "corps" if luminance(fond) >= luminance(accent) else "decor"
+
+
+def contraste(a: str, b: str) -> float:
+    """Rapport de contraste (1 a 21) entre deux couleurs : un QR se lit bien au-dessus de ~3."""
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
 
 
 def finitions_de(d: dict) -> list:
@@ -343,19 +367,96 @@ def modele_du_metier(metier: str, connus=None) -> str:
     return "commerce"
 
 
-def params_carte_postale(cn, mo, carte: dict) -> dict:
-    """Carte offerte d'une tournee : nom du commerce, modele de son metier, QR (en fenetre si le moteur la connait)
-    vers SON lien court ; la puce NFC recoit le meme lien a la pose."""
+BLOQUANTS = ("chevauche", "trop grand pour tenir", "dépasse", "illisible", "hors de la carte")
+
+
+TEXTE_MIN = 4.0      # mm : en dessous, plus lisible a l'impression (retour d'impression du 10/12)
+
+
+def defauts(remarques) -> list:
+    """Remarques du moteur qui signalent une carte RATEE (chevauchement, texte qui ne tient pas...) : jamais imprimee.
+    « ... pour laisser le texte lisible sans chevauchement » est une correction faite, pas un defaut."""
+    return [r for r in remarques or [] if any(m in r.lower().replace("sans chevauchement", "") for m in BLOQUANTS)]
+
+
+ECART_VISUEL = {"logo": 2.0, "cadre": 1.5}   # mm d'air autour du texte : a 0,6 mm (regle du moteur) ils semblent colles
+_VERROU_ELEMENTS = __import__("threading").Lock()
+
+
+def ecarts_trop_justes(cn, q) -> list:
+    """Le texte colle-t-il au logo ou au cadre ? Mesure sur les elements poses par le moteur (meme face)."""
+    pris = {}
+    with _VERROU_ELEMENTS:
+        orig = cn._elements
+
+        def capte(*a, **k):
+            r = orig(*a, **k)
+            pris["els"] = r[0]
+            return r
+        cn._elements = capte
+        try:
+            cn.construire(cn.reglages(q))
+        finally:
+            cn._elements = orig
+    els, out = pris.get("els") or [], []
+    for i, a in enumerate(els):
+        for b in els[i + 1:]:
+            if a.face == b.face and "texte" in (a.nom, b.nom) and {a.nom, b.nom} & {"logo", "cadre"}:
+                d = a.poly.distance(b.poly)
+                autre = b.nom if a.nom == "texte" else a.nom
+                if d < ECART_VISUEL[autre]:
+                    fr = lambda v: f"{v:.1f}".replace(".", ",")
+                    out.append(f"Le texte est à {fr(d)} mm du {autre} ({a.face}) : il semble collé "
+                               f"(au moins {fr(ECART_VISUEL[autre])} mm).")
+    return out
+
+
+def params_carte_postale(cn, mo, carte: dict, lignes: int = 2) -> dict:
+    """Carte offerte d'une tournee : nom du commerce, modele de son metier, QR vers SON lien court ; la puce NFC
+    recoit le meme lien a la pose. lignes : 2 = nom + metier (la ville n'apprend rien au commerce), 1 = nom seul."""
     modele = modele_du_metier(carte.get("metier"), mo.tous())
+    metier = str(carte.get("metier") or "").split("/")[0].strip()[:28]
     ident = {"objet": "carte", "nom": str(carte.get("entreprise") or "")[:40],
-             "ligne2": str(carte.get("metier") or "")[:40].capitalize(), "ligne3": str(carte.get("ville") or "")[:40],
-             "lien": carte["lien"]}
+             "ligne2": metier[:1].upper() + metier[1:] if lignes >= 2 else "",
+             "ligne3": str(carte.get("ville") or "")[:40] if lignes >= 3 else "", "lien": carte["lien"]}
     q = mo.appliquer(ident, modele, cn.defauts("carte"))
     q["qr"] = 1
-    if hasattr(cn, "QR_FENETRE_MODULE"):              # finition « QR en fenetre » du moteur (si elle existe)
-        q["qr_fenetre"] = 1
+    q["couleurs"] = "hauteur"     # K2 SE sans CFS ni AMS : 2e couleur par UN changement manuel a une hauteur, jamais auto
+    cols = (mo.tous().get(modele) or {}).get("couleurs") or []
+    if len(cols) >= 2:                                  # QR lisible tel quel (sombre sur clair), pause manuelle
+        q["qr_clair"] = qr_clair_de(cols[0][1], cols[1][1])
     q["apercu"] = False
     return q
+
+
+def carte_postale_sure(cn, mo, carte: dict) -> tuple[dict, list, list]:
+    """Reglages d'une carte offerte SANS defaut : essaie nom + metier puis nom seul ; si le moteur ne sait pas faire
+    le QR en fenetre avec un seul changement de couleur, QR grave simple (aucune promesse fausse).
+    Renvoie (reglages, remarques, defauts) ; defauts non vide = carte a corriger, jamais mise sur un plateau."""
+    meilleur = None
+    base = float(params_carte_postale(cn, mo, carte, 1).get("texte_taille") or 5.0)
+    tailles = [base] + [t for t in (4.6, TEXTE_MIN) if t < base]
+    # d'abord garder le design ; puis la ligne metier ; puis la police des lignes pour le nom (une serif ne descend pas
+    # sous 6 mm : un nom long n'y tient pas) ; jamais sous la taille lisible, que le moteur garde lui-meme
+    essais = [(n, t, p) for p in (False, True) for t in tailles for n in (2, 1)]
+    for n, t, pol in essais:
+        q = params_carte_postale(cn, mo, carte, n)
+        q["texte_taille"] = t
+        if pol and q.get("police2"):
+            q["police"] = q["police2"]
+        try:
+            rem = cn.infos(q).get("remarques") or []
+            if any("qr en fenêtre : il faut 2 couleurs" in r.lower() for r in rem):
+                q["qr_fenetre"] = 0
+                rem = cn.infos(q).get("remarques") or []
+            df = defauts(rem) or ecarts_trop_justes(cn, q)
+        except Exception as e:                    # un essai qui fait echouer le moteur ne sort jamais : essai suivant
+            rem, df = [], [f"le moteur a échoué sur cet essai ({type(e).__name__})"]
+        if not df:
+            return q, rem, df
+        if meilleur is None or len(df) < len(meilleur[2]):     # a defaut : l'essai le moins mauvais, signale
+            meilleur = (q, rem, df)
+    return meilleur
 
 
 def plateaux(n: int, largeur: float, hauteur: float, volume=(220.0, 215.0), marge: float = 8.0, pas: float = 6.0):
@@ -381,6 +482,27 @@ def plateaux(n: int, largeur: float, hauteur: float, volume=(220.0, 215.0), marg
             pos.append((round((ci - (cl - 1) / 2) * (w + pas), 2), round(((rg - 1) / 2 - ri) * (h + pas), 2)))
         out.append(pos)
     return out, rot, par
+
+
+def pauses_plateau(impressions: list) -> list:
+    """Pauses manuelles d'un plateau, dans l'ordre de hauteur : poses (puce NFC...) et changements de filament.
+    Les cartes d'un plateau partagent les memes hauteurs ; des hauteurs differentes donnent des pauses distinctes."""
+    vues = {}
+    for imp in impressions:
+        for pz in (imp or {}).get("pauses") or []:
+            z = round(float(pz["z_mm"]), 2)
+            t = "couleur" if pz.get("type") == "couleur" else "pose"     # changements de bobine explicites (QR verso)
+            vues.setdefault((t, z), {"z_mm": z, "type": t, "quoi": pz.get("objet") or "insert",
+                                     "message": pz.get("message") or ""})
+        for z in (imp or {}).get("changement_couleur_z") or []:
+            z = round(float(z), 2)
+            vues.setdefault(("couleur", z), {"z_mm": z, "type": "couleur", "quoi": "changement de bobine (couleur 2)",
+                                             "message": "Pause : decharge la bobine, charge la couleur 2, purge, puis Reprendre. "
+                                                        "Tout ce qui est au-dessus sort en couleur 2."})
+    out = sorted(vues.values(), key=lambda x: (x["z_mm"], x["type"] != "pose"))
+    for i, p in enumerate(out, 1):
+        p["ordre"] = i
+    return out
 
 
 def objets_plateau(generes: list, q: dict, impression: dict | None, x: float, y: float, rot: bool,

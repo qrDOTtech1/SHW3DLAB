@@ -232,3 +232,40 @@ def test_tournee_postale():
 if __name__ == "__main__":
     test_tournee_postale()
     print("ok")
+
+
+def test_pauses_manuelles():
+    from atelier.boutique import shw3d as B
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    q = B.params_carte_postale(cn, mo, {"entreprise": "A", "metier": "coiffeur", "ville": "F", "lien": "https://shw3d.pro/r/x"})
+    assert q["couleurs"] == "hauteur"                      # jamais de changement automatique de couleur
+    ps = B.pauses_plateau([cn.infos(q)["impression"]] * 2)
+    # QR au verso en pause manuelle : couleur du fond a 0,6 mm, puce NFC, retour a la couleur du decor
+    assert [p["type"] for p in ps] == ["couleur", "pose", "couleur"], ps
+    assert ps[0]["z_mm"] < ps[1]["z_mm"] < ps[2]["z_mm"] and [p["ordre"] for p in ps] == [1, 2, 3]
+    assert q["qr_clair"] in ("corps", "decor") and cn.infos(q).get("qr")      # QR present et lisible tel quel
+
+
+if __name__ == "__main__":
+    test_pauses_manuelles()
+    print("ok pauses")
+
+
+def test_cartes_sans_defaut():
+    """Les noms de la tournee de Val de Fontenay qui sortaient ratees (nom hors de la carte, texte colle au logo,
+    picto sur le metier) : chacune doit trouver une version sans defaut, jamais ratee sur un plateau."""
+    from atelier.boutique import shw3d as B
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    for e, m in [("Celestine Coiffure", "coiffeur / barbier"), ("Car Clean Bio", "garage automobile"),
+                 ("L'Atelier Gourmet", "restaurant"), ("Gt Val Fontenay", "restaurant")]:
+        q, rem, df = B.carte_postale_sure(cn, mo, {"entreprise": e, "metier": m, "ville": "Fontenay-sous-Bois",
+                                                   "lien": "https://shw3d.pro/r/abcdefg"})
+        assert not df, (e, df)
+        assert q["nom"] == e and float(q["texte_taille"]) >= B.TEXTE_MIN
+    assert B.defauts(["Le logo a été réduit à 90 % pour laisser le texte lisible sans chevauchement."]) == []
+    assert B.defauts(["Le logo chevauche le texte (recto) : déplace l'un des deux."])
+
+
+if __name__ == "__main__":
+    test_cartes_sans_defaut()
+    print("ok cartes")
