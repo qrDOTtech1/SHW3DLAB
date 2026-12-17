@@ -2714,9 +2714,10 @@ def _monter(q, out, inf):
     plaque = _tm.util.concatenate([m for m in parts if m is not socle])
     e = float(inf["reglages"]["epaisseur"])
     decor = list(out[1:])
-    if q["couleurs"] == "hauteur":                                 # relief de la plaque = couleur 2
-        haut = plaque.slice_plane([0, 0, e], [0, 0, 1], cap=True)
-        plaque = plaque.slice_plane([0, 0, e], [0, 0, -1], cap=True)
+    if q["couleurs"] == "hauteur":                                 # au-dessus du changement de bobine = couleur 2
+        zc = ((inf.get("impression") or {}).get("changement_couleur_z") or [e])[0] + 0.02   # dessus grave : e - 0,6 ; +0,02 : la coupe ne tombe pas sur le fond des gravures
+        haut = plaque.slice_plane([0, 0, zc], [0, 0, 1], cap=True)
+        plaque = plaque.slice_plane([0, 0, zc], [0, 0, -1], cap=True)
         decor = [haut]
     a = math.radians(SOCLE_ANGLE)
     R = _tm.transformations.rotation_matrix(math.pi / 2 - a, [1, 0, 0])   # dessus de la plaque vers l'avant (-Y)
