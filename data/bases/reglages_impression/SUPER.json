@@ -1328,9 +1328,70 @@
 "temps_tranche_s": 12211,
 "fichier": "Creation-3D_SHW-S-0046_plate_1.gcode",
 "retour": null
+},
+{
+"id": "c363437bf130",
+"lance": 1797608349.5329676,
+"poste": "SUPER",
+"modele": "creality_k2se",
+"imprimante": "k2se",
+"qualite": "fine",
+"fonction": "deco",
+"source": "regles",
+"reglages": {
+"qualite": "fine",
+"couche_mm": 0.12,
+"parois": 6,
+"dessus": 9,
+"dessous": 8,
+"remplissage_pct": 60,
+"motif": "gyroide",
+"supports": "arbre",
+"bordure_mm": 5.0,
+"vitesse_facteur": 0.7,
+"premiere_couche_lente": true,
+"lissage": false,
+"lissage_toutes": false,
+"joint": "cache",
+"matiere": "PLA",
+"dessus_mm": 1.08,
+"dessous_mm": 0.96
+},
+"traits": {
+"dimensions_mm": [
+195.13,
+161.7,
+29.5
+],
+"hauteur_mm": 29.5,
+"volume_cm3": 40.953,
+"surface_cm2": 510.21,
+"surface_plateau_cm2": 116.55,
+"contact_pct": 36.9,
+"elancement": 0.27,
+"surplombs_cm2": 15.02,
+"surplombs_pct": 2.9,
+"ponts_cm2": 11.58,
+"epaisseur_min_mm": 0.89,
+"parois_fines_pct": 6.2,
+"petits_details_pct": 33.9,
+"corps": 10,
+"etanche": true,
+"triangles": 88050
+},
+"estimation": {
+"temps_s": 6180,
+"grammes": 55.5,
+"cout_eur": 1.36,
+"couches": 245,
+"methode": "estimation"
+},
+"temps_tranche_s": 23257,
+"fichier": "Creation-3D_SHW-S-0051_plate_1.gcode",
+"retour": null
 }
 ],
-"date": 1797605121.4896219,
+"date": 1797608349.5329676,
 "poste": "SUPER",
 "version": 1
 }
