@@ -138,6 +138,12 @@ def ecrire_3mf(objets: list, sortie: Path) -> Path:
     return sortie
 
 
+def surcharger(profil: dict, valeurs: dict) -> None:
+    """Ecrit des reglages dans un profil aplati en gardant sa forme (liste par extrudeur, ou texte)."""
+    for k, v in valeurs.items():
+        profil[k] = [v] * max(1, len(profil[k])) if isinstance(profil.get(k), list) else v
+
+
 def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, dossier: Path, timeout: int) -> Path:
     """Bambu Studio / OrcaSlicer CLI : profils officiels aplatis + surcharges des reglages auto."""
     spec = PO.FICHIERS[modele]
@@ -150,10 +156,16 @@ def _cli_orca(exe: str, modele: str, r: dict, matieres: list, entree: Path, doss
     # hauteur sur une carte NFC, plateau de la K2 qui monte / descend, fil pas pose) : levee seulement au-dessus des
     # surfaces du dessus, en « Auto Lift » (seulement si un obstacle est sur le trajet), moins de retractions
     plate = (r.get("hauteur_piece_mm") or 99) <= 8 or r.get("plate")   # carte, jeton, marque-page : rien a eviter
-    for k, v in {"z_hop": "0" if plate else "0.2", "z_hop_types": "Auto Lift", "retract_lift_enforce": "Top Only",
-                 "retraction_minimum_travel": "1.5"}.items():
-        machine[k] = [v] * max(1, len(machine[k])) if isinstance(machine.get(k), list) else v
+    surcharger(machine, {"z_hop": "0" if plate else "0.2", "z_hop_types": "Auto Lift", "retract_lift_enforce": "Top Only",
+                         "retraction_minimum_travel": "1.5"})
     process.update({"reduce_infill_retraction": "1", "reduce_crossing_wall": "1", "max_travel_detour_distance": "0"})
+    if (r.get("corps_plateau") or 1) > 1:
+        # PLUSIEURS PIECES SEPAREES : vraie levee a chaque trajet, sur toutes les couches (sinon la buse passe au ras du
+        # plateau et arrache ce qui est pose, rate K2 du 18/12), montee verticale, 1re couche plus douce
+        surcharger(machine, {"z_hop": "0.6", "z_hop_types": "Normal Lift", "retract_lift_enforce": "All Surfaces",
+                             "retraction_minimum_travel": "1"})
+        surcharger(process, {"reduce_infill_retraction": "0", "initial_layer_travel_speed": "150",
+                             "initial_layer_travel_acceleration": "2500"})
     fichiers_fil = []
     for i, mat in enumerate(matieres or ["PLA"]):
         chemin = spec["filaments"].get(mat) or spec["filaments"]["PLA"]
@@ -217,7 +229,7 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
     pauses : pauses deja ramenees au plateau (atelier/impression/pauses.py), inserees dans le G-code final avec la
     commande de la machine (K2 SE : PAUSE ; A1 : M400 U1) ; le fichier est relu et refuse si une pause manque."""
     import trimesh
-    from atelier.impression import imprimantes as reg, pauses as PZ
+    from atelier.impression import imprimantes as reg, levees as LV, pauses as PZ
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
     t = choisir(modele, det)
@@ -235,6 +247,7 @@ def trancher(modele: str, r: dict, objets: list, dossier: Path, matieres: list, 
                                   extra=R.vers_cura(r), timeout=timeout, pause_z=pauses or None, pause_commande=cmd)
         return {"fichier": sortie.name, "trancheur": "curaengine", "note": t["note"], "stats": st}
     r = {**r, "hauteur_piece_mm": round(max(float(o[0].bounds[1][2]) for o in objets), 2)}   # pieces plates : pas de levee
+    r["corps_plateau"] = LV.corps_separes(objets)          # plusieurs pieces : levees partout, meme si elles sont plates
     if len({o[1] for o in objets}) == 1 and len(objets) > 1 and not any(len(o) > 3 for o in objets):
         # une seule matiere (K2 SE, ou pieces d'une couleur) : UN objet, sinon Orca pose chaque piece sur le plateau
         # (le decor d'une carte, pose a 2 mm sur le corps, retomberait a z = 0)
