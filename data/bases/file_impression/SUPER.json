@@ -13,14 +13,14 @@
 ],
 "vitesse": 1.0,
 "disponibilite": "libre",
-"phrase": "Prête (dernière impression arrêtée)",
-"maj": 1797619349.3183372
+"phrase": "Prête (dernière impression terminée)",
+"maj": 1797634511.107292
 }
 ],
 "pieces": [],
 "prises": [],
-"machines_maj": 1797619349.3183372,
-"date": 1797619349.3183372,
+"machines_maj": 1797634511.107292,
+"date": 1797634511.107292,
 "poste": "SUPER",
 "version": 1
 }

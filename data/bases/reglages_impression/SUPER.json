@@ -1510,10 +1510,16 @@
 },
 "temps_tranche_s": 4866,
 "fichier": "Creation-3D_SHW-S-0053_plate_1.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "e945cbdb7426",
+"photo": null,
+"issue": "terminee",
+"date": 1797634511.129341
+}
 }
 ],
-"date": 1797619440.5901263,
+"date": 1797634511.129341,
 "poste": "SUPER",
 "version": 1
 }
