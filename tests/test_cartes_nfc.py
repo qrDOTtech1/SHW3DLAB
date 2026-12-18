@@ -1159,9 +1159,43 @@ def test_refus():
           f"{np.count_nonzero(sec)} / {np.count_nonzero(ref)}")
 
 
+# ====================================================================== 14. contour des lettres : pas de dents
+def _dents(g):
+    """Bosses du contour : sommet saillant puis rentrant (ou l'inverse), > 20 degres chacun, a moins de 0,2 mm."""
+    n = 0
+    for p in _geoms(g):
+        for a in (p.exterior, *p.interiors):
+            c = np.asarray(a.coords)[:-1]
+            v = np.roll(c, -1, 0) - c
+            ang = np.arctan2(v[:, 1], v[:, 0])
+            t = np.degrees((ang - np.roll(ang, 1) + np.pi) % (2 * np.pi) - np.pi)
+            s = np.roll(t, -1)
+            n += int(np.sum((t * s < 0) & (abs(t) > 20) & (abs(s) > 20) & (np.hypot(*v.T) < 0.2)))
+    return n
+
+
+def test_contour():
+    cn = _cn()
+    mince = lambda g: g.difference(g.buffer(-0.25, 16).buffer(0.255, 16)).area      # matiere de moins de 0,5 mm
+    vrai = cn._epaissir
+    for pol in cn.polices_permises():
+        net = cn._ligne.__wrapped__("Celestine SCG&aeg", pol, 6.5)
+        try:
+            cn._epaissir = lambda g: g
+            brut = cn._ligne.__wrapped__("Celestine SCG&aeg", pol, 6.5)
+        finally:
+            cn._epaissir = vrai
+        trous = lambda g: sum(len(p.interiors) for p in _geoms(g))
+        d, m0, m1 = _dents(net), mince(brut), mince(net)
+        check(f"contour {pol} : sans dents, traits fins renforces, rien de bouche ni perdu", d <= 20 and m1 <= m0 * 0.5 + 0.3
+              and trous(brut) <= trous(net) <= trous(brut) + 2            # + : une boucle cassee s'est refermee
+              and brut.difference(net).area < 0.01 * brut.area,
+              f"{d} dents, fin {m0:.1f} -> {m1:.1f} mm2, creux {trous(brut)} -> {trous(net)}")
+
+
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
            "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
-           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre, "refus": test_refus}
+           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre, "refus": test_refus, "contour": test_contour}
 
 
 def main(args):

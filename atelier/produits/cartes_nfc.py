@@ -556,17 +556,27 @@ def _arrondir(g, r=None):
     return o if not o.is_empty and o.area > 0.9 * g.area else g
 
 
-def _epaissir(g, trait=0.5, gain=0.08):
-    """Epaissit seulement les traits plus fins que `trait` (courbe du S, deliés) de `gain` mm de chaque cote :
-    ils tiennent sur la couche de finition, sans boucher les creux ni grossir le reste de la lettre."""
+def _epaissir(g, trait=0.5, gain=0.08, coeur=0.07, lisse=0.1, paliers=4, pas=0.03):
+    """Epaissit seulement les traits plus fins que `trait` (courbe du S, deliés), jusqu'a `gain` mm de chaque cote :
+    ils tiennent sur la couche de finition, sans boucher les creux ni grossir le reste de la lettre.
+    L'ouverture laisse aussi des eclats de quelques centiemes le long des courbes : epaissis, ils faisaient des dents sur
+    tout le contour (defaut du 19/12). Seules comptent les zones d'au moins 2 x `coeur` mm de large, et le renfort
+    est progressif (plus le trait est fin, plus il grossit) : pas de marche au debut d'un delié."""
     g = _poly(g)
     if g.is_empty:
         return g
-    ouvert = g.buffer(-trait / 2, 4).buffer(trait / 2, 4)
-    fins = g.difference(ouvert)
-    if fins.is_empty or fins.area < 1e-4:
+    parts = [g]
+    for k in range(paliers):
+        t = trait - k * pas
+        fins = _poly(g.difference(g.buffer(-t / 2, 4).buffer(t / 2, 4)))
+        noyau = fins.buffer(-coeur, 4)
+        if noyau.is_empty:
+            break
+        parts.append(noyau.buffer(t / 2, 4).intersection(fins).buffer(gain * (k + 1) / paliers, 4))
+    if len(parts) == 1:
         return g
-    return _poly(unary_union([g, fins.buffer(gain, 2).intersection(g.buffer(gain, 2))]).simplify(0.02))
+    u = unary_union(parts).buffer(lisse, 4).buffer(-2 * lisse, 4).buffer(lisse, 4)      # raccords adoucis
+    return _poly(_poly(u).simplify(0.01))
 
 
 def _prisme(poly, z0, z1):
