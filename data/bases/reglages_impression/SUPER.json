@@ -1205,9 +1205,70 @@
 "temps_tranche_s": 12286,
 "fichier": "Creation-3D_SHW-S-0042_plate_1.gcode",
 "retour": null
+},
+{
+"id": "aa78f3571e73",
+"lance": 1797602981.80951,
+"poste": "SUPER",
+"modele": "creality_k2se",
+"imprimante": "k2se",
+"qualite": "standard",
+"fonction": "deco",
+"source": "regles",
+"reglages": {
+"qualite": "standard",
+"couche_mm": 0.2,
+"parois": 6,
+"dessus": 8,
+"dessous": 8,
+"remplissage_pct": 60,
+"motif": "grille",
+"supports": "arbre",
+"bordure_mm": 5.0,
+"vitesse_facteur": 0.7,
+"premiere_couche_lente": true,
+"lissage": false,
+"lissage_toutes": false,
+"joint": "aligne",
+"matiere": "PLA",
+"dessus_mm": 1.6,
+"dessous_mm": 1.6
+},
+"traits": {
+"dimensions_mm": [
+195.13,
+161.7,
+29.5
+],
+"hauteur_mm": 29.5,
+"volume_cm3": 40.953,
+"surface_cm2": 510.21,
+"surface_plateau_cm2": 116.55,
+"contact_pct": 36.9,
+"elancement": 0.27,
+"surplombs_cm2": 15.02,
+"surplombs_pct": 2.9,
+"ponts_cm2": 11.58,
+"epaisseur_min_mm": 0.89,
+"parois_fines_pct": 6.2,
+"petits_details_pct": 33.9,
+"corps": 10,
+"etanche": true,
+"triangles": 88050
+},
+"estimation": {
+"temps_s": 3816,
+"grammes": 55.7,
+"cout_eur": 1.27,
+"couches": 147,
+"methode": "estimation"
+},
+"temps_tranche_s": 12214,
+"fichier": "Creation-3D_SHW-S-0043_plate_1.gcode",
+"retour": null
 }
 ],
-"date": 1797600022.1968985,
+"date": 1797602981.8117414,
 "poste": "SUPER",
 "version": 1
 }
