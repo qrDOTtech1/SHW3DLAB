@@ -1,6 +1,6 @@
 {
  "atelier": "steven",
- "compteur": 46,
+ "compteur": 47,
  "refs": {
   "SHW-S-0001": {
    "reference": "SHW-S-0001",
@@ -552,6 +552,18 @@
    "job": "6ffdc593f9",
    "date": 1797605018.991503,
    "maj": 1797605018.991503,
+   "atelier": "steven"
+  },
+  "SHW-S-0047": {
+   "reference": "SHW-S-0047",
+   "produit": "creation",
+   "perso": "",
+   "client": "",
+   "entreprise": "",
+   "source": "job:08791e5bec",
+   "job": "08791e5bec",
+   "date": 1797607275.2337818,
+   "maj": 1797607275.2337818,
    "atelier": "steven"
   }
  },
