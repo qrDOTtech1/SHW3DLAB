@@ -1076,10 +1076,16 @@
 },
 "temps_tranche_s": 1984,
 "fichier": "Creation-3D_SHW-S-0033_plate_1.gcode",
-"retour": null
+"retour": null,
+"fin": {
+"suivi": "067992981ad8",
+"photo": null,
+"issue": "terminee",
+"date": 1797590437.9438581
+}
 }
 ],
-"date": 1797587315.0145226,
+"date": 1797590437.9438581,
 "poste": "SUPER",
 "version": 1
 }
