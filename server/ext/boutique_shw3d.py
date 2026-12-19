@@ -2,6 +2,8 @@
 
     GET  /api/boutique_shw3d/etat                       connexion (url, cle definie ?), file de rendus, atelier du poste
     POST /api/boutique_shw3d/config                     {url?, cle?, rendu_auto?} (etat local du poste, jamais versionne)
+    POST /api/boutique_shw3d/connecter                  demande de liaison : {code, url} a autoriser dans l'admin de la boutique
+    POST /api/boutique_shw3d/deconnecter                oublie l'acces de ce poste
     GET  /api/boutique_shw3d/commandes?etats=           commandes de la boutique + atelier propose (repartition)
     POST /api/boutique_shw3d/commandes/{id}/preparer    {atelier?} : carte / porte-cle NFC -> projet Creation 3D pret a
                                                         imprimer (pause NFC), commande attribuee et passee en fabrication
@@ -22,7 +24,9 @@ l'impression reste le bouton de l'utilisateur (le projet Creation 3D cree ici s'
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import secrets
 import threading
 import time
 import traceback
@@ -67,6 +71,7 @@ def monter(app, ctx):
     from atelier.boutique import shw3d as B
 
     garde = [Depends(locale)]
+    liaison = {"jeton": "", "code": "", "url": "", "fin": 0.0, "erreur": None}   # en memoire : enregistre seulement une fois autorise
     etat = {"actif": False, "rendus": 0, "echecs": 0, "dernier": None, "erreur": None, "depuis": None}
 
     def conf() -> dict:
@@ -80,6 +85,31 @@ def monter(app, ctx):
     def client() -> B.Client:
         c = conf()
         return B.Client(c["url"], c["cle"])
+
+    # ------------------------------------------------------------ liaison du poste (sans cle a copier)
+    def enregistrer_cle(valeur: str):
+        with ctx.verrou:
+            d = ctx.lire()
+            c = dict(d.get(CLE_ETAT) or {})
+            c["cle"] = valeur
+            d[CLE_ETAT] = c
+            ctx.ecrire(d)
+
+    def attendre_accord(jeton: str, url: str):
+        """Toutes les 3 s, demande a la boutique si ce poste a ete autorise ; une nouvelle demande remplace l'ancienne."""
+        while liaison["jeton"] == jeton and time.time() < liaison["fin"]:
+            time.sleep(3)
+            try:
+                req = urllib.request.Request(url + "/api/atelier/appairage", headers={"Authorization": f"Bearer {jeton}", "User-Agent": "SHW3DLAB-boutique"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    if json.loads(r.read() or b"{}").get("autorise") and liaison["jeton"] == jeton:
+                        enregistrer_cle(jeton)
+                        liaison.update(jeton="", code="", url="", erreur=None)
+                        return
+            except Exception:
+                pass                                      # 401 = pas encore autorise ; coupure reseau = on reessaie
+        if liaison["jeton"] == jeton:
+            liaison.update(jeton="", code="", url="", erreur="demande expiree, recommencez")
 
     # ------------------------------------------------------------ rendus photo (fil de fond)
     def rendre(job: dict) -> dict[str, bytes]:
@@ -152,7 +182,33 @@ def monter(app, ctx):
     def bq_etat():
         c = conf()
         return {"url": c["url"], "cle_definie": bool(c.get("cle")), "rendu_auto": bool(c.get("rendu_auto")),
-                "atelier_local": M.atelier_local(ctx.DATA), "rendus": etat}
+                "atelier_local": M.atelier_local(ctx.DATA), "rendus": etat,
+                "liaison": {"code": liaison["code"], "url": liaison["url"], "erreur": liaison["erreur"]}}
+
+    @app.post("/api/boutique_shw3d/connecter", dependencies=garde)
+    def bq_connecter():
+        url = conf()["url"].rstrip("/")
+        jeton = "poste_" + secrets.token_urlsafe(32)
+        corps = {"nom": f"Atelier {str(M.atelier_local(ctx.DATA)).capitalize()}", "empreinte": hashlib.sha256(jeton.encode()).hexdigest()}
+        req = urllib.request.Request(url + "/api/atelier/appairage", data=json.dumps(corps).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": "SHW3DLAB-boutique"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                rep = json.loads(r.read() or b"{}")
+        except Exception as e:
+            raise HTTPException(502, f"boutique injoignable ({e})")
+        page = str(rep.get("url") or "")
+        if not page.startswith(url + "/"):
+            raise HTTPException(502, "reponse inattendue de la boutique")
+        liaison.update(jeton=jeton, code=str(rep["code"]), url=page, fin=time.time() + float(rep.get("expire") or 900), erreur=None)
+        threading.Thread(target=attendre_accord, args=(jeton, url), name="boutique-shw3d-liaison", daemon=True).start()
+        return {"code": liaison["code"], "url": page}
+
+    @app.post("/api/boutique_shw3d/deconnecter", dependencies=garde)
+    def bq_deconnecter():
+        enregistrer_cle("")
+        liaison.update(jeton="", code="", url="", erreur=None)
+        return bq_etat()
 
     @app.post("/api/boutique_shw3d/config", dependencies=garde)
     def bq_config(cfg: Config):

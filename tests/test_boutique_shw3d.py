@@ -163,7 +163,7 @@ def test_client_et_routes():
             B.Client(url, "mauvaise-cle").commandes()
             verifie(False, "une mauvaise cle doit etre refusee")
         except B.ErreurBoutique as e:
-            verifie("refusee" in str(e), "message clair sur cle refusee")
+            verifie("plus autorise" in str(e), "message clair sur poste refuse")
         cl = B.Client(url, CLE)
         verifie(cl.commandes()[0]["numero"] == "AB12CD34", "liste des commandes")
         verifie(cl.prochain_rendu() is None, "file de rendus vide")

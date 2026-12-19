@@ -2,7 +2,7 @@
 //  - Commandes clients : photo, produit, personnalisation, statut ; préparer / ouvrir le fichier d'impression, en fabrication, prête.
 //  - Tournée postale du JJ/MM/AAAA (une par lot) : cartes offertes, une par commerce ; « Préparer le plateau » génère
 //    toutes les cartes du lot, rangées en plateaux K2 SE (un projet Création 3D par plateau) à vérifier à l'écran.
-//  - Connexion : adresse, clé, rendus photo du configurateur.
+//  - Connexion : relier ce poste (autorisation dans l'admin de la boutique), rendus photo du configurateur.
 // Routes : server/ext/boutique_shw3d.py. Aucune action ici ne lance une impression : le plateau s'imprime depuis
 // Création 3D avec le bouton habituel, après confirmation.
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ function dessiner() {
   const p = panneau(); if (!p || p.hidden) return;
   let corps;
   if (!B.etat) corps = '<p class="mute">Chargement…</p>';
-  else if (!B.etat.cle_definie && B.vue !== 'connexion') corps = '<p>Clé de la boutique à renseigner : onglet <b>Connexion</b>.</p>';
+  else if (!B.etat.cle_definie && B.vue !== 'connexion') corps = '<p>Ce poste n’est pas encore relié à la boutique : onglet <b>Connexion</b>, puis <b>Connecter ce poste</b>.</p>';
   else if (B.vue === 'commandes') corps = vueCommandes();
   else if (B.vue === 'connexion') corps = vueConnexion();
   else corps = vueLot((B.lots || []).find(l => 'lot:' + l.id === B.vue));
@@ -150,27 +150,48 @@ function vueLot(l) {
 // ------------------------------------------------------------------ connexion
 function vueConnexion() {
   const e = B.etat, r = e.rendus || {};
-  const rendus = !e.cle_definie ? '<span class="badge warn">clé à renseigner</span>'
+  const rendus = !e.cle_definie ? '<span class="badge warn">poste non relié</span>'
     : !e.rendu_auto ? '<span class="badge">rendus en pause</span>'
     : r.erreur ? `<span class="badge bad" title="${esc(r.erreur)}">${esc(r.erreur.slice(0, 60))}</span>`
     : `<span class="badge ok">rendus actifs</span> <span class="mute">${r.rendus} faits${r.dernier ? ` · dernier ${esc(r.dernier.objet)}/${esc(r.dernier.modele)} en ${r.dernier.secondes} s à ${esc(r.dernier.quand)}` : ''}${r.echecs ? ` · ${r.echecs} échec(s)` : ''}</span>`;
-  return `<p>${rendus}</p>
+  const l = e.liaison || {};
+  const relier = e.cle_definie ? '<button data-deconnecter>Déconnecter ce poste</button>'
+    : l.code ? `<p>Dans l’admin de la boutique, vérifiez que le code est bien <b style="font-size:1.5em;letter-spacing:.1em">${esc(l.code)}</b>, puis cliquez sur <b>Autoriser</b>. <a href="${esc(l.url)}" target="_blank" rel="noopener">Ouvrir l’admin</a></p>`
+    : `<button data-connecter>Connecter ce poste</button>${l.erreur ? ` <span class="badge bad">${esc(l.erreur)}</span>` : ''}`;
+  return `<p>${rendus}</p><div style="margin:8px 0">${relier}</div>
     <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">
       <input data-url value="${esc(e.url)}" placeholder="https://shw3d.pro" style="min-width:240px">
-      <input data-cle type="password" placeholder="${e.cle_definie ? 'clé enregistrée (laisser vide pour la garder)' : 'ATELIER_API_KEY (même valeur que sur Railway)'}" style="min-width:300px">
       <label><input type="checkbox" data-auto${e.rendu_auto ? ' checked' : ''}> calculer les rendus photo du site sur ce poste</label>
       <button data-save>Enregistrer</button>
     </div>
     <p class="mute">Les photos du configurateur et de chaque commande sont calculées par le moteur de rendu boutique de ce poste (Steven et Hugo peuvent tourner ensemble : la boutique répartit). Ce poste : <b>${esc(ATELIERS[e.atelier_local] || e.atelier_local)}</b>.</p>`;
 }
 
+// Tant que l'accord n'est pas donné dans l'admin, on regarde toutes les 3 secondes.
+function suivreLiaison() {
+  clearInterval(suivreLiaison.t);
+  suivreLiaison.t = setInterval(async () => {
+    const e = await api('/api/boutique_shw3d/etat').catch(() => null); if (!e) return;
+    if (e.cle_definie || !e.liaison?.code) { clearInterval(suivreLiaison.t); if (e.cle_definie) toast('Poste relié à la boutique'); await charger(); }
+  }, 3000);
+}
+
 // ------------------------------------------------------------------ actions
 function brancher(p) {
   const agir = async (f, msg) => { try { const r = await f(); if (msg) toast(typeof msg === 'function' ? msg(r) : msg); await charger(); } catch (err) { toast(err.message); } };
+  const relier = p.querySelector('[data-connecter]');
+  if (relier) relier.onclick = async () => {
+    const page = window.open('', '_blank');            // ouverte au clic : sinon le navigateur la bloque
+    relier.disabled = true;
+    try { const r = await api('/api/boutique_shw3d/connecter', {}); if (page) page.location = r.url; suivreLiaison(); }
+    catch (err) { page?.close(); toast(err.message); }
+    await charger();
+  };
+  const couper = p.querySelector('[data-deconnecter]');
+  if (couper) couper.onclick = () => confirm('Déconnecter ce poste de la boutique ?') && agir(() => api('/api/boutique_shw3d/deconnecter', {}), 'Poste déconnecté');
   const save = p.querySelector('[data-save]');
   if (save) save.onclick = async () => {
     const corps = { url: p.querySelector('[data-url]').value, rendu_auto: p.querySelector('[data-auto]').checked };
-    const cle = p.querySelector('[data-cle]').value.trim(); if (cle) corps.cle = cle;
     agir(() => api('/api/boutique_shw3d/config', corps), 'Boutique SHW3D : connexion enregistrée');
   };
   p.querySelectorAll('tr[data-id]').forEach(tr => {

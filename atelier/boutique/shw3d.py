@@ -33,7 +33,7 @@ class Client:
 
     def appel(self, chemin: str, corps: dict | None = None) -> dict:
         if not self.cle:
-            raise ErreurBoutique("cle de la boutique absente (fenetre Boutique SHW3D)")
+            raise ErreurBoutique("poste non relie a la boutique (Boutique, Connexion, Connecter ce poste)")
         req = urllib.request.Request(self.url + chemin, data=json.dumps(corps or {}).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.cle}",
                                               "User-Agent": "SHW3DLAB-boutique"})
@@ -47,7 +47,7 @@ class Client:
             except Exception:
                 pass
             if e.code == 401:
-                raise ErreurBoutique("cle refusee par la boutique (ATELIER_API_KEY differente ?)") from e
+                raise ErreurBoutique("ce poste n'est plus autorise par la boutique : Connexion, puis Connecter ce poste") from e
             raise ErreurBoutique(f"boutique : erreur {e.code}{' : ' + detail if detail else ''}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise ErreurBoutique(f"boutique injoignable ({getattr(e, 'reason', e)})") from e
