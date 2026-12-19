@@ -579,6 +579,48 @@ def _epaissir(g, trait=0.5, gain=0.08, coeur=0.07, lisse=0.1, paliers=4, pas=0.0
     return _poly(_poly(u).simplify(0.01))
 
 
+TRAIT_MIN = 0.44           # largeur d'un delié sauve : au-dessus de ce que _propre supprime (2 x 0,2 mm)
+JOUR_MIN = 0.56            # jour garde entre deux pieces (accent, lettre voisine) : en dessous, _propre les soude
+
+
+@lru_cache(maxsize=1024)
+def _delies(chemin, nom, k):
+    """Matiere a AJOUTER a un glyphe (mm) pour que ses traits trop fins pour la buse atteignent TRAIT_MIN au lieu
+    d'etre supprimes par _propre (« e », « s » coupes en Georgia, « @ » en Palatino...). Renfort progressif."""
+    jeu, _, _ = _police(chemin)
+    u = _poly(affinity.scale(_glyphe(jeu, nom).buffer(0), k, k, origin=(0, 0)).simplify(0.005))
+    ajouts, pas, n = [], 0.06, 0
+    while TRAIT_MIN - n * pas > 0.07 and not u.is_empty:
+        t = TRAIT_MIN - n * pas
+        fins = _poly(u.difference(u.buffer(-t / 2, 4).buffer(t / 2, 4)))
+        noyau = _poly(fins.buffer(-min(0.035, t / 2 - 0.01), 4))     # ni eclats de courbe...
+        noyau = _poly(unary_union([c for c in _geoms(noyau)          # ... ni pointes de coin (polices grasses)
+                                   if math.hypot(c.bounds[2] - c.bounds[0], c.bounds[3] - c.bounds[1]) >= 0.25]))
+        if noyau.is_empty:
+            break
+        n += 1
+        ajouts.append(noyau.buffer(t / 2, 4).intersection(fins).buffer(pas / 2 * n, 4))
+    return _poly(unary_union(ajouts)) if ajouts else Polygon()
+
+
+def _sauver_fins(u, ajouts):
+    """u + ajouts, sans jamais combler le jour avec une autre piece : l'accent reste detache, les lettres aussi."""
+    if ajouts.is_empty:
+        return u
+    pieces = list(_geoms(u))
+    for i, p in enumerate(pieces):
+        a = ajouts.intersection(p.buffer(0.25, 4))
+        if a.is_empty:
+            continue
+        x0, y0, x1, y1 = p.bounds
+        boite = sbox(x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+        voisins = [v for j, v in enumerate(pieces) if j != i and boite.intersects(v)]
+        if voisins:
+            a = a.difference(unary_union(voisins).buffer(JOUR_MIN, 4))
+        pieces[i] = unary_union([p, a])
+    return _poly(unary_union(pieces))
+
+
 def _prisme(poly, z0, z1):
     poly = _poly(poly)
     if poly.is_empty or z1 - z0 <= 1e-6:
@@ -654,7 +696,7 @@ def _ligne(texte, police, h_cap):
         raise ValueError(f"la police « {police} » ne sait pas dessiner : {' '.join(absents)}")
     k = h_cap / _capitale(chemin)
     espace = (ESPACE_LETTRES[0] + ESPACE_LETTRES[1] * h_cap) / k      # en unites de la police
-    x, formes = 0.0, []
+    x, formes, ajouts = 0.0, [], []
     for c in texte:
         nom = cmap.get(ord(c))
         if nom is None:                                  # espace absent de la table : un tiers de cadratin
@@ -664,11 +706,16 @@ def _ligne(texte, police, h_cap):
             g = _glyphe(jeu, nom)
             if not g.is_empty:
                 formes.append(affinity.translate(g, x, 0))
+                d = _delies(chemin, nom, round(k, 9))
+                if not d.is_empty:
+                    ajouts.append(affinity.translate(d, x * k, 0))
         x += jeu[nom].width + espace
     if not formes:
         return Polygon()
     u = affinity.scale(unary_union(formes).buffer(0), k, k, origin=(0, 0))
-    net = _epaissir(_arrondir(_propre(u, 0.2, 0.05)))
+    sauve = _sauver_fins(_poly(u), _poly(unary_union(ajouts))) if ajouts else u
+    net = _arrondir(_propre(sauve, 0.2, 0.05))
+    net = _poly(unary_union([_epaissir(x) for x in _geoms(net)]))      # lettre par lettre : jamais de soudure entre voisines
     _PERTE[(texte, police, h_cap)] = 1.0 - net.area / u.area if u.area > 0 else 0.0
     return net
 

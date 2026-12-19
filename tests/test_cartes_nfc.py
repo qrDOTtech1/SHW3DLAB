@@ -1192,6 +1192,20 @@ def test_contour():
               and brut.difference(net).area < 0.01 * brut.area,
               f"{d} dents, fin {m0:.1f} -> {m1:.1f} mm2, creux {trous(brut)} -> {trous(net)}")
 
+    # delies : jamais coupes (« e » et « s » de Georgia, 19/12), accents et lettres voisines jamais soudes
+    from shapely import affinity
+    for pol, h, tolere in (("georgia_gras", 6.0, 0), ("georgia_italique", 6.0, 0), ("palatino_gras", 6.5, 0),
+                           ("constantia_gras", 6.0, 2), ("cambria_gras", 5.5, 0), ("lobster", 5.5, 0), ("gabriola", 6.0, 1),
+                           ("bebas", 5.5, 0), ("segoe_gras", 5.5, 0)):
+        chemin = cn._chemin_police(pol)
+        jeu, cmap, _ = cn._police(chemin)
+        k, casse = h / cn._capitale(chemin), []
+        for c in "acegkmosuvwxyzABDEKPRSTZ02356789éèàç&":
+            u = affinity.scale(cn._glyphe(jeu, cmap[ord(c)]).buffer(0), k, k, origin=(0, 0))
+            if len(_geoms(cn._ligne.__wrapped__(c, pol, h))) != len(_geoms(u)):
+                casse.append(c)
+        check(f"delies {pol} {h} mm : aucune lettre coupee ni accent soude", len(casse) <= tolere, "".join(casse))
+
 
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
            "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
