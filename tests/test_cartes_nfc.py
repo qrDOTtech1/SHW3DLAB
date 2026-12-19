@@ -1099,6 +1099,52 @@ def test_qr_fenetre():
           str(inf["remarques"]))
 
 
+# ====================================================================== carte souvenir (particuliers, pas encore en vente)
+def test_souvenir():
+    import cv2
+    from shapely.geometry import Polygon
+    cn = _cn()
+    from atelier.boutique import shw3d as B
+    from atelier.produits import cartes_nfc_modeles as MO
+    check("souvenir : pret mais absent du catalogue de 3DLAB", "souvenir" not in cn.catalogue()["objets"])
+    for cle, m in cn.SOUV.MODELES.items():
+        cols = [c[1] for c in m["couleurs"]]
+        lien = "https://shw3d.pro/r/ab12cde"
+        d = {"objet": "souvenir", "souvenir": cle, **m["exemple"], "lien": lien,
+             "couleurs_filament": {"fond": {"hex": cols[0]}, "accent": {"hex": cols[1]}}}
+        q = B.params_moteur(cn, MO, d)
+        ms, inf, dt = _gen(q)
+        n = inf["nfc"]
+        check(f"souvenir {cle} : etanche, sur le plateau, rien a reprendre", len(ms) == 1 and ms[0].is_watertight
+              and inf["tient_sur_plateau"] and not inf["remarques"], str(inf["remarques"]))
+        check(f"souvenir {cle} : moins de 12 s", dt < 12.0, f"{dt:.2f} s")
+        check(f"souvenir {cle} : nom >= 5,5 mm, lignes >= 4 mm", inf["texte"][0]["capitales_mm"] >= 5.5 - 1e-6
+              and all(t["capitales_mm"] >= 4.0 - 1e-6 for t in inf["texte"]), str(inf["texte"]))
+        check(f"souvenir {cle} : puce noyee, 0,4 mm de plastique de chaque cote", n["mode"] == "noyee"
+              and n["couverture_mm"] >= EP_MIN - 1e-6 and n["plancher_mm"] >= EP_MIN - 1e-6)
+        check(f"souvenir {cle} : une bobine a la fois, pauses couleur / puce / couleur",
+              [p["type"] for p in inf["impression"]["pauses"]] == ["couleur", "insertion", "couleur"])
+        # QR relu sur la coupe de la piece, vue de dos, dans ses vraies couleurs
+        corps, _, _ = cn.construire(cn.reglages(q))
+        bb, ech = corps.bounding_box(), 10
+        im = np.zeros((int((bb[4] - bb[1]) * ech) + 80, int((bb[3] - bb[0]) * ech) + 80, 3), np.uint8)
+        rgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (5, 3, 1))
+        im[:] = rgb(cols[0])
+        anneaux = [(abs(Polygon(c).area), Polygon(c).exterior.is_ccw, c) for c in corps.slice(0.3).to_polygons()]
+        for _, plein, c in sorted(anneaux, key=lambda t: -t[0]):
+            pts = np.c_[(bb[3] - c[:, 0]) * ech + 40, (bb[4] - c[:, 1]) * ech + 40].round().astype(np.int32)
+            cv2.fillPoly(im, [pts], rgb(cols[1]) if plein else rgb(cols[0]))
+        lus = [cv2.QRCodeDetector().detectAndDecode(cv2.resize(im, None, fx=f, fy=f, interpolation=cv2.INTER_AREA))[0] for f in (1, .6, .4)]
+        check(f"souvenir {cle} : QR du dos relu", lien in lus, str(lus))
+        tr, _, _ = cn.pour_photo(ms, cols)
+        check(f"souvenir {cle} : photo en 3 tranches etanches", len(tr) == 3 and all(t.is_watertight for t in tr))
+        try:
+            cn.generer({**q, "nom": "Une phrase beaucoup trop longue ici"})
+            check(f"souvenir {cle} : texte trop long refuse", False)
+        except ValueError as e:
+            check(f"souvenir {cle} : texte trop long refuse", "Le texte" in str(e))
+
+
 # ====================================================================== 13. refus des cartes illisibles (tournee du 17/12)
 def test_refus():
     import cv2
@@ -1209,7 +1255,7 @@ def test_contour():
 
 PARTIES = {"preuves": test_preuves, "pastille": test_pastille, "decor": test_decor, "erreurs": test_erreurs,
            "bilan": test_bilan, "api": test_api, "revue": test_revue, "modeles": test_modeles, "double": test_double, "outils": test_outils,
-           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre, "refus": test_refus, "contour": test_contour}
+           "presentoir": test_presentoir, "qr_fenetre": test_qr_fenetre, "souvenir": test_souvenir, "refus": test_refus, "contour": test_contour}
 
 
 def main(args):

@@ -88,7 +88,7 @@ function ligneCommande(c, local) {
   const sel = `<select data-at>${Object.entries(ATELIERS).map(([k, n]) => `<option value="${k}"${k === prop ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   const pourquoi = c.proposition?.raisons?.length ? ` title="${esc(c.proposition.raisons.join(' · '))}"` : '';
   const r = c.nfc?.reglages_3dlab;
-  const nfc = r ? `<span class="badge">${esc({ carte: 'Carte', porte_cle: 'Porte-clé', support: 'Support', presentoir: 'Présentoir' }[r.objet] || r.objet)} · ${esc(r.modele || '')}</span>` : '';
+  const nfc = r ? `<span class="badge">${esc({ carte: 'Carte', porte_cle: 'Porte-clé', support: 'Support', presentoir: 'Présentoir', souvenir: 'Carte souvenir' }[r.objet] || r.objet)} · ${esc(r.modele || '')}</span>` : '';
   const perso = [r?.nom, r?.ligne2, r?.ligne3].filter(Boolean).join(' · ') || p.personnalisation || '';
   const actions = [
     ams ? '<span class="badge" title="Couleurs « détails séparés » : 2 corps imprimés ensemble, il faut un AMS">Réservée à l’atelier de Hugo (AMS)</span>' : '',

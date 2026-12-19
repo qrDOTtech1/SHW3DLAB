@@ -219,7 +219,7 @@ def monter(app, ctx):
                 nfc = B.logo_local(client(), nfc, ctx.DATA / "images")
                 produit = c.get("produit") or {}
                 bobines = (ctx.lire() or {}).get("bobines") or []
-                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Support de cartes", "presentoir": "Présentoir avis"}
+                genre = {"carte": "Carte", "porte_cle": "Porte-clé", "support": "Support de cartes", "presentoir": "Présentoir avis", "souvenir": "Carte souvenir"}
                 objets, y = [], 0.0
                 for d, nombre, libelle in B.articles(nfc, int(produit.get("quantite") or 1)):
                     q = B.params_moteur(cn, mo, d)

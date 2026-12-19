@@ -112,7 +112,7 @@ def region_du_cp(cp: str | None) -> str | None:
 
 
 # ------------------------------------------------------------------ commande -> repartition
-GRAMMES = {"presentoir": 95.0, "nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
+GRAMMES = {"presentoir": 95.0, "souvenir": 27.0, "nfc": 9.0, "keychain": 6.0, "card_holder": 45.0, "bookmark": 5.0, "token_clip": 4.0}
 
 
 def reservee_ailleurs(c: dict, atelier_local: str | None) -> str | None:
@@ -149,6 +149,8 @@ def params_moteur(cn, mo, d: dict) -> dict:
     (police, pictogramme, forme / format, QR) passent par-dessus.
     """
     objet = d["objet"]
+    if objet == "souvenir":                                 # carte souvenir : le recto appartient au modele
+        return params_souvenir(cn, d)
     identite = {k: d[k] for k in ("nom", "ligne2", "ligne3", "lien", "nfc_forme", "nfc_taille", "nfc_epaisseur",
                                   "nfc_mode") if k in d}
     identite["objet"] = objet
@@ -231,6 +233,20 @@ def params_moteur(cn, mo, d: dict) -> dict:
     if d.get("couleurs_filament") and q.get("couleurs") in ("hauteur", "details") and not d.get("unicolore"):
         q["qr_clair"] = qr_clair_de(fond, accent)
     q["apercu"] = False
+    return q
+
+
+def params_souvenir(cn, d: dict) -> dict:
+    """Carte souvenir (particuliers) : modele, 3 lignes, lien, police et couleurs. Changement de bobine a la main."""
+    cle = str(d.get("souvenir") or "")
+    if cle not in cn.SOUV.MODELES:
+        raise ValueError(f"carte souvenir : modèle inconnu « {cle} »")
+    q = {**{k: d[k] for k in ("nom", "ligne2", "ligne3", "lien", "nfc_forme", "nfc_taille", "nfc_epaisseur") if k in d},
+         "objet": "souvenir", "souvenir": cle, "qr": 1, "couleurs": "hauteur", "apercu": False,
+         "qr_clair": qr_clair_de(*couleurs_de(d))}
+    if d.get("police") and d.get("police") != d.get("police_defaut"):
+        q["police"] = d["police"]
+    q["largeur"], q["hauteur"] = cn.SOUV.MODELES[cle]["dims"]      # rangement sur le plateau
     return q
 
 

@@ -45,13 +45,16 @@ from atelier.impression.indices import indices
 from atelier.noyau.c3d import PLATEAU, section, vers_trimesh
 from atelier.noyau.marque_pages import _a_plat, _geoms, _glyphe, _police
 from atelier.produits import cartes_nfc_decors as DEC
+from atelier.produits import cartes_nfc_souvenir as SOUV
 from atelier.produits import pictos as PIC
 
 RACINE = Path(__file__).resolve().parents[2]
 
 # ================================================================== catalogue
 OBJETS = {"carte": "Carte de visite", "porte_cle": "Porte-clé", "support": "Support de cartes",
-          "presentoir": "Présentoir avis (plaque + socle)"}
+          "presentoir": "Présentoir avis (plaque + socle)",
+          "souvenir": "Carte souvenir"}
+PREPARES = ("souvenir",)      # objets prets dans le moteur, pas encore proposes (ni onglet 3DLAB, ni boutique) : choix de Steven attendu
 PLAQUES = {   # presentoir : cle -> (libelle, largeur, hauteur) ; portrait sauf le carre
     "a6": ("A6 105 × 148", 105.0, 148.0),
     "carre": ("Carré 120 × 120", 120.0, 120.0),
@@ -213,13 +216,24 @@ DEFAUTS = {
                    "couleurs": "hauteur", "police": "bebas", "police2": "verdana_gras",
                    "lien": "https://g.page/r/votre-fiche/review"},
 }
+DEFAUTS["souvenir"] = {**DEFAUTS["carte"], "souvenir": "chanson", "epaisseur": 3.0, "logo": "aucun", "texte_lignes": 0,
+                       "couleurs": "hauteur", "relief": 0.6, "gravure": 0.6, "qr": 1, "icone": "verso",
+                       "icone_pos": "pastille", "icone_taille": 20.0, "appel": "", "marge": 4.0}
 
 
 def defauts(objet="carte") -> dict:
     """Tous les reglages par defaut d'un objet (l'interface s'en sert pour regler ses champs)."""
     if objet not in DEFAUTS:
         raise ValueError(f"objet inconnu : {objet} (connus : {', '.join(OBJETS)})")
+    if objet == "souvenir":
+        return {"objet": objet, **COMMUNS, **DEFAUTS[objet], **_souvenir("chanson")}
     return {"objet": objet, **COMMUNS, **DEFAUTS[objet]}   # le presentoir remplace aussi des communs (nom, lien...)
+
+
+def _souvenir(cle) -> dict:
+    """Reglages propres a un modele de carte souvenir : exemple, polices, place du QR et de la pastille au dos."""
+    m = SOUV.MODELES[cle]
+    return {**m["exemple"], "police": m["police"], "police2": m["police2"], **m["dos"]}
 
 
 def polices_permises() -> dict:
@@ -240,7 +254,8 @@ def _methodes_logo() -> dict:
 
 
 def catalogue() -> dict:
-    return {"objets": OBJETS, "formats": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "coins": v[3]}
+    vus = {o: n for o, n in OBJETS.items() if o not in PREPARES}
+    return {"objets": vus, "formats": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "coins": v[3]}
                                           for k, v in FORMATS.items()},
             "formes": {k: {"nom": v[0], "largeur": v[1], "hauteur": v[2], "anneau": v[3], "anneau_type": v[4]}
                        for k, v in FORMES.items()},
@@ -252,7 +267,7 @@ def catalogue() -> dict:
             "bandes": BANDES, "logos": LOGOS, "finitions": FINITIONS, "modes_nfc": MODES_NFC, "outils": OUTILS, "lumieres": LUMIERES, "methodes_logo": _methodes_logo(),
             "modeles": _modeles(),
             "motifs": _motifs(), "tailles_motif": dict(DEC.TAILLES), "pictos": dict(PIC.PICTOS), "cadres": CADRES, "bords": BORDS, "couches": list(COUCHES),
-            "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in OBJETS}}
+            "polices": polices_permises(), "communs": list(COMMUNS), "defauts": {o: defauts(o) for o in vus}}
 
 
 # ================================================================== reglages
@@ -313,6 +328,16 @@ def reglages(p: dict) -> dict:
     objet = _c(p, "objet", "carte", OBJETS)
     d = defauts(objet)
     q = {"objet": objet, "apercu": _b(p, "apercu", 0)}
+    if objet == "souvenir":                             # le recto appartient au modele : seuls textes et couleurs changent
+        q["souvenir"] = _c(p, "souvenir", d["souvenir"], SOUV.MODELES)
+        d.update(_souvenir(q["souvenir"]))
+        for k in ("texte_lignes", "logo", "icone", "cadre", "motif", "bande", "finition", "braille", "qr_face",
+                  *SOUV.MODELES[q["souvenir"]]["dos"]):
+            p.pop(k, None)
+        if p.get("nfc_mode") == "double":
+            p["nfc_mode"] = "noyee"
+        if p.get("couleurs") == "details":              # changement de bobine a la main : jamais d'AMS exige
+            p["couleurs"] = "hauteur"
     # --- identite
     if objet == "presentoir":
         q["variante"] = _c(p, "variante", d["variante"], VARIANTES)
@@ -457,6 +482,10 @@ def reglages(p: dict) -> dict:
             q["epaisseur"] = max(q["epaisseur"], 2.4)
         q["bord"] = _c(p, "bord", d["bord"], BORDS)
         q["trou"] = _c(p, "trou", d["trou"], ("aucun", "coin", "fente"))
+    elif objet == "souvenir":
+        q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 2.4, 5.0)
+        q["bord"] = _c(p, "bord", d["bord"], BORDS)
+        q["trou"], q["outil"] = "aucun", "aucun"
     elif objet == "presentoir":                     # plaque rigide : 3,2 mm mini (elle tient debout dans le socle)
         q["coins"] = _f(p, "coins", d["coins"], 0.0, 20.0)
         q["epaisseur"] = _f(p, "epaisseur", d["epaisseur"], 3.2, 6.0)
@@ -496,7 +525,7 @@ def _polarite_qr(q, p, objet):
         q["qr_fenetre"] = False
         return
     if q["qr_clair"] and q["couleurs"] in ("hauteur", "details"):
-        if q["couleurs"] == "hauteur" and q["qr_face"] == "verso" and objet in ("carte", "porte_cle"):
+        if q["couleurs"] == "hauteur" and q["qr_face"] == "verso" and objet in ("carte", "porte_cle", "souvenir"):
             # PAUSE MANUELLE, QR au verso : les 3 premieres couches (la « semelle ») sortent dans la couleur du DECOR,
             # le QR y est creuse et montre la couleur du CORPS imprimee juste au-dessus (2e changement : retour au
             # decor pour le relief ou le dessus grave). Modules creuses si le decor est clair, fond creuse sinon.
@@ -1213,7 +1242,7 @@ class Element:
 
 
 _NOMS_EL = {"logo": "le logo", "texte": "le texte", "qr": "le QR code", "icone": "l'icône", "motif": "le motif",
-            "cadre": "le cadre", "bande": "la bande", "braille": "le braille", "outil": "l'outil"}
+            "cadre": "le cadre", "bande": "la bande", "braille": "le braille", "outil": "l'outil", "dessin": "le dessin"}
 _DU = {"logo": "du logo", "texte": "du texte", "qr": "du QR code", "icone": "de l'icône", "motif": "du motif",
        "cadre": "du cadre", "bande": "de la bande", "braille": "du braille", "outil": "de l'outil"}
 
@@ -2318,6 +2347,42 @@ def _plan_presentoir(q, rem):
             "exclu": cache, "dims": (W, H), "socle": socle, "zone_bas": yb, "info": info}
 
 
+def _plan_souvenir(q, rem):
+    """Plaque a la forme du modele (disque et lecteur, arche, nuage, timbre) ; trou de ruban pour le nuage."""
+    m = SOUV.MODELES[q["souvenir"]]
+    contour, t = SOUV.contour(q["souvenir"]), SOUV.trou(q["souvenir"])
+    exclu = Polygon()
+    if t:
+        contour = _poly(contour.difference(Point(t[0], t[1]).buffer(t[2], 48)))
+        exclu = Point(t[0], t[1]).buffer(t[2] + 2.0, 32)
+    e, g = _grille(q, q["epaisseur"], rem)
+    base, plat = _plaque(contour, e, q["couche"], q["bord"])
+    centre, msg = _caler_poche(q, _poly(plat.difference(exclu)), (q["nfc_x"], q["nfc_y"]), (0.0, 0.0))
+    if msg:
+        rem.append(msg.capitalize() + ".")
+    b = contour.bounds
+    return {"base": base, "contour": contour, "plat": plat, "e": e, "grille": g, "pastille": tuple(centre), "exclu": exclu,
+            "dims": (b[2] - b[0], b[3] - b[1]),
+            "info": {"souvenir": m["nom"], "largeur_mm": round(b[2] - b[0], 2), "hauteur_mm": round(b[3] - b[1], 2)}}
+
+
+def _decor_souvenir(q, els, pl, info, rem):
+    """Recto de la carte souvenir : dessin du modele et lignes du client, en relief dans la couleur 2."""
+    dessin, texte, lignes, remarques = SOUV.recto(q["souvenir"], q, _ligne, _propre, POLICE_MIN)
+    for x in lignes:                                   # caracteres incomplets : meme avertissement que les autres objets
+        if _PERTE.get((x["texte"], x["police"], x["capitales_mm"]), 0.0) > 0.06:
+            rem.append(f"Ligne « {x['texte']} » : des traits de la police sont trop fins pour la buse, certains "
+                       "caractères seront incomplets (prends une police plus grasse ou agrandis le texte).")
+    rem += remarques
+    dedans = pl["plat"].difference(pl["exclu"]).buffer(-0.4)
+    if not dedans.contains(unary_union([dessin, texte])):
+        rem.append("Le texte : trop grand pour tenir (il sort de la forme) : raccourcis-le.")
+    info["texte"] = lignes
+    for nom, g in (("dessin", dessin), ("texte", texte)):
+        if not g.is_empty:
+            els.append(Element(nom, "recto", g, "relief", False, q["relief"]))
+
+
 def _empiler_presentoir(q, els, pl, rem):
     """Presentoir : logo, nom + phrase, etoiles empiles depuis le haut, centres ; l'icone et le QR restent en bas."""
     plat = pl["plat"]
@@ -2379,11 +2444,13 @@ def construire(q):
     """-> (corps, details, bilan). Manifolds dans le repere final (pose sur z = 0, centre en X / Y)."""
     rem = []
     pl = {"carte": _plan_carte, "porte_cle": _plan_porte_cle, "support": _plan_support,
-          "presentoir": _plan_presentoir}[q["objet"]](q, rem)
+          "presentoir": _plan_presentoir, "souvenir": _plan_souvenir}[q["objet"]](q, rem)
     poche = _poche(q, *pl["pastille"])
     pl["poche"] = poche
     faces = _faces(q, pl)
     els, info = _elements(q, faces, pl["pastille"], pl["exclu"], rem, pl.get("centre_logo"))
+    if q["objet"] == "souvenir":
+        _decor_souvenir(q, els, pl, info, rem)
     if q["objet"] == "presentoir":
         pl["_module_qr"] = (info.get("qr") or {}).get("module_mm")
         els = _empiler_presentoir(q, els, pl, rem)
@@ -2800,18 +2867,22 @@ def pour_photo(ms, couleurs):
     fond, accent = (list(couleurs) + ["#e8e3d8", "#d4a017"])[:2]
     tr = inf.get("tranches_couleur")
     if tr and len(ms) == 1:
-        import trimesh as _tm
         m = ms[0]
-        bornes = [None, *tr["z"], None]
+        solide = mf.Manifold(mf.Mesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32)))
+        if solide.status() != mf.Error.NoError or solide.is_empty():
+            raise ValueError("photo : pièce non étanche")
+        z1, z2 = tr["z"]                                  # 0,02 mm a cote des surfaces : sinon les 2 couleurs y scintillent
+        bornes = [None, z1 - 0.02, z2 + 0.02, None]
         out, cols = [], []
         for i, role in enumerate(tr["roles"]):
-            x = m.copy()
+            # decoupe exacte (manifold) : celle de trimesh bouchait mal les modules du QR qui se touchent par un coin
+            x = solide
             if bornes[i] is not None:
-                x = x.slice_plane([0, 0, bornes[i]], [0, 0, 1], cap=True)
+                x = x.trim_by_plane((0.0, 0.0, 1.0), bornes[i])
             if bornes[i + 1] is not None:
-                x = x.slice_plane([0, 0, bornes[i + 1]], [0, 0, -1], cap=True)
-            if len(x.faces):
-                out.append(x)
+                x = x.trim_by_plane((0.0, 0.0, -1.0), -bornes[i + 1])
+            if not x.is_empty():
+                out.append(vers_trimesh(x))
                 cols.append(accent if role == "decor" else fond)
         return out, cols, None
     reg = inf.get("reglages") or {}
