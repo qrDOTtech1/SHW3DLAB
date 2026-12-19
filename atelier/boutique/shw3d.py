@@ -171,7 +171,7 @@ def params_moteur(cn, mo, d: dict) -> dict:
     if d.get("face_plateau") and objet == "carte":          # recto contre le plateau carbone / PEI (premium)
         q["face_plateau"] = 1
     if d.get("sans_nfc"):                            # version QR seul (moins chere) : pas de puce posee, pas de pause,
-        q.update(nfc_mode="dessous", icone="aucune", appel="", qr=1)   # pas de symbole « sans contact » ; le QR fait le lien
+        q.update(nfc_mode="sans", icone="aucune", appel="", qr=1)   # ni logement, ni symbole « sans contact » ; le QR fait le lien
     if d.get("outil") and objet == "carte":                 # carte-outil (aimant, peigne, regle, jauge) : son modele
         q["outil"] = d["outil"]
     if d.get("grattoir") and objet == "carte":              # bord long biseaute gratte-givre
@@ -192,6 +192,7 @@ def params_moteur(cn, mo, d: dict) -> dict:
                 q["logo"] = "aucun"
     if d.get("bi_tag") and objet in ("carte", "porte_cle") and not d.get("sans_nfc"):   # gamme Bi Tag : 2 puces, un lien par face
         q.update(nfc_mode="double", icone="les_deux", icone_pos="pastille",
+                 icone_rendu="relief" if q.get("couleurs") == "hauteur" else q.get("icone_rendu", "grave"),   # 1 pause : lisible en couleur 2
                  lien_verso=str(d.get("lien_verso") or ""), appel=str(d.get("appel_recto") or "Mon contact")[:40],
                  appel_verso=str(d.get("appel_verso") or "Laissez un avis")[:40])
         if objet == "porte_cle":            # petite surface : chaque face = l'icone sans contact + sa phrase (modele recto_verso)
@@ -200,7 +201,7 @@ def params_moteur(cn, mo, d: dict) -> dict:
                 q["logo"] = "aucun"
         else:                               # carte : pastille a droite (icone + phrase), textes a gauche, logo en haut a gauche
             q.update(nfc_x=20.0, icone_taille=18, texte_pos="g", texte_align="gauche", texte_face="recto",
-                     logo_face="recto", logo_pos="hg", logo_taille=min(float(q.get("logo_taille") or 14), 14.0), cadre="aucun")
+                     logo_face="recto", logo_pos="hg", logo_taille=min(float(q.get("logo_taille") or 14), 14.0), cadre="aucun", bande="aucune")
             if not d.get("logo_image_local"):   # le picto du modele toucherait le nom : la puce sert de signe
                 q["logo"] = "aucun"
     if objet == "presentoir":                               # presentoir avis : variante, plaque, etoiles, phrase
@@ -233,7 +234,72 @@ def params_moteur(cn, mo, d: dict) -> dict:
     if d.get("couleurs_filament") and q.get("couleurs") in ("hauteur", "details") and not d.get("unicolore"):
         q["qr_clair"] = qr_clair_de(fond, accent)
     q["apercu"] = False
-    return q
+    return fabricable(cn, q)
+
+
+def a_reprendre(inf: dict) -> list:
+    """Ce qui rend un objet refuse par le moteur, OU livrable mais laid : phrase coupee au bord, element pose sur un autre,
+    fenetre lumineuse a travers le texte, element absent."""
+    motifs = ("dépasse de la zone", "traverse", "n'est pas généré", " chevauche ", "déplace-le ou réduis les autres")
+    return list(dict.fromkeys(list(inf.get("bloquants") or []) + [r for r in inf.get("remarques") or [] if any(m in r for m in motifs)]))
+
+
+def fabricable(cn, q: dict) -> dict:
+    """Une commande payee doit toujours pouvoir se fabriquer : si la mise en page du modele est trop serree pour ces textes
+    ou ces options (le moteur la refuserait), elle est resserree par petits pas, l'apercu et la fabrication passant par ici.
+    Jamais touches : les textes, la police, les couleurs, le lien. Le QR de secours ne s'efface qu'en dernier, et
+    seulement si la puce fait deja le lien. Rien ne suffit : reglages rendus tels quels, le moteur dira pourquoi."""
+    if q.get("objet") not in ("carte", "porte_cle", "support"):
+        return q
+    def defauts(p):
+        try:
+            inf = cn.infos(p)
+        except ValueError:
+            return ["refus"]
+        refus = inf.get("bloquants") or []
+        return list(refus) or ["~" + x for x in a_reprendre(inf)]      # « ~ » : laid, mais fabricable
+    df = defauts(q)
+    if not df:
+        return q
+    moindre = None if not df[0].startswith("~") else q          # a defaut de mieux : au moins fabricable
+    lt, tt, inter = float(q.get("logo_taille") or 14), float(q.get("texte_taille") or 5), float(q.get("interligne") or 0.8)
+    textes = [{}, {"texte_taille": min(tt, 5.0), "interligne": min(inter, 0.6)}, {"texte_taille": min(tt, 4.5), "interligne": min(inter, 0.45)}]
+    textes += [{**textes[2], "police2": "bebas"}]                     # lignes 2 et 3 (police du modele) : plus etroites
+    a_logo = q.get("logo") not in (None, "", "aucun")
+    logos = [{}] + ([{"logo_taille": round(lt * k, 1)} for k in (0.85, 0.7, 0.55)] if a_logo else [])
+    led = q.get("lumiere") not in (None, "", "aucune")
+    zero = {"logo_dx": 0.0, "logo_dy": 0.0, "texte_dx": 0.0, "texte_dy": 0.0}
+    places = [{}]
+    if q["objet"] == "carte" and q.get("nfc_mode") == "double":       # Bi Tag : texte sur toute la largeur, icone dessous a droite
+        places += [{"icone_taille": 16}] + [{"icone_taille": 16, "nfc_x": 24.0, "nfc_y": y, "texte_pos": "hg", "texte_align": "gauche",
+                                           "logo_pos": "bg", "motif": "aucun", "bande": "aucune", **zero} for y in (-3.0, -1.0)]
+    elif q["objet"] == "carte" and led:                               # les ondes ajourees ne traversent jamais un texte
+        places += [{"nfc_x": x, "nfc_y": y, "bande": "aucune", "texte_pos": t, "texte_align": "gauche", **zero}
+                   for t in ("hg", "g", "bg") for x, y in ((24.0, -8.0), (24.0, 0.0), (24.0, 8.0), (27.0, 3.0))]
+    elif q["objet"] == "carte" and a_logo and q.get("logo_face") != "verso":    # logo a cote du texte : moins haut
+        places += [{"logo_pos": "g", "texte_pos": "d", **zero}, {"logo_pos": "d", "texte_pos": "g", "texte_align": "gauche", **zero}]
+    elif q["objet"] == "carte":
+        places += [{"texte_pos": t, "texte_align": "gauche", **zero} for t in ("hg", "g", "bg")]
+    elif q["objet"] == "porte_cle":                                   # nom long : porte-cle un peu plus large, jamais le nom coupe
+        l, h = float(q.get("largeur") or 0), float(q.get("hauteur") or 0)
+        ronde = q.get("forme") in ("cercle", "medaille", "hexagone", "goutte", "bouclier")
+        if l and h:
+            places += [{"largeur": round(l * k, 1), **({"hauteur": round(h * k, 1)} if ronde else {})} for k in (1.12, 1.25, 1.4, 1.6)]
+    puce = q.get("nfc_mode") in ("noyee", "double", "dessous")
+    seul_qr = all("qr code" in x.lower() for x in df)
+    for qr in ([] if seul_qr and puce else [{}]) + ([{"qr": 0}] if puce and q.get("qr") else []):
+        for pl in places:
+            for lo in logos:
+                for tx in textes:
+                    essai = {**q, **qr, **pl, **lo, **tx}
+                    if essai == q:
+                        continue
+                    de = defauts(essai)
+                    if not de:
+                        return essai
+                    if moindre is None and de[0].startswith("~"):
+                        moindre = essai
+    return moindre or q
 
 
 def params_souvenir(cn, d: dict) -> dict:

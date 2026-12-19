@@ -103,6 +103,29 @@ def test_logique():
     verifie(objs[0]["params"]["_lot"] == objs[1]["params"]["_lot"] != objs[2]["params"]["_lot"], "un lot par exemplaire")
 
 
+def test_fabricable():
+    """Une commande acceptee par la boutique doit se fabriquer, sans phrase coupee ni element pose sur un autre."""
+    from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
+    fil = {"fond": {"hex": "#3a3d42"}, "accent": {"hex": "#f26b1d"}}
+    garage = {"objet": "carte", "modele": "mecanique", "nom": "Garage Lefèvre", "ligne2": "Mécanique auto", "ligne3": "05 00 00 00 00",
+              "lien": "https://shw3d.pro/r/ab12cde", "qr": 1, "couleurs_filament": fil}
+    immo = {**garage, "modele": "immobilier", "nom": "Julien Morel", "ligne2": "Conseiller immobilier"}
+    cas = {"carte QR seule": {**garage, "sans_nfc": True, "finition": "grave"}, "Bi Tag": {**garage, "bi_tag": True, "lien_verso": "https://shw3d.pro/r/fg34hjk"},
+           "Bi Tag, ligne longue": {**immo, "bi_tag": True, "lien_verso": "https://shw3d.pro/r/fg34hjk"},
+           "porte-cle, nom long": {**immo, "objet": "porte_cle", "qr": 0}, "puce lumineuse": {**garage, "modele": "btp", "nom": "Durand Rénovation", "lumiere": "ajouree", "nfc_epaisseur": 1.0}}
+    for nom, d in cas.items():
+        q = B.params_moteur(cn, mo, d)
+        inf = cn.infos(q)
+        verifie(not B.a_reprendre(inf), f"{nom} : {B.a_reprendre(inf)}")
+        verifie(all(q[k] == d[k] for k in ("nom", "ligne2", "ligne3", "lien")), f"{nom} : textes et lien intacts")
+    q = B.params_moteur(cn, mo, cas["carte QR seule"])
+    inf = cn.infos(q)
+    verifie(inf.get("qr") and not inf["impression"].get("pauses") or all(p["type"] == "couleur" for p in inf["impression"].get("pauses") or []), "QR seul : aucune pause de puce")
+    verifie(not any("astille" in x for x in inf["quincaillerie"] + inf["etapes"]), "QR seul : aucune puce demandee a l'atelier")
+    m = cn.generer(q)[0]
+    verifie(m.is_watertight, "QR seul : piece etanche")
+
+
 def test_params_moteur():
     from atelier.produits import cartes_nfc as cn, cartes_nfc_modeles as mo
     q = B.params_moteur(cn, mo, REGLAGES)
@@ -113,7 +136,7 @@ def test_params_moteur():
     r = cn.reglages(q)                                  # le moteur accepte tout
     verifie(r["objet"] == "porte_cle", "reglages valides pour le moteur")
     qr = B.params_moteur(cn, mo, {**REGLAGES, "sans_nfc": True})
-    verifie(qr["nfc_mode"] == "dessous" and qr["icone"] == "aucune" and qr["qr"] == 1, "version QR seul : sans pause ni symbole")
+    verifie(qr["nfc_mode"] == "sans" and qr["icone"] == "aucune" and qr["qr"] == 1, "version QR seul : sans pause ni symbole")
     sup = B.params_moteur(cn, mo, {**REGLAGES, "objet": "support", "modele": "tech", "format": "cb"})
     r = cn.reglages(sup)
     verifie(r["objet"] == "support" and abs(r["largeur"] - 85.6) < 0.01, "porte-cartes au format carte bancaire")
@@ -209,6 +232,7 @@ if __name__ == "__main__":
     t0 = time.time()
     test_logique()
     test_params_moteur()
+    test_fabricable()
     test_rendu_deux_couleurs_a_la_hauteur()
     test_client_et_routes()
     print(f"OK : {ok} verifications ({time.time() - t0:.1f} s)")

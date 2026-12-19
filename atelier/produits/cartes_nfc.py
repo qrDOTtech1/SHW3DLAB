@@ -138,7 +138,7 @@ BRAILLE = {"a": "1", "b": "12", "c": "14", "d": "145", "e": "15", "f": "124", "g
            "9": "246", "0": "3456", "-": "36", "'": "3", ".": "256", ",": "2", "@": "345"}
 LUMIERES = {"aucune": "Aucune", "fine": "Ondes amincies : la LED les éclaire (filament blanc ou clair)",
             "ajouree": "Ondes ajourées jusqu'à la LED (filament foncé)"}
-MODES_NFC = {"noyee": "Noyée (pause pendant l'impression)", "dessous": "Par dessous (autocollante, sans pause)",
+MODES_NFC = {"noyee": "Noyée (pause pendant l'impression)", "dessous": "Par dessous (autocollante, sans pause)", "sans": "Sans puce (QR seul) : carte pleine",
              "double": "Recto / verso : 2 pastilles + écran alu (une par face)"}
 FINITIONS = {"modele": "Celle du modèle (relief et gravure)", "grave": "Tout gravé : carte plate, rien ne dépasse",
              "relief": "Tout en relief"}
@@ -1096,6 +1096,8 @@ def _poche(q, x, y):
 
 def _caler_poche(q, zone, cible, depart):
     """Place la pastille au point voulu, ou le plus pres possible en reculant vers `depart`, en gardant 1.2 mm de paroi."""
+    if q["nfc_mode"] == "sans":                         # aucune puce : le point ne sert que de repere (ondes, halo)
+        return np.array(cible, float), None
     def tient(p):
         return _poche(q, p[0], p[1]).buffer(1.2, 16).within(zone)
     cible, depart = np.array(cible, float), np.array(depart, float)
@@ -2472,9 +2474,10 @@ def construire(q):
     els = _bander(els, q)
     z_b, z_h = _hauteurs_poche(q, pl, els)
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
-    ap = _appliquer(els, faces, poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
+    sans = q["nfc_mode"] == "sans"
+    ap = _appliquer(els, faces, Polygon() if sans else poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
     reliefs, graves, det = ap["reliefs"], ap["graves"], ap["det"]
-    vide = _prisme(poche, z_b if q["nfc_mode"] in ("noyee", "double") else -1.0, z_h)
+    vide = mf.Manifold() if sans else _prisme(poche, z_b if q["nfc_mode"] in ("noyee", "double") else -1.0, z_h)
     if q["lumiere"] != "aucune":                       # LED NFC : la lumiere sort par des ondes amincies ou ajourees
         fen = _fenetre_led(q, pl["pastille"])
         z0 = z_h if q["lumiere"] == "ajouree" else min(pl["e"] - q["couche"], z_h + 2 * q["couche"])   # peau : 2 couches
@@ -2574,6 +2577,7 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
            "logement_mm": [round(q["nfc_taille"] + 2 * j, 2), round(z_h - z_b, 2)], "z_bas": round(z_b, 3),
            "z_haut": round(z_h, 3), "couverture_mm": round(pl["couv"], 2), "plancher_mm": round(pl["plancher"], 2),
            "centre": [round(cx, 2), round(cy, 2), round((z_b + z_h) / 2 + d[2], 3)], "pastille": tag}
+    sans = q["nfc_mode"] == "sans"
     if noyee:
         nfc["pause_z"] = round(z_h, 3)
         nfc["couche_pause"] = k_pause
@@ -2605,11 +2609,14 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
         etapes += [f"Imprime sans pause : le logement est ouvert sous l'objet (profondeur {_fr(z_h)} mm). "
                    "Active les ponts (bridging) : le plafond du logement est imprimé dans le vide.",
                    "Colle la pastille autocollante au fond du logement, face imprimée vers l'objet."]
-    etapes.append("Aucun métal à moins de 3 cm de la pastille (aimant, clé, plaque) : il bloque la lecture.")
+    if sans:
+        etapes = ["Imprime sans pause de puce : la carte est pleine, le QR code fait le lien."]
+    else:
+        etapes.append("Aucun métal à moins de 3 cm de la pastille (aimant, clé, plaque) : il bloque la lecture.")
     ip = _indices(q, pl, els, details)
     if q.get("face_plateau"):
         ip = _retourner_indices(q, pl, ip, rem)
-    quinc = [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
+    quinc = [] if sans else [f"Pastille NFC NTAG215 {tag}" + (" autocollante" if not noyee else "")]
     if q.get("outil") == "denudeur":
         quinc.append("Lame de cutter 9 mm (6 segments) pour le dénudeur")
         etapes.append("Dénudeur : passe le fil dans le trou de sa section, tourne la carte 2 tours autour du fil, puis "
@@ -2630,10 +2637,10 @@ def _bilan(q, pl, info, els, rem, corps, details, d):
         quinc.append("4 patins silicone adhésifs Ø8 mm sous le socle (conseillés sur un comptoir lisse)")
     if q["objet"] == "support" and pl["info"].get("patins"):
         quinc.append(f"{pl['info']['patins']} patins silicone adhésifs Ø8 × 2 mm")
-    if len(q["lien"]) > LIEN_MAX["NTAG213"]:
+    if len(q["lien"]) > LIEN_MAX["NTAG213"] and not sans:
         rem.append(f"Lien de {len(q['lien'])} caractères : trop long pour une NTAG213 (~{LIEN_MAX['NTAG213']}), "
                    "prends une NTAG215 ou NTAG216.")
-    if not noyee and q["nfc_taille"] + 2 * j > 30:
+    if not noyee and not sans and q["nfc_taille"] + 2 * j > 30:
         rem.append(f"Logement par dessous : son plafond est un pont de {_fr(q['nfc_taille'] + 2 * j, 1)} mm imprimé "
                    "dans le vide ; active les ponts du trancheur (ou choisis la pastille noyée).")
     if q["objet"] == "carte" and q["trou"] == "fente":
