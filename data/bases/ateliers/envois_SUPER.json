@@ -1,0 +1,19 @@
+[
+ {
+  "reference": "ESSAI-SOUVENIR-1",
+  "quantite": 1,
+  "pieces": [
+   "Carte souvenir - Essai Notre chanson"
+  ],
+  "dossier": "C:\\Users\\Super\\OneDrive\\Bureau\\ATELIER-3D\\sortie\\envoi_nico\\ESSAI-SOUVENIR-1",
+  "zip": "C:\\Users\\Super\\OneDrive\\Bureau\\ATELIER-3D\\sortie\\envoi_nico\\ESSAI-SOUVENIR-1.zip",
+  "etat": "prepare",
+  "historique": [
+   {
+    "etat": "prepare",
+    "t": 1797654956.622485,
+    "par": "Steven"
+   }
+  ]
+ }
+]
