@@ -137,11 +137,11 @@ def monter(app, ctx):
         threading.Thread(target=boucle, name="boutique-shw3d-rendus", daemon=True).start()
 
     # ------------------------------------------------------------ routes
-    def local_post(request: Request, chemin: str, corps: dict) -> dict:
+    def local_post(request: Request, chemin: str, corps: dict | None, methode: str = "POST") -> dict:
         """Appel a une route de CE serveur (generation + projet : memes chemins que la fenetre Creation 3D)."""
         base = str(request.base_url).rstrip("/")
-        req = urllib.request.Request(base + chemin, data=json.dumps(corps).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(base + chemin, data=None if corps is None else json.dumps(corps).encode(),
+                                     method=methode, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=600) as r:
             return json.loads(r.read() or b"{}")
 
@@ -361,10 +361,17 @@ def monter(app, ctx):
             with ctx.verrou:
                 d = ctx.lire()
                 tout = dict(d.get(CLE_PLATEAUX) or {})
+                anciens = [x.get("projet") for x in tout.get(lot_id) or [] if x.get("projet")]
                 tout[lot_id] = projets
                 d[CLE_PLATEAUX] = tout
                 d.setdefault(CLE_PLATEAUX + "_defauts", {})[lot_id] = a_corriger
                 ctx.ecrire(d)
+            # un seul jeu de plateaux par tournee : meme nom, risque d'imprimer l'ancien -> corbeille (recuperable)
+            for pid in set(anciens) - {x["projet"] for x in projets}:
+                try:
+                    local_post(request, f"/api/projets/{pid}", None, "DELETE")
+                except Exception:                       # deja supprime a la main : rien a ranger
+                    pass
             return {"ok": True, "plateaux": projets, "a_corriger": a_corriger}
         except HTTPException:
             raise
