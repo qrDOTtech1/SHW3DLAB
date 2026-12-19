@@ -234,7 +234,60 @@ def params_moteur(cn, mo, d: dict) -> dict:
     if d.get("couleurs_filament") and q.get("couleurs") in ("hauteur", "details") and not d.get("unicolore"):
         q["qr_clair"] = qr_clair_de(fond, accent)
     q["apercu"] = False
-    return fabricable(cn, q)
+    return fabricable(cn, logo_genereux(cn, q))
+
+
+def logo_genereux(cn, q: dict) -> dict:
+    """Logo du client : les modeles prevoient la place d'un pictogramme (10 a 18 mm, son plus grand cote). Un logo large y
+    serait minuscule : il est agrandi tant que rien ne bouge autour. Sur une bande, la bande s'epaissit pour le contenir."""
+    if q.get("logo") != "image":
+        return q
+    sur_bande = q.get("logo_rendu") == "grave" and q.get("bande") in ("bas", "haut", "gauche", "droite")
+    if sur_bande and q["bande"] in ("bas", "haut"):
+        q = {**q, "bande_taille": max(float(q.get("bande_taille") or 0), 18.0), "logo_dy": 0.0}
+    if q.get("motif") not in (None, "", "aucun") and q.get("motif_rendu") == "relief" and q.get("couleurs") == "hauteur":
+        q = {**q, "motif": "aucun"}                   # motif dans la couleur du logo (trame « photo ») : le logo s'y perdrait
+    def essai(p):
+        try:
+            return cn.infos(p)
+        except ValueError:
+            return {}
+    l, h = (essai(q).get("logo") or {}).get("dimensions_mm") or (1.0, 1.0)
+    r, base = l / max(h, 0.1), max(l, h)
+    if r < 1.25:
+        return q
+    cote = sur_bande and q["bande"] in ("gauche", "droite")       # bande etroite sur le cote : le logo n'y grandit pas
+    if q.get("objet") == "presentoir":
+        but = min(16.0 * r, 78.0)
+    elif q.get("objet") == "carte":
+        but = min((10.0 if sur_bande or q.get("nfc_mode") == "double" else 12.0) * r, 60.0)
+    else:
+        but = min(11.0 * r, float(q.get("largeur") or 60) * 0.7)
+    def grandir(q, mini, p_max=0.0):
+        for k in (1.0, 0.85, 0.7, 0.6, 0.5, 0.4):
+            t = round(but * k, 1)
+            if t <= mini:
+                break
+            if p_max and t > p_max:
+                continue
+            p = {**q, "logo_taille": t}
+            inf = essai(p)
+            gene = [x for x in inf.get("remarques") or [] if "(verso)" not in x and any(m in x.lower() for m in ("logo", "texte", "icône"))]
+            if inf and not gene and not a_reprendre(inf):
+                return p, t
+        return None, base
+    p, t = (None, base) if cote else grandir(q, base + 0.5, 30.0 if q.get("bande") == "diagonale" else 0.0)   # sans croiser la diagonale
+    if q.get("objet") == "carte" and q.get("nfc_mode") != "double" and q.get("lumiere") in (None, "", "aucune") and t < 0.7 * but:
+        # pas la place dans ce modele : logo large en haut, textes centres dessous, sans bande ni motif derriere
+        haut = {**q, "logo_pos": "h", "logo_face": "recto", "logo_rendu": "relief", "logo_dx": 0.0, "logo_dy": 0.0, "texte_pos": "b",
+                "texte_align": "centre", "texte_dx": 0.0, "texte_dy": 0.0, "texte_angle": 0, "bande": "aucune",
+                **({"motif": "aucun"} if q.get("motif_face", "recto") == "recto" else {})}
+        tt, inter = float(q.get("texte_taille") or 5), float(q.get("interligne") or 0.8)
+        for serre in ({}, {"texte_taille": min(tt, 5.0), "interligne": min(inter, 0.55)}):
+            p2, t2 = grandir({**haut, **serre}, t * 1.2)
+            if p2:
+                return p2
+    return p or q
 
 
 def a_reprendre(inf: dict) -> list:

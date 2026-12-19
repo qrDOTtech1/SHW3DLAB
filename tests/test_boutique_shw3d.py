@@ -118,6 +118,24 @@ def test_fabricable():
         inf = cn.infos(q)
         verifie(not B.a_reprendre(inf), f"{nom} : {B.a_reprendre(inf)}")
         verifie(all(q[k] == d[k] for k in ("nom", "ligne2", "ligne3", "lien")), f"{nom} : textes et lien intacts")
+    # logo du client tres large : lisible sur tous les modeles (jamais la taille d'un pictogramme), textes intacts
+    from PIL import Image, ImageDraw
+    import io
+    im = Image.new("RGBA", (1600, 320), (0, 0, 0, 0))
+    for k in range(5):
+        ImageDraw.Draw(im).rectangle((k * 320 + 20, 20, k * 320 + 240, 300), fill="#003366")
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    f = cn._dossier_images() / "0123456789ab.img"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b.getvalue())
+    try:
+        for m in ("mecanique", "immobilier", "btp", "coach", "photo", "restaurant"):
+            d = {**garage, "modele": m, "logo": "image", "logo_image_local": "0123456789ab", "logo_methode": "auto"}
+            inf = cn.infos(B.params_moteur(cn, mo, d))
+            verifie(inf["logo"]["dimensions_mm"][0] >= 30 and not B.a_reprendre(inf), f"logo large, {m} : {inf['logo']['dimensions_mm']} {B.a_reprendre(inf)}")
+    finally:
+        f.unlink()
     q = B.params_moteur(cn, mo, cas["carte QR seule"])
     inf = cn.infos(q)
     verifie(inf.get("qr") and not inf["impression"].get("pauses") or all(p["type"] == "couleur" for p in inf["impression"].get("pauses") or []), "QR seul : aucune pause de puce")

@@ -74,6 +74,34 @@ def test_methodes():
     verifie("methode" not in info2, "appel historique (seuil) inchange")
 
 
+def test_teinte_interieure():
+    """Logo transparent avec du blanc DEDANS : le blanc reste en creux ; un logo tout blanc reste plein."""
+    def logo(*formes, taille=600):
+        im = Image.new("RGBA", (taille, taille), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for genre, boite, couleur in formes:
+            getattr(d, genre)(boite, fill=couleur)
+        return png(im)
+    N, B, R, V = (17, 17, 17, 255), (255, 255, 255, 255), (200, 20, 20, 255), (20, 150, 60, 255)
+    losange = ("polygon", [(300, 40), (560, 300), (300, 560), (40, 300)], N)
+    rond, barre = ("ellipse", (180, 180, 420, 420), B), ("rectangle", (270, 220, 330, 380), N)
+    def forme(data, m="auto"):
+        return I.image_vers_polygone(data, 30.0, methode=m)[0]
+    def part(p):                                   # surface par rapport a la silhouette pleine
+        from shapely.ops import unary_union
+        from shapely.geometry import Polygon
+        return p.area / unary_union([Polygon(g.exterior) for g in getattr(p, "geoms", [p])]).area
+    p = forme(logo(losange, rond, barre))
+    verifie(len(getattr(p, "geoms", [p])) == 2 and 0.6 < part(p) < 0.85, f"losange, rond blanc, barre : le blanc est en creux ({part(p):.2f})")
+    verifie(part(forme(logo(losange, rond, barre), "transparence")) > 0.99, "detourage choisi a la main : silhouette pleine")
+    verifie(part(forme(logo((losange[0], losange[1], B)))) > 0.99, "logo tout blanc : plein")
+    verifie(part(forme(logo(("ellipse", (40, 40, 560, 560), B), barre, ("rectangle", (200, 270, 400, 330), N)))) < 0.95, "macaron blanc, dessin noir : dessin en creux")
+    verifie(part(forme(logo(("rectangle", (40, 200, 280, 400), N), ("rectangle", (320, 200, 560, 400), R)))) > 0.99, "deux couleurs cote a cote : tout est garde")
+    verifie(part(forme(logo(("rectangle", (40, 200, 280, 400), N), ("rectangle", (320, 200, 560, 400), B)))) > 0.99, "noir et blanc cote a cote : rien ne disparait")
+    verifie(part(forme(logo(("ellipse", (40, 40, 560, 560), R), ("ellipse", (200, 200, 400, 400), V)))) > 0.99, "deux couleurs de meme clarte : plein")
+    verifie(part(forme(logo(("rectangle", (60, 60, 540, 540), N), ("rectangle", (70, 70, 530, 530), B)))) > 0.99, "blanc a lisere fin : plein, pas un fil")
+
+
 def test_cartes_nfc():
     import tempfile, os
     with tempfile.TemporaryDirectory() as d:
@@ -93,5 +121,6 @@ if __name__ == "__main__":
     t0 = time.time()
     test_auto()
     test_methodes()
+    test_teinte_interieure()
     test_cartes_nfc()
     print(f"OK : {ok} verifications ({time.time() - t0:.1f} s)")

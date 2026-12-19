@@ -138,10 +138,35 @@ def methode_auto(data: bytes, px_max: int = 900) -> str:
     return "seuil"
 
 
+def teinte_interieure(rgb, a):
+    """Logo detoure a DEUX teintes (dessin blanc dans un macaron noir, lettres noires dans un rond clair) : masque de la
+    teinte interieure, a laisser en creux ; None si le logo est d'un seul tenant (logo tout blanc, plusieurs couleurs cote
+    a cote, lettres claires a lisere fin). Regle recopiee dans la page du configurateur (vitrine/sources/creer/logo.js) :
+    - plein : alpha > 192 ; vide : alpha < 64 ; L = 0,299 R + 0,587 G + 0,114 B ;
+    - bord : pixel plein qui a un pixel vide a 3 px en haut, en bas, a gauche ou a droite ; E = mediane de L sur le bord ;
+    - teinte interieure : |L - E| > 90 ; retenue si elle couvre 3 a 65 % des pleins et moins de 12 % du bord."""
+    plein, vide = a > 192, a < 64
+    if min(a.shape) < 8 or not plein.any():
+        return None
+    pres = np.zeros_like(vide)
+    pres[3:] |= vide[:-3]
+    pres[:-3] |= vide[3:]
+    pres[:, 3:] |= vide[:, :-3]
+    pres[:, :-3] |= vide[:, 3:]
+    bord = plein & pres
+    if not bord.any():
+        return None
+    L = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    autre = np.abs(L - float(np.median(L[bord]))) > 90
+    part = (autre & plein).sum() / plein.sum()
+    return autre if 0.03 <= part <= 0.65 and (autre & bord).sum() < 0.12 * bord.sum() else None
+
+
 def masque_methode(data: bytes, methode: str = "auto", seuil=None, inverser=None, px_max: int = 900):
     """Masque binaire selon la methode -> (masque, seuil, inverse, methode utilisee)."""
     methode = methode if methode in METHODES else "auto"
-    if methode == "auto":
+    auto = methode == "auto"
+    if auto:
         methode = methode_auto(data, px_max)
     if methode == "seuil":
         m, s, inv = masque(data, seuil, inverser, px_max)
@@ -149,6 +174,9 @@ def masque_methode(data: bytes, methode: str = "auto", seuil=None, inverser=None
     rgb, a = _charger_rgba(data, px_max)
     if methode == "transparence" and a is not None:
         m = a > 128
+        creux = teinte_interieure(rgb, a) if auto else None      # « Detourage » choisi a la main : la silhouette pleine
+        if creux is not None:
+            m = m & ~creux
     elif methode in ("couleurs", "silhouette", "transparence"):
         lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
         if a is not None:                                    # transparent = fond blanc
