@@ -408,6 +408,7 @@ def reglages(p: dict) -> dict:
     q["texte_lignes"] = int(_f(p, "texte_lignes", d["texte_lignes"], 0, 3))
     q["texte_taille"] = _f(p, "texte_taille", d["texte_taille"], 1.5, 25.0)
     q["texte_ratio"] = _f(p, "texte_ratio", d["texte_ratio"], 0.3, 1.0)
+    q["texte_souple"] = _f(p, "texte_souple", 1.0, 0.9, 1.0)   # boutique, dernier recours : tailles minimales abaissees de 10 % au plus
     q["texte_align"] = _c(p, "texte_align", d["texte_align"], ("gauche", "centre", "droite"))
     q["texte_filet"] = _b(p, "texte_filet", d["texte_filet"])
     try:
@@ -1415,7 +1416,7 @@ def _elements(q, faces, pastille_monde, exclu_monde, rem, centre_logo=None):
                        "(agrandis le texte ou change de police).")
     if tx is not None:
         s = poser("texte", tx, q["texte_face"], q["texte_pos"], q["texte_dx"], q["texte_dy"], q["texte_rendu"],
-                  hauteur(q["texte_rendu"]), echelle_min=max(
+                  hauteur(q["texte_rendu"]), echelle_min=q["texte_souple"] * max(
                       (CAP_VERSO_MIN if q["texte_face"] == "verso" else _caps(q)[1]) / min(x["capitales_mm"] for x in ti),
                       _caps(q)[0] / ti[0]["capitales_mm"]))
         info["texte"] = [{**x, "capitales_mm": round(x["capitales_mm"] * s, 2)} for x in ti]
@@ -2442,7 +2443,31 @@ def _faces(q, pl):
             "verso": Face("verso", _miroir(zv), _miroir(fond), 0.0, False, True, e)}
 
 
-def construire(q):
+def _led_gene(els, fen, rem):
+    """Ondes de la puce lumineuse a travers un texte, un logo... : remarque."""
+    touche = sorted({_NOMS_EL.get(x.nom, x.nom) for x in els if x.face == "recto" and x.nom != "motif"
+                     and x.poly.intersects(fen.buffer(0.8))})
+    if touche:
+        rem.append(f"La fenêtre lumineuse traverse {', '.join(touche)} : déplace la pastille (Position X / Y) vers "
+                   "une zone libre du recto.")
+
+
+def controler(q) -> dict:
+    """Mise en page seulement (aucun solide) : memes remarques et memes refus que construire(), bien plus vite. Sert aux essais de
+    mise en page de la boutique (atelier/boutique/shw3d.py). Le motif de fond est ignore : il se decoupe autour du reste."""
+    q = reglages({**q, "motif": "aucun"})
+    cle = _cle(q)
+    if cle not in _PLATS:
+        if len(_PLATS) > 400:
+            _PLATS.clear()
+        _PLATS[cle] = construire(q, plat=True)
+    return copy.deepcopy(_PLATS[cle])
+
+
+_PLATS: dict = {}
+
+
+def construire(q, plat=False):
     """-> (corps, details, bilan). Manifolds dans le repere final (pose sur z = 0, centre en X / Y)."""
     rem = []
     pl = {"carte": _plan_carte, "porte_cle": _plan_porte_cle, "support": _plan_support,
@@ -2475,6 +2500,11 @@ def construire(q):
     z_b, z_h = _hauteurs_poche(q, pl, els)
     pl["z_poche"], pl["couv"], pl["plancher"] = (z_b, z_h), pl["e"] - z_h, z_b
     sans = q["nfc_mode"] == "sans"
+    if plat:
+        if q["lumiere"] != "aucune":
+            _led_gene(els, _fenetre_led(q, pl["pastille"]), rem)
+        rem = list(dict.fromkeys(rem))
+        return {**info, "remarques": rem, "bloquants": bloquants(rem)}
     ap = _appliquer(els, faces, Polygon() if sans else poche, pl["z_poche"], q, rem, pl.get("creux_dessous"))
     reliefs, graves, det = ap["reliefs"], ap["graves"], ap["det"]
     vide = mf.Manifold() if sans else _prisme(poche, z_b if q["nfc_mode"] in ("noyee", "double") else -1.0, z_h)
@@ -2483,11 +2513,7 @@ def construire(q):
         z0 = z_h if q["lumiere"] == "ajouree" else min(pl["e"] - q["couche"], z_h + 2 * q["couche"])   # peau : 2 couches
         vide = vide + _prisme(fen, z0, pl["e"] + 5.0)
         pl["fenetre_led"] = {"type": LUMIERES[q["lumiere"]], "peau_mm": round(max(0.0, z0 - z_h), 2)}
-        touche = sorted({_NOMS_EL.get(x.nom, x.nom) for x in els if x.face == "recto" and x.nom != "motif"
-                         and x.poly.intersects(fen.buffer(0.8))})
-        if touche:
-            rem.append(f"La fenêtre lumineuse traverse {', '.join(touche)} : déplace la pastille (Position X / Y) vers "
-                       "une zone libre du recto.")
+        _led_gene(els, fen, rem)
     if ot.get("lame") is not None:                   # lame de cutter a plat, a mi-epaisseur, tranchant dans les trous
         h = q["couche"]
         zl0 = _haut(max(0.8, (pl["e"] - 0.6) / 2), h)

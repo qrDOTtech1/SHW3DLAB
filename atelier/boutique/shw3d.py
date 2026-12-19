@@ -249,7 +249,7 @@ def logo_genereux(cn, q: dict) -> dict:
         q = {**q, "motif": "aucun"}                   # motif dans la couleur du logo (trame « photo ») : le logo s'y perdrait
     def essai(p):
         try:
-            return cn.infos(p)
+            return cn.controler(p)
         except ValueError:
             return {}
     l, h = (essai(q).get("logo") or {}).get("dimensions_mm") or (1.0, 1.0)
@@ -297,16 +297,34 @@ def a_reprendre(inf: dict) -> list:
     return list(dict.fromkeys(list(inf.get("bloquants") or []) + [r for r in inf.get("remarques") or [] if any(m in r for m in motifs)]))
 
 
+def trop_large(cn, q: dict) -> bool:
+    """Une ligne plus large que la carte meme, a sa plus petite taille et dans la police etroite : rien a faire."""
+    if q.get("objet") != "carte" or q.get("texte_angle"):
+        return False
+    _, l, h, _ = cn.FORMATS.get(q.get("format") or "eu", (0, None, None, 0))
+    l = float(l or q.get("largeur") or 85.0)
+    place = (l - 6.0) / 0.9                                    # meme avec la marge de 10 % (texte_souple)
+    n = int(float(q.get("texte_lignes", 3)))
+    def mm(t, police, cap):
+        b = cn._ligne(t, police, cap).bounds if t else None
+        return b[2] - b[0] if b else 0.0
+    nom, p2 = q.get("nom") or "", q.get("police2") or "verdana_gras"
+    if n >= 1 and mm(nom, q["police"], cn.CAP_CARTE[0]) > place:
+        return True
+    return any(i < n and t and mm(t, "bebas", 5.0) > place and mm(t, p2, cn.CAP_CARTE[1]) > place
+               for i, t in ((1, q.get("ligne2")), (2, q.get("ligne3"))))
+
+
 def fabricable(cn, q: dict) -> dict:
     """Une commande payee doit toujours pouvoir se fabriquer : si la mise en page du modele est trop serree pour ces textes
     ou ces options (le moteur la refuserait), elle est resserree par petits pas, l'apercu et la fabrication passant par ici.
     Jamais touches : les textes, la police, les couleurs, le lien. Le QR de secours ne s'efface qu'en dernier, et
     seulement si la puce fait deja le lien. Rien ne suffit : reglages rendus tels quels, le moteur dira pourquoi."""
-    if q.get("objet") not in ("carte", "porte_cle", "support"):
+    if q.get("objet") not in ("carte", "porte_cle", "support", "presentoir"):
         return q
     def defauts(p):
         try:
-            inf = cn.infos(p)
+            inf = cn.controler(p)
         except ValueError:
             return ["refus"]
         refus = inf.get("bloquants") or []
@@ -314,12 +332,19 @@ def fabricable(cn, q: dict) -> dict:
     df = defauts(q)
     if not df:
         return q
+    if trop_large(cn, q):                                       # aucune mise en page n'y changera rien : inutile de toutes les essayer
+        return q
     moindre = None if not df[0].startswith("~") else q          # a defaut de mieux : au moins fabricable
     lt, tt, inter = float(q.get("logo_taille") or 14), float(q.get("texte_taille") or 5), float(q.get("interligne") or 0.8)
     textes = [{}, {"texte_taille": min(tt, 5.0), "interligne": min(inter, 0.6)}, {"texte_taille": min(tt, 4.5), "interligne": min(inter, 0.45)}]
-    textes += [{**textes[2], "police2": "bebas"}]                     # lignes 2 et 3 (police du modele) : plus etroites
+    textes = [textes[0], textes[2], {**textes[2], "interligne": 0.45, "police2": "bebas"}]
+    if q.get("outil") not in (None, "", "aucun") or q.get("nfc_mode") == "double":
+        textes.append({**textes[-1], "interligne": 0.3})            # carte-outil : peu de hauteur                     # lignes 2 et 3 (police du modele) : plus etroites
+    if q["objet"] == "presentoir":                                    # plaque : le nom part de 9 mm, il a de la marge
+        textes = [{}, {"texte_taille": 7.5}, {"texte_taille": 6.0, "interligne": min(inter, 0.5)},
+                  {"texte_taille": 6.0, "interligne": min(inter, 0.5), "police2": "bebas"}]
     a_logo = q.get("logo") not in (None, "", "aucun")
-    logos = [{}] + ([{"logo_taille": round(lt * k, 1)} for k in (0.85, 0.7, 0.55)] if a_logo else [])
+    logos = [{}] + ([{"logo_taille": round(lt * k, 1)} for k in (0.8, 0.6)] if a_logo else [])
     led = q.get("lumiere") not in (None, "", "aucune")
     zero = {"logo_dx": 0.0, "logo_dy": 0.0, "texte_dx": 0.0, "texte_dy": 0.0}
     places = [{}]
@@ -333,25 +358,53 @@ def fabricable(cn, q: dict) -> dict:
         places += [{"logo_pos": "g", "texte_pos": "d", **zero}, {"logo_pos": "d", "texte_pos": "g", "texte_align": "gauche", **zero}]
     elif q["objet"] == "carte":
         places += [{"texte_pos": t, "texte_align": "gauche", **zero} for t in ("hg", "g", "bg")]
+    elif q["objet"] == "support" and a_logo:                          # tablette : logo en haut, textes centres dessous
+        places += [{"logo_pos": "h", "texte_pos": "b", "texte_align": "centre", "bande": "aucune", "cadre": "aucun", "motif": "aucun",
+                    "marge": min(float(q.get("marge") or 4.0), m), **zero} for m in (4.0, 3.0)]
     elif q["objet"] == "porte_cle":                                   # nom long : porte-cle un peu plus large, jamais le nom coupe
         l, h = float(q.get("largeur") or 0), float(q.get("hauteur") or 0)
         ronde = q.get("forme") in ("cercle", "medaille", "hexagone", "goutte", "bouclier")
         if l and h:
             places += [{"largeur": round(l * k, 1), **({"hauteur": round(h * k, 1)} if ronde else {})} for k in (1.12, 1.25, 1.4, 1.6)]
+        # nom vraiment long (pack : le nom de la carte va aussi sur le porte-cle) : forme rectangulaire, a la longueur du nom
+        _, rl, rh, ra, rt = cn.FORMES["rectangle"]
+        places += [{"forme": "rectangle", "largeur": float(x), "hauteur": rh, "anneau": ra, "anneau_type": rt} for x in (rl, 76, 86, 96)]
+    if q["objet"] == "carte" and q.get("nfc_mode") != "double" and not led:
+        # dernier recours, toujours possible si chaque ligne tient en largeur : tout centre, logo en haut, ni bande, ni cadre, ni motif
+        nu = {"logo_pos": "h", "logo_face": "recto", "logo_rendu": "relief", "texte_align": "centre", "texte_angle": 0, "texte_filet": 0,
+              "bande": "aucune", "cadre": "aucun", "marge": min(float(q.get("marge") or 3.5), 3.0), **zero,
+              **({"motif": "aucun"} if q.get("motif_face", "recto") == "recto" else {})}
+        places += [{**nu, "texte_pos": t} for t in (("b", "c") if a_logo else ("c", "b"))]
     puce = q.get("nfc_mode") in ("noyee", "double", "dessous")
     seul_qr = all("qr code" in x.lower() for x in df)
-    for qr in ([] if seul_qr and puce else [{}]) + ([{"qr": 0}] if puce and q.get("qr") else []):
-        for pl in places:
-            for lo in logos:
-                for tx in textes:
-                    essai = {**q, **qr, **pl, **lo, **tx}
-                    if essai == q:
-                        continue
-                    de = defauts(essai)
-                    if not de:
-                        return essai
-                    if moindre is None and de[0].startswith("~"):
-                        moindre = essai
+    def chercher(qrs, textes):
+        laid = None
+        for qr in qrs:
+            for pl in places:
+                for lo in logos:
+                    for tx in textes:
+                        essai = {**q, **qr, **pl, **lo, **tx}
+                        if essai == q:
+                            continue
+                        de = defauts(essai)
+                        if not de:
+                            return essai, None
+                        if laid is None and de[0].startswith("~"):
+                            laid = essai
+        return None, laid
+    bon, laid = chercher([] if seul_qr and puce else [{}], textes)
+    if bon:
+        return bon
+    moindre = moindre or laid
+    if moindre is None and not seul_qr:                          # refuse d'un cheveu : textes 10 % sous le minimum, plutot qu'une commande payee
+        bon, laid = chercher([{}], [{**t, "texte_souple": 0.9} for t in textes[-2:]])     # impossible a fabriquer
+        if bon or laid:
+            return bon or laid
+    if puce and q.get("qr"):
+        bon, laid = chercher([{"qr": 0}], textes)
+        if bon:
+            return bon
+        moindre = moindre or laid
     return moindre or q
 
 
